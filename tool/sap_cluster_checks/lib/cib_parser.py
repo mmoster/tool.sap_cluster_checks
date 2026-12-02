@@ -370,10 +370,17 @@ class CIBParser:
 
             # Check for location constraints that avoid a node (with or without resource-discovery)
             # Pattern: resource 'X' avoids node 'nodename' with score INFINITY
+            # RHEL 10 pcs prints pattern-based constraints as
+            # "resource pattern '.*SAPHana.*' avoids node 'X'"; older
+            # versions print "resource 'rsc_name' avoids node 'X'".
             if current_section == "location" and "avoids node" in line_stripped:
-                match = re.search(r"resource '([^']+)'.*avoids node '([^']+)'", line_stripped)
+                is_pattern = "resource pattern" in line_stripped
+                match = re.search(
+                    r"resource (?:pattern )?'([^']+)'.*avoids node '([^']+)'",
+                    line_stripped,
+                )
                 if match:
-                    resource = match.group(1)
+                    selector = match.group(1)
                     node = match.group(2)
 
                     if node not in mm_constraints:
@@ -383,15 +390,32 @@ class CIBParser:
                             "resource_discovery": False,
                         }
 
+                    def _covers(marker):
+                        """Does this constraint's selector cover a resource
+                        matching the marker? Named constraints use substring
+                        matching; pattern constraints are regexes tested
+                        against the marker. Markers use the truncated ANGI
+                        forms (SAPHanaTop/SAPHanaCon/SAPHanaFil) which are
+                        prefixes of the full agent names, so both truncated
+                        (16-char Pacemaker limit) and full names match."""
+                        if is_pattern:
+                            try:
+                                return bool(re.search(selector, marker))
+                            except re.error:
+                                return False
+                        return marker in selector
+
                     # Check if this is a SAPHanaTopology constraint
-                    if "SAPHanaTopology" in resource:
+                    if _covers("SAPHanaTop"):
                         mm_constraints[node]["topology"] = True
 
                     # Check if this is a SAPHanaController or SAPHana constraint
-                    if "SAPHanaController" in resource or (
-                        "SAPHana" in resource
-                        and "Topology" not in resource
-                        and "FS" not in resource
+                    # (filesystem avoidance alone must not count)
+                    if _covers("SAPHanaCon") or (
+                        _covers("SAPHana")
+                        and not _covers("SAPHanaTop")
+                        and not _covers("SAPHanaFS")
+                        and not _covers("SAPHanaFil")
                     ):
                         mm_constraints[node]["controller"] = True
 

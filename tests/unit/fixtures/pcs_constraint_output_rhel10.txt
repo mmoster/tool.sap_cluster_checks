@@ -1,0 +1,21 @@
+Location Constraints:
+  resource 'rsc_vip_S4D_HDB00_readonly' (id: loc_rsc_vip_S4D_HDB00_readonly_demoted)
+    Rules:
+      Rule: boolean-op=and score=INFINITY (id: loc_rsc_vip_S4D_HDB00_readonly_demoted-rule)
+        Expression: master-rsc_SAPHanaCon_S4D_HDB00 eq 100 (id: loc_rsc_vip_S4D_HDB00_readonly_demoted-rule-expr)
+        Expression: hana_s4d_clone_state eq DEMOTED (id: loc_rsc_vip_S4D_HDB00_readonly_demoted-rule-expr-1)
+  resource 'rsc_vip_S4D_HDB00_readonly' (id: loc_rsc_vip_S4D_HDB00_readonly_promoted)
+    Rules:
+      Rule: boolean-op=and score=2000 (id: loc_rsc_vip_S4D_HDB00_readonly_promoted-rule)
+        Expression: master-rsc_SAPHanaCon_S4D_HDB00 eq 150 (id: loc_rsc_vip_S4D_HDB00_readonly_promoted-rule-expr)
+        Expression: hana_s4d_clone_state eq PROMOTED (id: loc_rsc_vip_S4D_HDB00_readonly_promoted-rule-expr-1)
+  resource pattern '.*SAPHana.*' avoids node 'tdcmm01' with score INFINITY (id: avoid-tdcmm01)
+    resource-discovery=never
+  resource pattern '.*vip_.*' avoids node 'tdcmm01' with score INFINITY (id: avoid-vip-tdcmm01)
+    resource-discovery=never
+Colocation Constraints:
+  Started resource 'rsc_vip_S4D_HDB00_primary' with Promoted resource 'cln_SAPHanaCon_S4D_HDB00' (id: colocation-rsc_vip_S4D_HDB00_primary-cln_SAPHanaCon_S4D_HDB00-2000)
+    score=2000
+Order Constraints:
+  start resource 'cln_SAPHanaTop_S4D_HDB00' then start resource 'cln_SAPHanaCon_S4D_HDB00' (id: order-cln_SAPHanaTop_S4D_HDB00-cln_SAPHanaCon_S4D_HDB00-mandatory)
+    symmetrical=0
