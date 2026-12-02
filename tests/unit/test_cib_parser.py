@@ -356,3 +356,63 @@ Ordering Constraints:"""
         result = parser.get_constraints()
         assert result["majority_maker"] is None
         assert len(result["location"]) == 0
+
+
+class TestMajorityMakerModernFormats:
+    """Real-world pcs output formats found analyzing a live RHEL 10
+    scale-out cluster (2026-12-02): pattern-based constraints and
+    truncated ANGI resource names."""
+
+    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_rhel10_pattern_constraints(self, mock_exists, mock_run):
+        """RHEL 10 prints "resource pattern '.*SAPHana.*' avoids node 'X'".
+
+        The old regex expected "resource '...'" without the pattern
+        keyword - majority-maker detection returned None on RHEL 10.
+        """
+        fixture_output = (FIXTURES / "pcs_constraint_output_rhel10.txt").read_text()
+        mock_run.return_value = _mock_run(fixture_output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_constraints()
+        assert result["majority_maker"] == "tdcmm01"
+        assert result["hana_excluded_node"] == "tdcmm01"
+        info = result["majority_maker_info"]
+        assert info["has_topology_constraint"] is True
+        assert info["has_controller_constraint"] is True
+        assert info["has_resource_discovery"] is True
+
+    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_truncated_angi_resource_names(self, mock_exists, mock_run):
+        """Real ANGI resources are truncated to the 16-char Pacemaker limit
+        (rsc_SAPHanaTop_..., rsc_SAPHanaCon_...). The old classification
+        looked for the full "SAPHanaTopology" substring and never matched."""
+        output = """Location Constraints:
+  resource 'rsc_SAPHanaTop_S4D_HDB00' avoids node 'mm01' with score INFINITY
+  resource 'rsc_SAPHanaCon_S4D_HDB00' avoids node 'mm01' with score INFINITY
+Colocation Constraints:
+Ordering Constraints:"""
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_constraints()
+        assert result["majority_maker"] == "mm01"
+        assert result["majority_maker_info"]["has_topology_constraint"] is True
+        assert result["majority_maker_info"]["has_controller_constraint"] is True
+
+    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_vip_only_avoidance_is_not_majority_maker(self, mock_exists, mock_run):
+        """A node avoided only by VIP resources is not a majority maker."""
+        output = """Location Constraints:
+  resource pattern '.*vip_.*' avoids node 'somehost' with score INFINITY
+    resource-discovery=never
+Colocation Constraints:
+Ordering Constraints:"""
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_constraints()
+        assert result["majority_maker"] is None
