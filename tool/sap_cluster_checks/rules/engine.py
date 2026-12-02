@@ -753,6 +753,13 @@ class RulesEngine:
                                     values.append(val)
                         else:
                             values = [m for m in matches if m]
+                        # Deduplicate while preserving order: the same value
+                        # legitimately matches several times (e.g. the
+                        # majority maker node appears in the echoed
+                        # detection line AND in every location constraint) -
+                        # joining repeats produced malformed values like
+                        # "ndcmm01, ndcmm01" in the reports.
+                        values = list(dict.fromkeys(values))
                         parsed[name] = ", ".join(values) if values else None
                     else:
                         parsed[name] = None

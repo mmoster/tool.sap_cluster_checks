@@ -256,6 +256,25 @@ class TestMajorityMakerNode:
         result = _parse(output, self.MM_PATTERNS)
         assert result["majority_maker_node"] is None
 
+    def test_find_all_deduplicates_matches(self):
+        """Duplicate matches must not be joined repeatedly.
+
+        Real-world case (CHK_MAJORITY_MAKER on a live cluster, 2026-12-02):
+        the output contained both the echoed "majority_maker_node=ndcmm01"
+        line and two "avoids node 'ndcmm01'" constraint lines - find_all
+        collected the node three times and joined them into the malformed
+        value "ndcmm01, ndcmm01, ndcmm01", which surfaced in the report as
+        a single broken majority_makers entry.
+        """
+        output = (
+            "majority_maker_node=ndcmm01\n"
+            "  resource 'rsc_SAPHanaTop_S4D' avoids node 'ndcmm01' with score INFINITY\n"
+            "  resource 'rsc_SAPHanaCon_S4D' avoids node 'ndcmm01' with score INFINITY\n"
+        )
+        result = _parse(output, self.MM_PATTERNS)
+        assert result["majority_maker_node"] == "ndcmm01"
+
+
 
 class TestPromotedRolesPatterns:
     """Test CHK_PROMOTED_ROLES regex doesn't cross newlines."""

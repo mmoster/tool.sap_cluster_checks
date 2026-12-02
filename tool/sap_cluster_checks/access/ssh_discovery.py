@@ -18,6 +18,31 @@ import yaml
 from .models import NodeAccess
 
 
+def extract_site_names(sites_output: str, sid: str = "") -> List[str]:
+    """Extract clean site names from SAPHanaSR-showAttr output.
+
+    The Global line's prim/sec columns are the stable source across
+    SAPHanSR versions ("global <cib-update> <dcid> DC1 DC2 S4D ScaleOut"
+    -> awk prints "DC1 DC2"). The former Host-table column-position parse
+    broke when newer SAPHanSR versions added a score column: $4 became the
+    numeric score, which the isdigit filter then discarded - scale-out
+    clusters ended up with no sites at all.
+
+    Values are whitespace-split (the Global line is one line), duplicates
+    removed preserving order, and non-site tokens (booleans, flags, the
+    topology marker, the SID, numeric scores) filtered out.
+    """
+    sites = []
+    for s in sites_output.split():
+        if s and s not in ["", "-", "true", "false", "PREFER", "SITE",
+                           "TAKEOVER", "ScaleUp", "ScaleOut", sid]:
+            if "value=" in s:
+                s = s.split("value=")[-1].strip()
+            if s and len(s) <= 20 and not s.isdigit():
+                sites.append(s)
+    return list(dict.fromkeys(sites))
+
+
 class SSHDiscoveryMixin:
     """Mixin providing SSH/Ansible discovery methods for AccessDiscovery."""
 
@@ -428,9 +453,12 @@ class SSHDiscoveryMixin:
         if op_mode:
             hana_info["operation_mode"] = op_mode
 
-        # Get site names from SAPHanaSR or crm_attribute
+        # Get site names from the SAPHanaSR Global line (prim/sec columns).
+        # Column-position parsing of the Host table broke when newer
+        # SAPHanSR versions added a score column; the Global line keeps
+        # prim/sec at the same position across versions.
         sites_output = run_ssh_cmd(
-            "SAPHanaSR-showAttr 2>/dev/null | awk '/^Host/ {next} /^-/ {next} {print $4}' | sort -u | head -2"
+            "SAPHanaSR-showAttr 2>/dev/null | awk '/^global/ {print $4, $5}'"
         )
         if not sites_output:
             # Try alternative: get from pcs resource config
@@ -440,19 +468,7 @@ class SSHDiscoveryMixin:
                     "pcs resource config 2>/dev/null | grep -oE 'PREFER_SITE_TAKEOVER|site=[A-Za-z0-9]+' | grep -oE '[A-Z][A-Z0-9]+' | sort -u | head -2"
                 )
         if sites_output:
-            # Filter out non-site values and extract clean site names
-            sites = []
-            for s in sites_output.split("\n"):
-                s = s.strip()
-                # Extract just the site name (e.g., DC1, DC2, SITE1, etc.)
-                if s and s not in ["", "-", "true", "false", "PREFER", "SITE", "TAKEOVER"]:
-                    # If it contains 'value=', extract just the value
-                    if "value=" in s:
-                        s = s.split("value=")[-1].strip()
-                    # Filter out numeric site IDs (e.g. "100") - keep names like "DC1"
-                    if s and len(s) <= 20 and not s.isdigit():
-                        sites.append(s)
-            sites = list(dict.fromkeys(sites))  # Remove duplicates while preserving order
+            sites = extract_site_names(sites_output, sid=hana_info.get("sid", ""))
             if sites:
                 hana_info["sites"] = sites
                 if len(sites) >= 1:
