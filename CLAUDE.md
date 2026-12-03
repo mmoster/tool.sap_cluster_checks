@@ -14,7 +14,7 @@
 - Config reference files (`{cluster}_config.yaml`) are write-only snapshots and include timestamps
 
 ## Conventions
-- User communicates in German, commit messages in English
+- All communication, documentation, and commit messages are in English
 - Commit messages: do NOT add Co-Authored-By lines
 - Use standard hyphens (`-`) in markdown and text. Never use em-dashes or en-dashes.
 - Always add new tests when adding or changing functionality (engine operators, validation logic, etc.)
