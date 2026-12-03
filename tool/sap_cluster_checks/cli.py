@@ -177,6 +177,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self.force_offline = force_offline  # Prefer SOSreport data even when SSH works
         self.majority_makers = []  # Nodes that are majority makers (Scale-Out)
         self.last_pdf_file = None  # Track last generated PDF for auto-open
+        self.last_report_yaml = None  # Track the report YAML (single render source)
         self._hana_resource_state = "unknown"  # running/partially_running/stopped/disabled/unmanaged/maintenance/absent
         self._hana_installed = False  # Whether HANA is installed on any node
         self._hana_db_status = {}  # HANA DB status and replication info
@@ -1483,16 +1484,17 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
 
         print(f"\n  Report saved: {report_file}")
 
-        # Generate PDF report if requested (fpdf2 availability checked at startup)
+        # Remember the report file - the healthy-exit render and the
+        # interactive menu render FROM this YAML (single source of truth)
+        self.last_report_yaml = report_file
+
+        # Generate PDF report if requested (fpdf2 availability checked at startup).
+        # ONE way only: render from the YAML file just written - the
+        # on-disk analysis and the PDF can never diverge, and offline
+        # rendering uses the identical path.
         if self.generate_pdf:
             try:
-                from .report_generator import generate_health_check_report
-
-                # Use unified data for PDF generation
-                cluster_info = report_data.to_cluster_info()
-                results_dict = report_data.get_results_list()
-                summary_dict = report_data.get_summary_dict()
-                install_status = report_data.get_install_status()
+                from .report_generator import generate_report_from_yaml
 
                 # PDF filename format: YYYYMMDD_health_check_report_clustername_HHMM.pdf
                 pdf_timestamp = datetime.now().strftime("%Y%m%d")
@@ -1504,14 +1506,12 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
 
                 # Use spinner for PDF generation (can take a while in verbose mode)
                 with Spinner("Generating PDF report"):
-                    generate_health_check_report(
-                        results_dict,
-                        summary_dict,
-                        cluster_info,
-                        str(pdf_file),
-                        install_status if install_status else None,
+                    generate_report_from_yaml(
+                        str(report_file),
+                        output_path=str(pdf_file),
                         verbose=self.verbose_pdf,
                     )
+                self.last_pdf_file = pdf_file  # tracked for auto-open
                 print(f"  PDF report: {pdf_file}")
             except Exception as e:
                 print(f"  [WARN] PDF generation failed: {e}")
@@ -1771,40 +1771,11 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                     print("  ╚═══════════════════════════════════════════════════════╝")
                 print("=" * 63)
 
-                # Auto-generate PDF report on success (fpdf2 availability checked at startup)
-                if self.generate_pdf:
-                    try:
-                        from .report_generator import generate_health_check_report
-
-                        # Use unified data model for PDF generation
-                        report_data = self._build_cluster_report_data()
-                        cluster_name = report_data.cluster_name
-                        cluster_name_safe = re.sub(r"[^\w\-]", "_", cluster_name)
-
-                        # Generate PDF with default name
-                        pdf_timestamp = datetime.now().strftime("%Y%m%d")
-                        pdf_time = datetime.now().strftime("%H%M")
-                        pdf_file = (
-                            self.config_dir
-                            / f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}.pdf"
-                        )
-
-                        # Use spinner for PDF generation
-                        with Spinner("Generating PDF report"):
-                            generate_health_check_report(
-                                report_data.get_results_list(),
-                                report_data.get_summary_dict(),
-                                report_data.to_cluster_info(),
-                                str(pdf_file),
-                                report_data.get_install_status() or None,
-                                verbose=self.verbose_pdf,
-                            )
-                        self.last_pdf_file = pdf_file  # Track for auto-open
-                        print(f"\n  PDF report saved: {pdf_file}")
-                    except Exception as e:
-                        print(f"\n  [WARN] PDF generation failed: {e}")
-
-                # Cluster is healthy - exit early without showing extra output
+                # Cluster is healthy - exit early without showing extra
+                # output. No second PDF render here: the report step
+                # already rendered from the saved YAML (a healthy-exit
+                # re-render was a duplicate assembly hidden by same-minute
+                # filename collisions); auto-open uses last_pdf_file.
                 return 0
 
         # Show all steps with status and results (only when there are issues)
@@ -2314,6 +2285,12 @@ Examples:
         "changed keys always fail). Default: strict host key checking",
     )
     parser.add_argument(
+        "--report",
+        metavar="YAML",
+        help="Render the PDF report from a saved analysis YAML "
+        "(works on any system with the package + fpdf2 - no cluster needed)",
+    )
+    parser.add_argument(
         "--offline",
         action="store_true",
         help="Force SOSreport-only analysis even when SSH access is possible "
@@ -2502,6 +2479,19 @@ Examples:
     )
 
     args = parser.parse_args()
+
+    # --report: render the PDF from a saved analysis YAML and exit
+    # (offline transfer - no cluster needed)
+    if args.report:
+        from .report_generator import generate_report_from_yaml
+
+        try:
+            out = generate_report_from_yaml(args.report)
+        except (FileNotFoundError, ValueError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            sys.exit(1)
+        print(f"PDF report: {out}")
+        sys.exit(0)
 
     # Host-key policy for every SSH/SCP the tool performs (strict by
     # default; --trust-new-hosts opts into first-contact acceptance)
