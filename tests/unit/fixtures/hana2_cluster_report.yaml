@@ -1,0 +1,669 @@
+version: 1.0.0
+timestamp: '2026-12-03T14:48:00.892262'
+data_source: Live cluster via SSH
+access_method: ssh
+used_cib_xml: false
+cluster_running: true
+hana_resource_state: running
+hana_db_status:
+  db_running: true
+  hana_managed: true
+  running_nodes:
+  - hana-04
+  - hana-03
+  stopped_nodes: []
+  hana_resource_state: running
+  sr_source: hdbnsutil -sr_state
+  sr_info: "System Replication State\n~~~~~~~~~~~~~~~~~~~~~~~~\n\nonline: true\n\n\
+    mode: sync\noperation mode: logreplay\nsite id: 2\nsite name: SITE2\n\nis source\
+    \ system: false\nis secondary/consumer system: true\nhas secondaries/consumers\
+    \ attached: false\nis a takeover active: false\nis primary suspended: false\n\
+    is timetravel enabled: false\nreplay mode: auto\nactive primary site: 1\n\nprimary\
+    \ masters: hana-03\n\nHost Mappings:\n~~~~~~~~~~~~~~\n\nhana-04 -> [SITE2] hana-04\n\
+    hana-04 -> [SITE1] hana-03\n\n\nSite Mappings:\n~~~~~~~~~~~~~~\nSITE1 (primary/primary)\n\
+    \    |---SITE2 (sync/logreplay)\n\nTier of SITE1: 1\nTier of SITE2: 2\n\nReplication\
+    \ mode of SITE1: primary\nReplication mode of SITE2: sync\n\nOperation mode of\
+    \ SITE1: primary\nOperation mode of SITE2: logreplay\n\nMapping: SITE1 -> SITE2\n\
+    \nHint based routing site: \ndone."
+  sr_topology:
+    mapping: SITE1 -> SITE2
+    sites:
+    - name: SITE1
+      role: primary
+      op_mode: primary
+      tier: 1
+      hosts:
+      - hana-03
+    - name: SITE2
+      role: sync
+      op_mode: logreplay
+      tier: 2
+      hosts:
+      - hana-04
+  hana_version: 2.00.089.04
+  hana_sp: 08
+cluster_name: hana2_cluster
+cluster_type: Scale-Up
+nodes:
+- hana-03
+- hana-04
+majority_makers: []
+rhel_version: RHEL 9.6
+pacemaker_version: 2.1.9
+resource_agent: sap-hana-ha-1.2.10-1.el9_6.noarch (sap-hana-ha (ANGI))
+sid: S4D
+instance_number: '00'
+virtual_ip: null
+secondary_vip: null
+replication_mode: null
+operation_mode: null
+secondary_read: null
+node1_hostname: hana-03
+node1_ip: hana-03
+node2_hostname: hana-04
+node2_ip: hana-04
+sites:
+- SITE1
+- SITE2
+node_hardware:
+  hana-03:
+    cpus: 4
+    threads_per_core: 1
+    cores_per_socket: 4
+    sockets: 1
+    ram_gib: 125.3
+    ip: 10.67.61.53
+  hana-04:
+    cpus: 4
+    threads_per_core: 1
+    cores_per_socket: 4
+    sockets: 1
+    ram_gib: 125.3
+    ip: 10.67.61.54
+prefer_site_takeover: true
+automated_register: true
+duplicate_primary_timeout: 7200
+migration_threshold: null
+resource_type: SAPHanaController
+resource_name: rsc_SAPHanaCon_S4D_HDB00
+topology_resource: rsc_SAPHanaTop_S4D_HDB00
+vip_resource: null
+secondary_vip_resource: null
+stonith_device: hana2-kubevirt-fence
+stonith_params:
+  pcmk_host_map: '" hana-03:hana-03;  hana-04:hana-04 "'
+resource_config: {}
+install_status:
+  subscription_registered: true
+  repos_enabled: true
+  firewall_configured: true
+  packages_installed: true
+  hacluster_password: true
+  pcsd_running: true
+  pcsd_enabled: true
+  nodes_authenticated: true
+  corosync_conf_exists: true
+  cib_exists: true
+  cluster_configured: true
+  corosync_running: true
+  pacemaker_running: true
+  cluster_enabled: true
+  cluster_online: true
+  stonith_enabled: true
+  stonith_configured: true
+  stonith_disabled: false
+  hana_installed: true
+  hana_resources: true
+  missing_packages: []
+  missing_repos: []
+  node: hana-03
+  method: ssh
+  cluster_name: null
+  cluster_nodes:
+  - hana-03
+  - hana-04
+  standby_nodes: []
+  offline_nodes: []
+  rhel_version: RHEL 9.6
+  pacemaker_version: 2.1.9
+results:
+- check_id: CHK_CLUSTER_QUORUM
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify cluster has quorum
+  details:
+    parsed:
+      quorate: partition with quorum
+      not_quorate: null
+    info_messages: []
+- check_id: CHK_CLUSTER_READY
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Check if cluster is fully started and stable (not in transition)
+  details:
+    parsed:
+      pacemaker_age: '7356082'
+      has_dc: hana-03
+      no_dc: null
+      resources_starting: null
+      resources_stopping: null
+      unmanaged_resources: null
+      no_transitions: no_transitions
+    info_messages: []
+- check_id: CHK_CIB_TIME_SYNC
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Verify CIB (Cluster Information Base) is synchronized across nodes
+  details:
+    parsed:
+      cib_epoch: null
+      dc_present: Current DC
+    info_messages: []
+- check_id: CHK_NODE_STATUS
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify all cluster nodes are online and active
+  details:
+    parsed:
+      offline_nodes: null
+      standby_nodes: null
+      online_nodes: Online
+      standby_node_list: null
+    info_messages: []
+- check_id: CHK_PACKAGE_CONSISTENCY
+  node: hana-03
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Verify package versions are consistent across nodes
+  details:
+    parsed:
+      pacemaker_version: pacemaker-2.1.9-1.2.el9_6.x86_64
+      corosync_version: corosync-3.1.9-2.el9_6.x86_64
+      sap_hana_ha_version: sap-hana-ha-1.2.10-1.el9_6.noarch
+      resource_agents_sap_hana: null
+      resource_agents_sap_hana_scaleout: null
+      saphanasr_version: null
+    info_messages: []
+- check_id: CHK_PACKAGE_CONSISTENCY
+  node: hana-04
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Verify package versions are consistent across nodes
+  details:
+    parsed:
+      pacemaker_version: pacemaker-2.1.9-1.2.el9_6.x86_64
+      corosync_version: corosync-3.1.9-2.el9_6.x86_64
+      sap_hana_ha_version: sap-hana-ha-1.2.10-1.el9_6.noarch
+      resource_agents_sap_hana: null
+      resource_agents_sap_hana_scaleout: null
+      saphanasr_version: null
+    info_messages: []
+- check_id: CHK_QUORUM_CONFIG
+  node: hana-03
+  status: PASSED
+  severity: CRITICAL
+  message: 'Quorum: two_node: 1'
+  description: Validate quorum configuration
+  details:
+    parsed:
+      two_node: 'two_node: 1'
+      wait_for_all: null
+      expected_votes: null
+      quorum_section: quorum {
+      qdevice: null
+    info_messages:
+    - 'Quorum: two_node: 1'
+- check_id: CHK_QUORUM_CONFIG
+  node: hana-04
+  status: PASSED
+  severity: CRITICAL
+  message: 'Quorum: two_node: 1'
+  description: Validate quorum configuration
+  details:
+    parsed:
+      two_node: 'two_node: 1'
+      wait_for_all: null
+      expected_votes: null
+      quorum_section: quorum {
+      qdevice: null
+    info_messages:
+    - 'Quorum: two_node: 1'
+- check_id: CHK_SETUP_VALIDATION
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Validate cluster setup against SAP HANA HA best practices
+  details:
+    parsed:
+      maintenance_mode: null
+      stonith_action: null
+      resource_stickiness: resource-stickiness
+      migration_threshold: migration-threshold
+    info_messages: []
+- check_id: CHK_CLUSTER_TYPE
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: INFO
+  message: Scale-Up configuration (2 HANA nodes)
+  description: Detect SAP HANA landscape (Scale-Up vs Scale-Out)
+  details:
+    node_count: 2
+    clone_max: 2
+    has_saphana_resource: false
+    has_saphana_controller: true
+    has_majority_maker: false
+    majority_maker_node: null
+    has_qdevice: false
+    hdbnsutil_host_count: 1
+    hdbnsutil_confirms_scaleout: false
+    sidadm_user: s4dadm
+    parsed:
+      node_count: '2'
+      node_list: 1 hana-03 member
+      saphana_resource: null
+      saphana_controller: SAPHanaCon
+      saphana_topology: SAPHanaTop
+      clone_max: '2'
+      majority_maker: null
+      qdevice: null
+      majority_maker_node: null
+      site_hosts_count: '1'
+      sidadm_user: s4dadm
+      hdbnsutil_failed: null
+    hana_nodes: 2
+    cluster_type: Scale-Up
+- check_id: CHK_CLONE_CONFIG
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: INFO
+  message: Clone configuration valid (SAPHanaController clone-max=2; SAPHanaTopology
+    clone-max=2)
+  description: Validate SAPHana clone/promotable resource configuration
+  details:
+    parsed:
+      controller_clone_max: '2'
+      controller_clone_node_max: '1'
+      controller_interleave: 'true'
+      controller_promotable: 'true'
+      topology_clone_max: '2'
+      topology_clone_node_max: '1'
+      topology_interleave: 'true'
+      saphana_resource: null
+    info:
+    - SAPHanaController clone-max=2
+    - SAPHanaTopology clone-max=2
+- check_id: CHK_RESOURCE_FAILURES
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Detect failed resource operations in cluster history
+  details:
+    parsed:
+      failures_found: null
+    info_messages: []
+- check_id: CHK_RESOURCE_STATUS
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify SAP HANA cluster resources are running
+  details:
+    parsed:
+      sap_hana_resource: SAPHana
+      resource_stopped: null
+      resource_started: running
+      resource_disabled: null
+      resource_unmanaged: null
+      resource_maintenance: null
+      hana_resource_state: running
+    info_messages: []
+- check_id: CHK_ALERT_FENCING
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: WARNING
+  message: 'Fencing: stonith'
+  description: Validate SAPHanaSR alert and fencing configuration
+  details:
+    parsed:
+      alert_config: null
+      fence_config: stonith
+      no_alerts: null
+    info_messages:
+    - 'Fencing: stonith'
+- check_id: CHK_STONITH_CONFIG
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify STONITH/fencing is enabled and configured
+  details:
+    parsed:
+      stonith_enabled: null
+      stonith_disabled: null
+      stonith_resource: 'stonith:'
+      stonith_started: "fence\t(stonith:fence_kubevirt):\t Started"
+    info_messages: []
+- check_id: CHK_PROMOTED_ROLES
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify exactly one promoted and one unpromoted instance in HANA cluster
+  details:
+    parsed:
+      promoted_count: 'Promoted: ['
+      unpromoted_count: 'Unpromoted: ['
+      no_role: null
+    info_messages: []
+- check_id: CHK_HANA_INSTALLED
+  node: hana-04
+  status: PASSED
+  severity: INFO
+  message: HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes running
+  description: Detect SAP HANA database installation and status
+  details:
+    parsed:
+      hana_installed: HANA_INSTALLED
+      hana_status_msg: HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes
+        running
+      sid: S4D
+      instance: '00'
+      sidadm: s4dadm
+      hdb_process: hdbnameserver
+      profile_sid: S4D
+      profile_instance: '00'
+      profile_sidadm: s4dadm
+      hana_running: 'yes'
+      hana_version: null
+      hana_process: hdbnameserver
+    info_messages:
+    - HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes running
+- check_id: CHK_HANA_INSTALLED
+  node: hana-03
+  status: PASSED
+  severity: INFO
+  message: HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes running
+  description: Detect SAP HANA database installation and status
+  details:
+    parsed:
+      hana_installed: HANA_INSTALLED
+      hana_status_msg: HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes
+        running
+      sid: S4D
+      instance: '00'
+      sidadm: s4dadm
+      hdb_process: hdbnameserver
+      profile_sid: S4D
+      profile_instance: '00'
+      profile_sidadm: s4dadm
+      hana_running: 'yes'
+      hana_version: null
+      hana_process: hdbnameserver
+    info_messages:
+    - HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes running
+- check_id: CHK_HANA_PROCESS_STATUS
+  node: hana-03
+  status: PASSED
+  severity: WARNING
+  message: 8/8 processes GREEN
+  description: SAP HANA process health status
+  details:
+    parsed:
+      getprocesslist: OK
+      process_problem: null
+      process_green: hdbdaemon, HDB Daemon, GREEN
+      process_summary: 8/8 processes GREEN
+      not_hana_node: null
+    info_messages:
+    - 8/8 processes GREEN
+- check_id: CHK_HANA_PROCESS_STATUS
+  node: hana-04
+  status: PASSED
+  severity: WARNING
+  message: 8/8 processes GREEN
+  description: SAP HANA process health status
+  details:
+    parsed:
+      getprocesslist: OK
+      process_problem: null
+      process_green: hdbdaemon, HDB Daemon, GREEN
+      process_summary: 8/8 processes GREEN
+      not_hana_node: null
+    info_messages:
+    - 8/8 processes GREEN
+- check_id: CHK_HANA_LANDSCAPE
+  node: hana-03
+  status: PASSED
+  severity: WARNING
+  message: 'HANA landscape status: ok; HANA topology: Scale-Up (1 hosts, status: ok);
+    HANA host: hana-03 (status: ok, overall: ok)'
+  description: SAP HANA landscape topology (Scale-Up vs Scale-Out)
+  details:
+    parsed:
+      landscape_host: hana-03
+      host_status: ok
+      second_host: null
+      overall_status: ok
+      nameserver_role: master 1   | master
+      hana_host_count: '1'
+      hana_topology: Scale-Up
+      not_hana_node: null
+    info_messages:
+    - 'HANA landscape status: ok'
+    - 'HANA topology: Scale-Up (1 hosts, status: ok)'
+    - 'HANA host: hana-03 (status: ok, overall: ok)'
+- check_id: CHK_HANA_LANDSCAPE
+  node: hana-04
+  status: PASSED
+  severity: WARNING
+  message: 'HANA landscape status: ok; HANA topology: Scale-Up (1 hosts, status: ok);
+    HANA host: hana-04 (status: ok, overall: ok)'
+  description: SAP HANA landscape topology (Scale-Up vs Scale-Out)
+  details:
+    parsed:
+      landscape_host: hana-04
+      host_status: ok
+      second_host: null
+      overall_status: ok
+      nameserver_role: master 1   | master
+      hana_host_count: '1'
+      hana_topology: Scale-Up
+      not_hana_node: null
+    info_messages:
+    - 'HANA landscape status: ok'
+    - 'HANA topology: Scale-Up (1 hosts, status: ok)'
+    - 'HANA host: hana-04 (status: ok, overall: ok)'
+- check_id: CHK_HANA_SR_DETAIL
+  node: hana-04
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: SAP HANA System Replication details (mode, status, backlog)
+  details:
+    parsed:
+      replication_mode: null
+      operation_mode: null
+      replication_status: null
+      replay_backlog_us: null
+      replay_backlog_bytes: null
+      ssl_active: null
+      full_sync: null
+      logshipping_timeout: null
+      site_mode: sync
+      not_hana_node: null
+    info_messages: []
+- check_id: CHK_HANA_SR_DETAIL
+  node: hana-03
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: SAP HANA System Replication details (mode, status, backlog)
+  details:
+    parsed:
+      replication_mode: null
+      operation_mode: null
+      replication_status: null
+      replay_backlog_us: null
+      replay_backlog_bytes: null
+      ssl_active: null
+      full_sync: null
+      logshipping_timeout: null
+      site_mode: primary
+      not_hana_node: null
+    info_messages: []
+- check_id: CHK_REPLICATION_MODE
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Verify HANA replication mode is sync or syncmem (async not allowed
+    for HA)
+  details:
+    parsed:
+      sync_mode: sync
+      syncmem_mode: null
+      async_mode: null
+    info_messages: []
+- check_id: CHK_HANA_VERSION
+  node: hana-04
+  status: PASSED
+  severity: INFO
+  message: SAP HANA 2.00.089.04 (SPS08, branch fa/hana2sp08, built 2026-07-14)
+  description: SAP HANA database version details
+  details:
+    parsed:
+      hana_version: 2.00.089.04
+      hana_branch: fa/hana2sp08
+      hana_sp: 08
+      hana_compile_date: '2026-07-14'
+      not_hana_node: null
+    info_messages:
+    - SAP HANA 2.00.089.04 (SPS08, branch fa/hana2sp08, built 2026-07-14)
+- check_id: CHK_HANA_VERSION
+  node: hana-03
+  status: PASSED
+  severity: INFO
+  message: SAP HANA 2.00.089.04 (SPS08, branch fa/hana2sp08, built 2026-07-14)
+  description: SAP HANA database version details
+  details:
+    parsed:
+      hana_version: 2.00.089.04
+      hana_branch: fa/hana2sp08
+      hana_sp: 08
+      hana_compile_date: '2026-07-14'
+      not_hana_node: null
+    info_messages:
+    - SAP HANA 2.00.089.04 (SPS08, branch fa/hana2sp08, built 2026-07-14)
+- check_id: CHK_HANA_SR_STATUS
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify HANA System Replication status is healthy
+  details:
+    parsed:
+      hana_promoted: 'Promoted: [ hana'
+      hana_slave: 'Unpromoted: [ hana'
+      hana_started: null
+      sr_error: null
+    info_messages: []
+- check_id: CHK_HADR_HOOKS
+  node: hana-03
+  status: PASSED
+  severity: INFO
+  message: HA/DR hooks correctly configured (angi, Scale-Up, RHEL 9)
+  description: Validate SAP HANA HA/DR provider hooks configuration (architecture-aware)
+  details:
+    arch_type: angi
+    topology: Scale-Up
+    rhel_major: 9
+    hooks:
+    - ha_dr_provider_hanasr
+- check_id: CHK_HADR_HOOKS
+  node: hana-04
+  status: PASSED
+  severity: INFO
+  message: HA/DR hooks correctly configured (angi, Scale-Up, RHEL 9)
+  description: Validate SAP HANA HA/DR provider hooks configuration (architecture-aware)
+  details:
+    arch_type: angi
+    topology: Scale-Up
+    rhel_major: 9
+    hooks:
+    - ha_dr_provider_hanasr
+- check_id: CHK_HANA_AUTOSTART
+  node: hana-04
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Validate HANA autostart is disabled (cluster manages startup)
+  details:
+    parsed:
+      autostart_disabled: Autostart = 0
+      autostart_enabled: null
+    info_messages: []
+- check_id: CHK_HANA_AUTOSTART
+  node: hana-03
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Validate HANA autostart is disabled (cluster manages startup)
+  details:
+    parsed:
+      autostart_disabled: Autostart = 0
+      autostart_enabled: null
+    info_messages: []
+- check_id: CHK_SYSTEMD_SAP
+  node: hana-03
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Validate SAP Host Agent is running and systemd integration
+  details:
+    parsed:
+      saphostagent_active: active
+      saphostagent_inactive: inactive
+    info_messages: []
+- check_id: CHK_SYSTEMD_SAP
+  node: hana-04
+  status: PASSED
+  severity: WARNING
+  message: All checks passed
+  description: Validate SAP Host Agent is running and systemd integration
+  details:
+    parsed:
+      saphostagent_active: active
+      saphostagent_inactive: inactive
+    info_messages: []
+- check_id: CHK_SITE_ROLES
+  node: hana-03 (cluster)
+  status: PASSED
+  severity: CRITICAL
+  message: All checks passed
+  description: Verify site roles are consistent (one primary, one secondary)
+  details:
+    parsed:
+      promoted_node: 'Promoted: [ hana'
+      unpromoted_node: 'Unpromoted: [ hana'
+      saphana_resource: SAPHana
+    info_messages: []
+summary:
+  total: 35
+  passed: 35
+  failed: 0
+  skipped: 0
+  errors: 0
+  critical_count: 0
+  warning_count: 0

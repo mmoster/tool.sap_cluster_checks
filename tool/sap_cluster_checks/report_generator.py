@@ -6,6 +6,12 @@ Following Red Hat Documentation Style Guidelines
 import re
 import sys
 
+import yaml as _yaml_module
+
+
+def _yaml_safe_load(stream):
+    return _yaml_module.safe_load(stream)
+
 
 def parse_pcmk_host_map(host_map):
     """Parse a pcs pcmk_host_map value into (node, target) pairs.
@@ -1597,6 +1603,32 @@ def generate_health_check_report(  # pylint: disable=redefined-outer-name
     return output_path
 
 
+def generate_report_from_yaml(yaml_path: str, output_path: str = None,
+                              verbose: bool = False) -> str:
+    """Render the PDF report from a saved analysis YAML.
+
+    The single YAML-to-PDF path: the check flow writes the YAML first
+    and renders from the file, and any saved report can be re-rendered
+    on any system with the package + fpdf2 (offline transfer). The
+    cluster info is EVERYTHING in the YAML except results, summary, and
+    install_status - not a hand-maintained key list, which silently
+    dropped new fields (node_hardware with its live-collected IPs was
+    the first casualty).
+    """
+    with open(yaml_path, "r", encoding="utf-8") as f:
+        data = _yaml_safe_load(f) or {}
+
+    results = data.pop("results", [])
+    summary = data.pop("summary", {})
+    install_status = data.pop("install_status", None)
+    cluster_info = data  # everything else IS the cluster info
+
+    return generate_health_check_report(
+        results, summary, cluster_info, output_path,
+        install_status, verbose=verbose,
+    )
+
+
 def load_unified_yaml_report(yaml_path: str) -> tuple:
     """
     Load report data from unified YAML format.
@@ -1621,59 +1653,17 @@ def load_unified_yaml_report(yaml_path: str) -> tuple:
 
     # Check if this is the unified format (has version field)
     if "version" in data:
-        # Unified format - extract all components
-        results = data.get("results", [])  # pylint: disable=redefined-outer-name
-        summary = data.get("summary", {})  # pylint: disable=redefined-outer-name
-
-        # Build cluster_info from unified data
-        cluster_info = {  # pylint: disable=redefined-outer-name
-            "cluster_name": data.get("cluster_name", "Unknown"),
-            "nodes": data.get("nodes", []),
-            "cluster_type": data.get("cluster_type", "Scale-Up"),
-            "majority_makers": data.get("majority_makers", []),
-            # Data source
-            "data_source": data.get("data_source", "Unknown"),
-            "access_method": data.get("access_method", "unknown"),
-            "used_cib_xml": data.get("used_cib_xml", False),
-            "cluster_running": data.get("cluster_running", True),
-            "hana_resource_state": data.get("hana_resource_state"),
-            "hana_db_status": data.get("hana_db_status"),
-            # OS/Software versions
-            "rhel_version": data.get("rhel_version"),
-            "pacemaker_version": data.get("pacemaker_version"),
-            # SAP HANA config
-            "sid": data.get("sid"),
-            "instance_number": data.get("instance_number"),
-            "virtual_ip": data.get("virtual_ip"),
-            "secondary_vip": data.get("secondary_vip"),
-            "replication_mode": data.get("replication_mode"),
-            "operation_mode": data.get("operation_mode"),
-            "secondary_read": data.get("secondary_read"),
-            # Node config
-            "node1_hostname": data.get("node1_hostname"),
-            "node1_ip": data.get("node1_ip"),
-            "node2_hostname": data.get("node2_hostname"),
-            "node2_ip": data.get("node2_ip"),
-            "sites": data.get("sites"),
-            # HA parameters
-            "prefer_site_takeover": data.get("prefer_site_takeover"),
-            "automated_register": data.get("automated_register"),
-            "duplicate_primary_timeout": data.get("duplicate_primary_timeout"),
-            "migration_threshold": data.get("migration_threshold"),
-            # Resource config
-            "resource_type": data.get("resource_type"),
-            "resource_name": data.get("resource_name"),
-            "topology_resource": data.get("topology_resource"),
-            "vip_resource": data.get("vip_resource"),
-            "secondary_vip_resource": data.get("secondary_vip_resource"),
-            # STONITH
-            "stonith_device": data.get("stonith_device"),
-            "stonith_params": data.get("stonith_params"),
-            # CIB resource config
-            "resource_config": data.get("resource_config"),
-        }
-
-        install_status = data.get("install_status")  # pylint: disable=redefined-outer-name
+        # Unified format: cluster_info is EVERYTHING except the three
+        # non-cluster keys - not a hand-maintained list, which silently
+        # dropped new fields (node_hardware with its live-collected IPs
+        # was the first casualty). generate_report_from_yaml is the
+        # canonical path; this loader stays for the standalone CLI.
+        data = dict(data)  # do not mutate the caller's view
+        results = data.pop("results", [])  # pylint: disable=redefined-outer-name
+        summary = data.pop("summary", {})  # pylint: disable=redefined-outer-name
+        install_status = data.pop("install_status", None)  # pylint: disable=redefined-outer-name
+        data.pop("version", None)
+        cluster_info = data  # pylint: disable=redefined-outer-name
 
         return results, summary, cluster_info, install_status
 
