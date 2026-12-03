@@ -1084,8 +1084,14 @@ class SSHDiscoveryMixin:
             if not node.machine_id:
                 node.machine_id = self.get_machine_id_sosreport(sosreport_path)
 
-        # Determine preferred access method
-        if node.ssh_reachable:
+        # Determine preferred access method. Live SSH is preferred whenever
+        # reachable (user rule): a -s run is a discovery starting point and
+        # the fallback for unreachable nodes, not a lock to offline data.
+        # --offline forces archive-only analysis for historical SOSreports
+        # where live data would mix timeframes.
+        if getattr(self, "force_offline", False) and sosreport_path:
+            node.preferred_method = "sosreport"
+        elif node.ssh_reachable:
             node.preferred_method = "ssh"
         elif node.ansible_reachable:
             node.preferred_method = "ansible"

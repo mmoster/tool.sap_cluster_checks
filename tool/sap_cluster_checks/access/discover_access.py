@@ -49,6 +49,7 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         skip_ansible: bool = False,
         cluster_name: Optional[str] = None,
         local_mode: bool = False,
+        force_offline: bool = False,
     ):
         self.config_dir = Path(config_dir)
         self.config_path = self.config_dir / self.CONFIG_FILE
@@ -60,6 +61,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         self.skip_ansible = skip_ansible
         self.cluster_name = cluster_name
         self.local_mode = local_mode
+        # Prefer SOSreport data even when SSH works (--offline: for
+        # historical SOSreports where live data would mix timeframes)
+        self.force_offline = force_offline
         self.local_hostname = None
         self.config = self._load_or_create_config()
 
@@ -267,59 +271,55 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                     # Get local hostname to detect if we're running on a cluster node
                     local_hostname = self.local_hostname or self.get_local_hostname()
 
-                    # SOSreport-only mode: nodes with SOSreports use them directly (no SSH probing)
-                    # Only nodes WITHOUT SOSreports (missing from cluster) attempt SSH
+                    # Live SSH is preferred whenever reachable (user rule):
+                    # a -s run starts FROM the SOSreports (node list, cluster
+                    # identification) but collects live data when the nodes
+                    # are reachable - the archive fills the gaps per check.
+                    # --offline forces archive-only analysis for historical
+                    # SOSreports where live data would mix timeframes.
                     total_nodes = len(sosreports) + len(missing_sosreports)
                     print(f"\n=== Checking access to {total_nodes} cluster node(s) ===")
-                    print("  [INFO] SOSreport-only mode: skipping SSH for nodes with SOSreports")
 
-                    # Process nodes WITH SOSreports - use sosreport directly
-                    for hostname, path in sosreports.items():
-                        node = NodeAccess(hostname=hostname)
-                        node.last_checked = datetime.now().isoformat()
-                        node.sosreport_path = path
-                        node.machine_id = self.get_machine_id_sosreport(path)
+                    all_hosts = dict(sosreports)
+                    for hostname in missing_sosreports:
+                        all_hosts.setdefault(hostname, None)
 
-                        # Check if this node is the local machine
-                        if hostname == local_hostname:
-                            node.preferred_method = "local"
-                            print(f"  {hostname}: SOSreport + Local (this node) -> local")
-                        else:
-                            node.preferred_method = "sosreport"
-                            print(f"  {hostname}: SOSreport -> sosreport")
-
-                        self.config.nodes[hostname] = asdict(node)
-
-                    # Process nodes WITHOUT SOSreports - try SSH/local
-                    if missing_sosreports:
-                        with ThreadPoolExecutor(
-                            max_workers=min(len(missing_sosreports), self.MAX_WORKERS)
-                        ) as executor:
-                            futures = {
-                                executor.submit(
-                                    self.check_node_access, hostname, None, None
-                                ): hostname
-                                for hostname in missing_sosreports
-                            }
-                            for future in as_completed(futures):
-                                hostname = futures[future]
-                                try:
-                                    node = future.result()
-                                    # Check if this missing node is the local machine
-                                    if hostname == local_hostname and not node.ssh_reachable:
-                                        node.preferred_method = "local"
-                                        print(
-                                            f"  {hostname}: Local (this node, no SOSreport) -> local"
-                                        )
-                                    elif node.ssh_reachable:
-                                        print(
-                                            f"  {hostname}: SSH({node.ssh_user}) -> ssh (live, no SOSreport)"
-                                        )
-                                    else:
-                                        print(f"  {hostname}: NO ACCESS (missing SOSreport)")
-                                    self.config.nodes[hostname] = asdict(node)
-                                except Exception as e:
-                                    print(f"  {hostname}: Error - {e}")
+                    with ThreadPoolExecutor(
+                        max_workers=min(len(all_hosts), self.MAX_WORKERS)
+                    ) as executor:
+                        futures = {
+                            executor.submit(
+                                self.check_node_access, hostname, None, sos_path
+                            ): hostname
+                            for hostname, sos_path in all_hosts.items()
+                        }
+                        for future in as_completed(futures):
+                            hostname = futures[future]
+                            try:
+                                node = future.result()
+                                if hostname == local_hostname:
+                                    node.preferred_method = "local"
+                                    print(f"  {hostname}: Local (this node) -> local")
+                                elif node.sosreport_path and node.ssh_reachable:
+                                    target = (
+                                        "sosreport (offline forced)"
+                                        if self.force_offline
+                                        else "ssh (live)"
+                                    )
+                                    print(
+                                        f"  {hostname}: SOSreport + SSH({node.ssh_user}) -> {target}"
+                                    )
+                                elif node.sosreport_path:
+                                    print(f"  {hostname}: SOSreport -> sosreport")
+                                elif node.ssh_reachable:
+                                    print(
+                                        f"  {hostname}: SSH({node.ssh_user}) -> ssh (live, no SOSreport)"
+                                    )
+                                else:
+                                    print(f"  {hostname}: NO ACCESS")
+                                self.config.nodes[hostname] = asdict(node)
+                            except Exception as e:
+                                print(f"  {hostname}: Error - {e}")
 
                     self.config.sosreport_directory = self.sosreport_dir
                     self.config.discovery_complete = True
