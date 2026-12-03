@@ -321,6 +321,35 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                             except Exception as e:
                                 print(f"  {hostname}: Error - {e}")
 
+                    # Live-preferred nodes: collect live hardware (adds the
+                    # primary IP; the archive hardware has none). Stored in
+                    # the cluster entry; the config extraction unions it
+                    # with the archive hardware per node.
+                    if not self.force_offline:
+                        try:
+                            from ..lib.node_hardware import collect_via_ssh
+                            from .. import executor
+                        except ImportError:
+                            collect_via_ssh = None
+                        if collect_via_ssh is not None:
+                            live_hw = {}
+                            for hostname, node_info in self.config.nodes.items():
+                                if node_info.get("preferred_method") != "ssh":
+                                    continue
+                                ssh_user = node_info.get("ssh_user") or "root"
+
+                                def _run(cmd, target=hostname, user=ssh_user):
+                                    ok, out = executor.run_ssh(
+                                        target, cmd, user=user, timeout=15
+                                    )
+                                    return out if ok else ""
+
+                                hw = collect_via_ssh(_run)
+                                if hw:
+                                    live_hw[hostname] = hw
+                            if live_hw and cluster_name in self.config.clusters:
+                                self.config.clusters[cluster_name]["node_hardware"] = live_hw
+
                     self.config.sosreport_directory = self.sosreport_dir
                     self.config.discovery_complete = True
                     self.save_config()

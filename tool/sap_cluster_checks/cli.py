@@ -363,9 +363,17 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                 result["majority_maker"] = constraints["majority_maker"]
 
         # Per-node hardware (collected separately above - not part of the
-        # ConfigExtractor output)
-        if node_hardware:
-            result["node_hardware"] = node_hardware
+        # ConfigExtractor output). Union: live hardware from the discovery
+        # cluster entry (ssh-reachable nodes, includes the primary IP)
+        # wins per node; the archive fills unreachable nodes.
+        live_hw = {}
+        if self.access_config:
+            for cinfo in (getattr(self.access_config, "clusters", {}) or {}).values():
+                if cinfo.get("node_hardware"):
+                    live_hw.update(cinfo["node_hardware"])
+        merged_hw = {**node_hardware, **live_hw}
+        if merged_hw:
+            result["node_hardware"] = merged_hw
 
         return result
 
