@@ -262,6 +262,9 @@ class TestGetStonith:
     @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_stonith_devices(self, mock_exists, mock_run):
         def side_effect(cmd, **kwargs):
+            # _run_pcs passes an argv list; join for string matching
+            if isinstance(cmd, list):
+                cmd = " ".join(cmd)
             if "stonith config" in cmd:
                 return _mock_run("Resource: stonith-sbd (class=stonith type=external/sbd)")
             elif "property config" in cmd:
@@ -299,6 +302,9 @@ class TestGetStonith:
     @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_stonith_device_star_format(self, mock_exists, mock_run):
         def side_effect(cmd, **kwargs):
+            # _run_pcs passes an argv list; join for string matching
+            if isinstance(cmd, list):
+                cmd = " ".join(cmd)
             if "stonith config" in cmd:
                 return _mock_run("* fence_vmware (stonith:fence_vmware_rest)")
             elif "property config" in cmd:

@@ -1,0 +1,197 @@
+"""Next-steps advice printed after a health check run: which steps
+failed, what to fix, and where to find the detailed guides."""
+
+from ..rules.engine import CheckStatus, Severity
+from .installation import get_redhat_doc_urls
+
+# Essential cluster commands - if these are missing, installation is needed
+ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
+
+def print_next_steps(check, results: dict):
+    """Print suggested next steps based on results."""
+    print()
+    print("=" * 63)
+    print(" NEXT STEPS")
+    print("=" * 63)
+
+    # Check what was done and suggest next actions
+    if not results.get("access"):
+        print("""
+  Access discovery failed. Try:
+    ./sap_cluster_checks.py --debug hana01    # Debug with specific node
+    ./sap_cluster_checks.py -s /path/to/sos   # Use SOSreports instead
+""")
+        return
+
+    # Get results from rules engine if available
+    all_results = check.check_results
+
+    if all_results:
+        # Analyze results
+        critical = [
+            r
+            for r in all_results
+            if hasattr(r, "status")
+            and r.status == CheckStatus.FAILED
+            and hasattr(r, "severity")
+            and r.severity == Severity.CRITICAL
+        ]
+        warnings = [
+            r
+            for r in all_results
+            if hasattr(r, "status")
+            and r.status == CheckStatus.FAILED
+            and hasattr(r, "severity")
+            and r.severity == Severity.WARNING
+        ]
+        skipped = [
+            r
+            for r in all_results
+            if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
+        ]
+
+        # Check for essential package/command not found issues
+        essential_commands = ESSENTIAL_COMMANDS
+        packages_missing = False
+        essential_cmd_missing = False
+        for r in all_results:
+            msg = getattr(r, "message", "") or ""
+            if (
+                "pacemaker package not found" in msg.lower()
+                or "corosync package not found" in msg.lower()
+            ):
+                packages_missing = True
+            if "command '" in msg.lower() and "not found" in msg.lower():
+                match = re.search(r"command '(\w+)'", msg.lower())
+                if match and match.group(1) in essential_commands:
+                    essential_cmd_missing = True
+
+        # Check for "cluster not running" scenario - many errors, packages installed
+        errors = [
+            r
+            for r in all_results
+            if hasattr(r, "status") and r.status == CheckStatus.ERROR
+        ]
+        cluster_not_running = False
+        cluster_not_created = False
+        install_status = None
+        if len(errors) >= 3 and not packages_missing and not essential_cmd_missing:
+            # Many errors with packages installed - check if cluster exists
+            try:
+                install_status = check.check_install_status()
+                if not install_status.get("corosync_conf_exists") and not install_status.get(
+                    "cib_exists"
+                ):
+                    # Neither corosync.conf nor cib.xml exist - cluster not created
+                    cluster_not_created = True
+                elif not install_status.get("pacemaker_running"):
+                    # Cluster config exists (corosync.conf or cib.xml) but not running
+                    cluster_not_running = True
+            except Exception:
+                # Fallback - assume cluster might not be running
+                cluster_not_running = True
+
+        if packages_missing or essential_cmd_missing:
+            print("""
+  INSTALLATION REQUIRED: Cluster packages not installed!
+    Run: ./sap_cluster_checks.py --suggest install
+
+    This will show step-by-step installation instructions for:
+    - Pacemaker, Corosync, pcs
+    - SAP HANA resource agents
+    - Cluster setup and configuration
+""")
+        elif cluster_not_created:
+            # Build list of missing steps only
+            missing_steps = []
+            if install_status:
+                if not install_status.get("hacluster_password"):
+                    missing_steps.append("passwd hacluster")
+                if not install_status.get("pcsd_running"):
+                    missing_steps.append("systemctl enable --now pcsd")
+                if not install_status.get("nodes_authenticated"):
+                    missing_steps.append("pcs host auth <node1> <node2>")
+            # These are always needed if cluster not created
+            missing_steps.append("pcs cluster setup <name> <node1> <node2>")
+            missing_steps.append("pcs cluster start --all")
+
+            print("""
+  ╔═══════════════════════════════════════════════════════════════╗
+  ║  [!] CLUSTER NOT YET CREATED                                  ║
+  ╠═══════════════════════════════════════════════════════════════╣
+  ║                                                               ║
+  ║  /etc/corosync/corosync.conf does not exist                  ║
+  ║                                                               ║
+  ║  ACTION REQUIRED:                                             ║
+  ║  ─────────────────                                            ║""")
+            for i, step in enumerate(missing_steps, 1):
+                print(f"  ║  {i}. {step:<55} ║")
+            print("""  ║                                                               ║
+  ║  Run ./sap_cluster_checks.py -i for detailed guide          ║
+  ╚═══════════════════════════════════════════════════════════════╝
+""")
+        elif cluster_not_running:
+            print("""
+  ╔═══════════════════════════════════════════════════════════════╗
+  ║  [!] CLUSTER NOT RUNNING                                      ║
+  ╠═══════════════════════════════════════════════════════════════╣
+  ║                                                               ║
+  ║  Cluster exists but is not started                            ║
+  ║                                                               ║
+  ║  ACTION REQUIRED:                                             ║
+  ║  ─────────────────                                            ║
+  ║  Start the cluster:   pcs cluster start --all                 ║
+  ║                                                               ║
+  ╚═══════════════════════════════════════════════════════════════╝
+""")
+        elif critical:
+            # Build context-aware hints based on actual failures
+            hints = ["Check the report file for details"]
+            critical_ids = {r.check_id for r in critical if hasattr(r, "check_id")}
+            if any("STONITH" in cid or "FENCING" in cid for cid in critical_ids):
+                hints.append("Address STONITH/fencing issues")
+            if any("QUORUM" in cid for cid in critical_ids):
+                hints.append("Verify quorum configuration")
+            if any("HADR" in cid or "HOOK" in cid for cid in critical_ids):
+                hints.append("Fix HA/DR provider hook configuration in global.ini")
+            if any("RESOURCE" in cid for cid in critical_ids):
+                hints.append("Check Pacemaker resource configuration")
+            if any("COROSYNC" in cid for cid in critical_ids):
+                hints.append("Review Corosync configuration")
+            hint_lines = "\n".join(f"    - {h}" for h in hints)
+            print(f"""
+  CRITICAL issues found ({len(critical)}). Review:
+{hint_lines}
+""")
+
+        if warnings and not packages_missing:
+            print(f"  Warnings found ({len(warnings)}). Review report for details.")
+
+        if skipped and not essential_cmd_missing:
+            print(f"  Skipped checks ({len(skipped)}). Some commands may not be available.")
+
+    print("""
+  Common next steps:
+    ./sap_cluster_checks.py --suggest install   # Installation guide
+    ./sap_cluster_checks.py --show-config       # View all clusters config
+    ./sap_cluster_checks.py -S mycluster        # View specific cluster config
+    ./sap_cluster_checks.py -f hana01           # Force re-discovery
+    ./sap_cluster_checks.py --list-rules        # List all health checks
+    ./sap_cluster_checks.py --guide             # Show detailed usage guide
+""")
+
+    doc_urls = get_redhat_doc_urls(check._get_rhel_major())
+    print("  Documentation:")
+    print("    SAP HANA Admin:  https://help.sap.com/docs/SAP_HANA_PLATFORM")
+    print(
+        "    SAP HANA SR:     https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56"
+    )
+    print(f"    Red Hat HA:      {doc_urls['ha_clusters']}")
+    print(f"    Scale-Up HA:     {doc_urls['sap_scale_up']}")
+    print(f"    Scale-Out HA:    {doc_urls['sap_scale_out']}")
+    print(f"    Multitarget DR:  {doc_urls['sap_multitarget_dr']}")
+    print("    Pacemaker:       https://clusterlabs.org/pacemaker/doc/")
+
+    print("\n" + "-" * 63)
+    print(" Quick: -h help | -i install | -G guide | --suggest | --list-steps")
+    print("-" * 63 + "\n")
