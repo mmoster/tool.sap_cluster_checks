@@ -230,3 +230,62 @@ def check_for_updates(script_dir: Path = None):
                 print("  To update, run: git pull")
     except Exception:
         pass  # Silently ignore any errors in update check
+
+
+import itertools
+import sys
+import threading
+
+
+class Spinner:
+    """
+    A simple spinner context manager that shows progress during long operations.
+    Usage:
+        with Spinner("Checking nodes"):
+            do_long_operation()
+    """
+
+    FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    FALLBACK_FRAMES = ["|", "/", "-", "\\"]  # For terminals without Unicode
+
+    def __init__(self, message: str = "Working", delay: float = 0.1):
+        self.message = message
+        self.delay = delay
+        self._stop_event = threading.Event()
+        self._thread = None
+        # Test if Unicode works
+        try:
+            sys.stdout.write("\r⠋")
+            sys.stdout.write("\r \r")
+            sys.stdout.flush()
+            self.frames = self.FRAMES
+        except (UnicodeEncodeError, UnicodeError):
+            self.frames = self.FALLBACK_FRAMES
+
+    def _spin(self):
+        """Spinner animation loop."""
+        spinner = itertools.cycle(self.frames)
+        while not self._stop_event.is_set():
+            frame = next(spinner)
+            sys.stdout.write(f"\r  {frame} {self.message}...")
+            sys.stdout.flush()
+            self._stop_event.wait(self.delay)
+        # Clear the spinner line
+        sys.stdout.write("\r" + " " * (len(self.message) + 10) + "\r")
+        sys.stdout.flush()
+
+    def __enter__(self):
+        # Only show spinner if stdout is a terminal (not redirected)
+        if sys.stdout.isatty():
+            self._thread = threading.Thread(target=self._spin, daemon=True)
+            self._thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self._stop_event.set()
+        if self._thread:
+            self._thread.join(timeout=0.5)
+
+    def update(self, message: str):
+        """Update the spinner message."""
+        self.message = message
