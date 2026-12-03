@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import Enum
 from pathlib import Path
@@ -314,6 +315,12 @@ class RulesEngine:
             {}
         )  # node -> method (ssh, sosreport, local, ansible)
         self._used_cib_xml: bool = False  # True if sos_cmd with cib.xml was used
+        # Nodes that mixed live and archive data for different checks
+        self._mixed_fallback_nodes: set = set()
+        self._methods_lock = threading.Lock()
+        # Per-thread flag: the current _run_check_on_node call used the
+        # live-to-archive fallback (workers run one call per thread)
+        self._tl = threading.local()
         # Track HANA resource state (running/stopped/disabled/unmanaged/absent/unknown)
         self._hana_resource_state: str = "unknown"
         # Detected cluster topology (Scale-Up / Scale-Out)
@@ -326,6 +333,33 @@ class RulesEngine:
     def set_hana_resource_state(self, state: str):
         """Set the HANA resource state detected by CHK_RESOURCE_STATUS."""
         self._hana_resource_state = state
+
+    # Deterministic preference for _record_method under parallel rules: the
+    # most live method a node used wins, regardless of write order.
+    _METHOD_PRIORITY = {"local": 3, "ssh": 2, "ansible": 1, "sosreport": 0}
+
+    def _record_method(self, node: str, method: str) -> None:
+        """Record the access method used for a node (thread-safe).
+
+        Rules run in parallel and a node may go live for one check and fall
+        back to its SOSreport for another. The recorded method is always the
+        highest-priority (most live) method seen for the node, so the
+        data-source summary is deterministic regardless of write order. A
+        node that mixed live and archive data is tracked in
+        _mixed_fallback_nodes and disclosed in the summary description.
+        """
+        with self._methods_lock:
+            current = self._access_methods_used.get(node)
+            if current is None or self._METHOD_PRIORITY.get(
+                method, 0
+            ) >= self._METHOD_PRIORITY.get(current, 0):
+                self._access_methods_used[node] = method
+            if (
+                current is not None
+                and current != method
+                and "sosreport" in (current, method)
+            ):
+                self._mixed_fallback_nodes.add(node)
 
     def get_hana_resource_state(self) -> str:
         """Get the detected HANA resource state."""
@@ -410,6 +444,14 @@ class RulesEngine:
             description = "Live cluster via Ansible"
         else:
             description = f"Data source: {primary_method}"
+
+        # Disclose mixed sources: some checks on live nodes fell back to
+        # SOSreport data (per-result messages say which ones).
+        if self._mixed_fallback_nodes and primary_method != "sosreport":
+            description += (
+                f" (mixed: {len(self._mixed_fallback_nodes)} node(s) "
+                "used SOSreport fallback for some checks)"
+            )
 
         return {
             "access_methods": methods,
@@ -1599,7 +1641,92 @@ class RulesEngine:
             return True, "shell script"
         return False, f"Commands not found on {node}: {', '.join(all_cmds)}"
 
+    def _collect_from_sosreport(
+        self, rule: RuleDefinition, node: str, sos_base: str
+    ) -> Tuple[bool, str]:
+        """Collect a rule's data from the SOSreport chain.
+
+        Order: sos_path (captured output) -> sos_cmd (e.g. pcs -f cib.xml
+        fallback) -> sos_path_alternates. Returns (success, output).
+        """
+        source_defs = rule.source_definitions
+        sos_path = source_defs.get("sos_path")
+        alternates = source_defs.get("sos_path_alternates", [])
+        sos_cmd = source_defs.get("sos_cmd")
+        sos_cmd_file = source_defs.get("sos_cmd_file")
+
+        success = False
+        output = ""
+
+        # Try sos_path first (has actual SOSreport data, e.g. crm_mon output)
+        if sos_path:
+            success, output = self._read_sosreport(sos_path, node, sos_base)
+            self._record_method(node, "sosreport")
+
+        # If sos_path failed/missing, try sos_cmd (pcs -f cib.xml fallback)
+        if not success or (success and output.strip().startswith("Error:")):
+            if sos_cmd and sos_cmd_file:
+                cmd_success, cmd_output = self._run_sos_cmd(
+                    sos_cmd, sos_cmd_file, node, sos_base
+                )
+                if cmd_success and cmd_output.strip():
+                    success, output = cmd_success, cmd_output
+                    # Only mark as used_cib_xml if a sos_path was defined but
+                    # failed (true fallback = cluster was likely stopped).
+                    # If no sos_path exists, sos_cmd is the primary source
+                    # by design (e.g. CHK_CLUSTER_TYPE) - not a fallback.
+                    if sos_path:
+                        self._used_cib_xml = True
+                    self._record_method(node, "sosreport")
+
+        # Try file alternates as last resort
+        if not success or (success and output.strip().startswith("Error:")):
+            for alt_path in alternates:
+                alt_success, alt_output = self._read_sosreport(alt_path, node, sos_base)
+                if alt_success and not alt_output.strip().startswith("Error:"):
+                    success, output = alt_success, alt_output
+                    break
+
+        return success, output
+
+    def _try_sosreport_fallback(
+        self, rule: RuleDefinition, node: str, sos_base: str
+    ) -> Optional[str]:
+        """Archive fallback after a live-collection failure.
+
+        Live SSH is the preferred source; when a check's live command is
+        unavailable or fails and the node has an SOSreport, the check runs
+        on the archive data instead. Returns the output string when the
+        archive yielded usable data, None otherwise.
+        """
+        if not sos_base:
+            return None
+        success, output = self._collect_from_sosreport(rule, node, sos_base)
+        if success and output.strip() and not output.strip().startswith("Error:"):
+            self._record_method(node, "sosreport")
+            self._tl.used_sosreport_fallback = True
+            return output
+        return None
+
     def _run_check_on_node(  # pylint: disable=unknown-option-value,too-many-positional-arguments
+        self, rule: RuleDefinition, node: str, method: str, user: str = None, sos_base: str = None
+    ) -> CheckResult:
+        """Run a single check on a specific node.
+
+        Wraps the implementation to annotate fallback provenance: results
+        whose data came from the live-to-archive fallback say so.
+        """
+        self._tl.used_sosreport_fallback = False
+        result = self._run_check_on_node_impl(rule, node, method, user, sos_base)
+        if getattr(self._tl, "used_sosreport_fallback", False):
+            suffix = "(data from SOSreport - live unavailable)"
+            result.message = f"{result.message} {suffix}" if result.message else suffix
+            if result.details is None:
+                result.details = {}
+            result.details["data_source"] = "sosreport-fallback"
+        return result
+
+    def _run_check_on_node_impl(  # pylint: disable=unknown-option-value,too-many-positional-arguments
         self, rule: RuleDefinition, node: str, method: str, user: str = None, sos_base: str = None
     ) -> CheckResult:
         """Run a single check on a specific node."""
@@ -1607,42 +1734,7 @@ class RulesEngine:
 
         # Get data based on access method
         if method == "sosreport" and sos_base:
-            sos_path = source_defs.get("sos_path")
-            alternates = source_defs.get("sos_path_alternates", [])
-            sos_cmd = source_defs.get("sos_cmd")
-            sos_cmd_file = source_defs.get("sos_cmd_file")
-
-            success = False
-            output = ""
-
-            # Try sos_path first (has actual SOSreport data, e.g. crm_mon output)
-            if sos_path:
-                success, output = self._read_sosreport(sos_path, node, sos_base)
-                self._access_methods_used[node] = "sosreport"
-
-            # If sos_path failed/missing, try sos_cmd (pcs -f cib.xml fallback)
-            if not success or (success and output.strip().startswith("Error:")):
-                if sos_cmd and sos_cmd_file:
-                    cmd_success, cmd_output = self._run_sos_cmd(
-                        sos_cmd, sos_cmd_file, node, sos_base
-                    )
-                    if cmd_success and cmd_output.strip():
-                        success, output = cmd_success, cmd_output
-                        # Only mark as used_cib_xml if a sos_path was defined but
-                        # failed (true fallback = cluster was likely stopped).
-                        # If no sos_path exists, sos_cmd is the primary source
-                        # by design (e.g. CHK_CLUSTER_TYPE) - not a fallback.
-                        if sos_path:
-                            self._used_cib_xml = True
-                        self._access_methods_used[node] = "sosreport"
-
-            # Try file alternates as last resort
-            if not success or (success and output.strip().startswith("Error:")):
-                for alt_path in alternates:
-                    alt_success, alt_output = self._read_sosreport(alt_path, node, sos_base)
-                    if alt_success and not alt_output.strip().startswith("Error:"):
-                        success, output = alt_success, alt_output
-                        break
+            success, output = self._collect_from_sosreport(rule, node, sos_base)
         else:
             cmd = source_defs.get("live_cmd")
             if not cmd:
@@ -1657,20 +1749,35 @@ class RulesEngine:
 
             # Pre-flight check: verify primary command is available
             preflight = source_defs.get("preflight_check", True)
+            data_collected = False
             if preflight:
                 cmd_available, reason = self._check_command_available(cmd, node, method, user)
                 if not cmd_available:
-                    return CheckResult(
-                        check_id=rule.check_id,
-                        description=rule.description,
-                        status=CheckStatus.SKIPPED,
-                        severity=Severity[rule.severity],
-                        message=f"Skipped: {reason}",
-                        node=node,
-                    )
+                    # Missing command on the node does not skip the check
+                    # when the SOSreport has the data (live preferred,
+                    # archive fills the gaps per check)
+                    fb_output = self._try_sosreport_fallback(rule, node, sos_base)
+                    if fb_output is not None:
+                        success, output = True, fb_output
+                        data_collected = True
+                    else:
+                        return CheckResult(
+                            check_id=rule.check_id,
+                            description=rule.description,
+                            status=CheckStatus.SKIPPED,
+                            severity=Severity[rule.severity],
+                            message=f"Skipped: {reason}",
+                            node=node,
+                        )
 
-            success, output = self._execute_command(cmd, node, method, user)
-            self._access_methods_used[node] = method
+            if not data_collected:
+                success, output = self._execute_command(cmd, node, method, user)
+                self._record_method(node, method)
+                if not success:
+                    # Live collection failed - the archive is the fallback
+                    fb_output = self._try_sosreport_fallback(rule, node, sos_base)
+                    if fb_output is not None:
+                        success, output = True, fb_output
 
         if not success:
             # For custom checks in SOSreport mode, let the check handler
