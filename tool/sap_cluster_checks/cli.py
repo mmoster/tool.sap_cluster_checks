@@ -235,6 +235,25 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         """
         extracted = {}
 
+        # Collect node hardware (CPU count, RAM, IP) from every node that
+        # has an SOSreport - the config extractor below only reads the
+        # first node's archive, hardware is per node. Collected into a
+        # separate dict because `extracted` is replaced wholesale below.
+        node_hardware = {}
+        if self.access_config:
+            try:
+                from .lib.node_hardware import collect_from_sosreport
+            except ImportError:
+                collect_from_sosreport = None
+            if collect_from_sosreport is not None:
+                for node_name, node_info in (self.access_config.nodes or {}).items():
+                    sos_path = node_info.get("sosreport_path")
+                    if not sos_path:
+                        continue
+                    hardware = collect_from_sosreport(sos_path)
+                    if hardware:
+                        node_hardware[node_name] = hardware
+
         # Find source for extraction
         if self.access_config:
             # Get first node's info to determine access method
@@ -340,6 +359,11 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             # Majority maker
             if constraints.get("majority_maker"):
                 result["majority_maker"] = constraints["majority_maker"]
+
+        # Per-node hardware (collected separately above - not part of the
+        # ConfigExtractor output)
+        if node_hardware:
+            result["node_hardware"] = node_hardware
 
         return result
 
@@ -539,6 +563,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             node2_hostname=cluster_config.get("node2_hostname"),
             node2_ip=cluster_config.get("node2_ip"),
             sites=cluster_config.get("sites"),
+            node_hardware=cluster_config.get("node_hardware"),
             # HA parameters
             prefer_site_takeover=cluster_config.get("prefer_site_takeover"),
             automated_register=cluster_config.get("automated_register"),

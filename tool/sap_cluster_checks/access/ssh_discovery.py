@@ -466,6 +466,26 @@ class SSHDiscoveryMixin:
         if dup_timeout:
             hana_info["duplicate_primary_timeout"] = int(dup_timeout)
 
+        # Collect node hardware (CPU count, RAM, primary IP) per cluster
+        # node. lscpu, /proc/meminfo, and hostname -I need no root
+        # privileges (see the RHEL CPU and RAM inspection guide). Skipped
+        # when the module is unavailable (should not happen).
+        try:
+            from ..lib.node_hardware import collect_via_ssh
+        except ImportError:
+            collect_via_ssh = None
+        if collect_via_ssh is not None:
+            hw_nodes = cluster_nodes if cluster_nodes else [host]
+            node_hardware = {}
+            for hw_node in hw_nodes:
+                hardware = collect_via_ssh(
+                    lambda cmd, target=hw_node: run_ssh_cmd(cmd, target)
+                )
+                if hardware:
+                    node_hardware[hw_node] = hardware
+            if node_hardware:
+                hana_info["node_hardware"] = node_hardware
+
         return hana_info
 
     def get_local_hostname(self) -> str:

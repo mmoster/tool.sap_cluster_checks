@@ -95,6 +95,9 @@ class ClusterReportData:
     node2_hostname: str = None
     node2_ip: str = None
     sites: List[str] = None
+    # Per-node hardware: {node: {cpus, sockets, cores_per_socket,
+    # threads_per_core, ram_gib, ip}}
+    node_hardware: Dict[str, Any] = None
 
     # =========================================================================
     # HA PARAMETERS
@@ -141,6 +144,8 @@ class ClusterReportData:
             self.majority_makers = []
         if self.sites is None:
             self.sites = []
+        if self.node_hardware is None:
+            self.node_hardware = {}
         if self.stonith_params is None:
             self.stonith_params = {}
         if self.resource_config is None:
@@ -220,6 +225,7 @@ class ClusterReportData:
             "node2_hostname": self.node2_hostname,
             "node2_ip": self.node2_ip,
             "sites": self.sites,
+            "node_hardware": self.node_hardware,
             # HA parameters
             "prefer_site_takeover": self.prefer_site_takeover,
             "automated_register": self.automated_register,

@@ -5,6 +5,30 @@ Following Red Hat Documentation Style Guidelines
 
 import re
 import sys
+
+
+def parse_pcmk_host_map(host_map):
+    """Parse a pcs pcmk_host_map value into (node, target) pairs.
+
+    Tolerates the shapes seen in captured pcs output: surrounding double
+    or single quotes, embedded spaces, empty segments, and entries
+    without a colon (skipped). Pairs are separated by semicolons
+    (fence_sbd style) or whitespace (fence_xvm style). Only the first
+    colon splits a pair - targets may themselves contain colons (IPv6,
+    URIs).
+    """
+    if not host_map:
+        return []
+    value = host_map.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    pairs = []
+    for entry in re.split(r"[;\s]+", value):
+        entry = entry.strip()
+        if entry and ":" in entry:
+            node, target = entry.split(":", 1)
+            pairs.append((node.strip(), target.strip()))
+    return pairs
 from datetime import datetime
 from typing import Dict, List
 
@@ -691,23 +715,50 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
     excluded_nodes = set(majority_makers)
     if hana_excluded_node:
         excluded_nodes.add(hana_excluded_node)
+
+    def _hardware_suffix(node):
+        """Per-node facts: primary IP, CPU count, RAM (when collected)."""
+        hardware = (cluster_info.get("node_hardware") or {}).get(node)
+        if not hardware:
+            return ""
+        parts = []
+        if hardware.get("ip"):
+            parts.append(f"IP {hardware['ip']}")
+        if hardware.get("cpus") is not None:
+            parts.append(f"{hardware['cpus']} CPUs")
+        if hardware.get("ram_gib") is not None:
+            parts.append(f"{hardware['ram_gib']} GiB RAM")
+        return f" ({', '.join(parts)})" if parts else ""
+
     for node in nodes:
         pdf.set_font("Helvetica", "", 10)
         pdf.cell(5, 6, "-")
         if node in majority_makers:
             pdf.set_font("Helvetica", "I", 10)
-            pdf.cell(0, 6, f"{node} (MajorityMaker)", new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(
+                0,
+                6,
+                f"{node} (MajorityMaker){_hardware_suffix(node)}",
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
         elif node in excluded_nodes:
             pdf.set_font("Helvetica", "I", 10)
             pdf.cell(
                 0,
                 6,
-                f"{node} (no HANA resources - excluded by constraints)",
+                f"{node} (no HANA resources - excluded by constraints){_hardware_suffix(node)}",
                 new_x="LMARGIN",
                 new_y="NEXT",
             )
         else:
-            pdf.cell(0, 6, node, new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(
+                0,
+                6,
+                f"{node}{_hardware_suffix(node)}",
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
 
     if excluded_nodes:
         pdf.ln(2)
@@ -901,13 +952,11 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
                 pdf.cell(60, 5, "Cluster Node", border=1, fill=True)
                 pdf.cell(80, 5, "STONITH Target", border=1, fill=True, ln=True)
                 pdf.set_font("Helvetica", "", 8)
-                host_map = stonith_params.get("pcmk_host_map", "")
-                hosts = host_map.split(";")
-                for host in hosts:
-                    if host.strip() and ":" in host:
-                        node, target = host.strip().split(":", 1)
-                        pdf.cell(60, 5, node, border=1)
-                        pdf.cell(80, 5, target, border=1, ln=True)
+                for node, target in parse_pcmk_host_map(
+                    stonith_params.get("pcmk_host_map", "")
+                ):
+                    pdf.cell(60, 5, node, border=1)
+                    pdf.cell(80, 5, target, border=1, ln=True)
 
         pdf.ln(5)
 
