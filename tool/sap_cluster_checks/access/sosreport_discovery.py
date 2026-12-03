@@ -120,10 +120,24 @@ class SOSReportDiscoveryMixin:
         for item in os.listdir(self.sosreport_dir):
             item_path = os.path.join(self.sosreport_dir, item)
             if os.path.isdir(item_path) and item.startswith("sosreport-"):
-                # Extract hostname from sosreport directory name
-                parts = item.split("-")
-                if len(parts) >= 2:
-                    hostname = parts[1]
+                # /etc/hostname inside the archive is authoritative: the
+                # directory name splits badly for hostnames containing
+                # hyphens ('sosreport-hana-03-...' -> 'hana' - a phantom
+                # node in every report). The filename is only a fallback
+                # (node name = segment between 'sosreport-' and the
+                # numeric case ID).
+                hostname = None
+                hostname_file = os.path.join(item_path, "etc", "hostname")
+                if os.path.exists(hostname_file):
+                    try:
+                        with open(hostname_file, "r", encoding="utf-8") as f:
+                            hostname = f.read().strip().split(".")[0]
+                    except OSError:
+                        hostname = None
+                if not hostname:
+                    match = re.match(r"^sosreport-(.+?)-\d{5,}-", item)
+                    hostname = match.group(1) if match else None
+                if hostname:
                     sosreports[hostname] = item_path
                     print(f"  Found: {hostname} -> {item}")
 
