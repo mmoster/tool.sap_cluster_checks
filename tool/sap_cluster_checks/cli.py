@@ -154,6 +154,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         local_mode: bool = False,
         strict_mode: bool = False,
         generate_pdf: bool = False,
+        force_offline: bool = False,
     ):
         self.config_dir = Path(config_dir) if config_dir else DEFAULT_OUTPUT_DIR
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -173,6 +174,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self.local_mode = local_mode
         self.strict_mode = strict_mode
         self.generate_pdf = generate_pdf
+        self.force_offline = force_offline  # Prefer SOSreport data even when SSH works
         self.majority_makers = []  # Nodes that are majority makers (Scale-Out)
         self.last_pdf_file = None  # Track last generated PDF for auto-open
         self._hana_resource_state = "unknown"  # running/partially_running/stopped/disabled/unmanaged/maintenance/absent
@@ -636,6 +638,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             skip_ansible=self.skip_ansible,
             cluster_name=self.cluster_name,
             local_mode=self.local_mode,
+            force_offline=self.force_offline,
         )
         discovery.MAX_WORKERS = self.workers
 
@@ -2303,6 +2306,12 @@ Examples:
         "changed keys always fail). Default: strict host key checking",
     )
     parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Force SOSreport-only analysis even when SSH access is possible "
+        "(for historical archives; default prefers live SSH when reachable)",
+    )
+    parser.add_argument(
         "--sosreport-dir",
         "-s",
         help="Directory containing SOSreport archives/directories (default: ./sosreports)",
@@ -2863,6 +2872,7 @@ Examples:
         local_mode=local_mode,
         strict_mode=args.strict,
         generate_pdf=generate_pdf,
+        force_offline=args.offline,
     )
 
     def cleanup_temp_file():
