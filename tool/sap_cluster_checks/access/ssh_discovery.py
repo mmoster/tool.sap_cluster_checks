@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Any
 import yaml
 
 from .models import NodeAccess
+from .. import executor
 
 
 def extract_site_names(sites_output: str, sid: str = "") -> List[str]:
@@ -177,8 +178,6 @@ class SSHDiscoveryMixin:
     def discover_cluster_name(self, host: str, user: str = None) -> Optional[str]:
         """Discover cluster name from a node."""
         ssh_user = user or "root"
-        # Use sudo for non-root users (cluster commands need root)
-        sudo_prefix = "sudo " if ssh_user != "root" else ""
 
         # Commands to try for getting cluster name
         name_commands = [
@@ -190,29 +189,18 @@ class SSHDiscoveryMixin:
 
         for cmd in name_commands:
             try:
-                ssh_cmd = [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={self.SSH_TIMEOUT}",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{ssh_user}@{host}",
-                    f"{sudo_prefix}{cmd}",
-                ]
-                result = subprocess.run(
-                    ssh_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
+                # executor.run_ssh adds the remote 'sudo ' prefix for
+                # non-root users (cluster commands need root)
+                success, output = executor.run_ssh(
+                    host,
+                    cmd,
+                    user=ssh_user,
+                    connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
-                    check=False,
                 )
 
-                if result.returncode == 0 and result.stdout.strip():
-                    cluster_name = result.stdout.strip()
+                if success and output.strip():
+                    cluster_name = output.strip()
                     if cluster_name and cluster_name != "(null)":
                         return cluster_name
             except Exception:
@@ -234,35 +222,23 @@ class SSHDiscoveryMixin:
         - Replication: replication_mode, operation_mode, sites
         """
         ssh_user = user or "root"
-        sudo_prefix = "sudo " if ssh_user != "root" else ""
         hana_info = {}
 
         def run_ssh_cmd(cmd: str, target_host: str = None) -> str:
             """Helper to run SSH command and return output."""
             target = target_host or host
             try:
-                ssh_cmd = [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={self.SSH_TIMEOUT}",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{ssh_user}@{target}",
-                    f"{sudo_prefix}{cmd}",
-                ]
-                result = subprocess.run(
-                    ssh_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
+                # executor.run_ssh adds the remote 'sudo ' prefix for
+                # non-root users (cluster commands need root)
+                success, output = executor.run_ssh(
+                    target,
+                    cmd,
+                    user=ssh_user,
+                    connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
-                    check=False,
                 )
-                if result.returncode == 0:
-                    return result.stdout.strip()
+                if success:
+                    return output.strip()
             except Exception:
                 pass
             return ""
@@ -520,47 +496,30 @@ class SSHDiscoveryMixin:
         if host:
             # Remote check via SSH
             ssh_user = user or "root"
-            sudo_prefix = "sudo " if ssh_user != "root" else ""
-            cmd = f"{sudo_prefix}systemctl is-active pacemaker corosync 2>/dev/null"
+            # executor.run_ssh adds the remote 'sudo ' prefix for non-root
+            # users (cluster commands need root)
+            cmd = "systemctl is-active pacemaker corosync 2>/dev/null"
             try:
-                ssh_cmd = [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={self.SSH_TIMEOUT}",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{ssh_user}@{host}",
+                _success, output = executor.run_ssh(
+                    host,
                     cmd,
-                ]
-                result = subprocess.run(
-                    ssh_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
+                    user=ssh_user,
+                    connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
-                    check=False,
                 )
-                lines = result.stdout.strip().split("\n")
+                lines = output.strip().split("\n")
                 pacemaker_active = len(lines) > 0 and lines[0].strip() == "active"
                 corosync_active = len(lines) > 1 and lines[1].strip() == "active"
             except Exception:
                 return (False, False, "Could not check service status")
         else:
-            # Local check
+            # Local check (hardcoded trusted pipeline)
             try:
-                result = subprocess.run(
+                _success, output = executor.run_local_shell(
                     "systemctl is-active pacemaker corosync 2>/dev/null",
-                    shell=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
                     timeout=5,
-                    check=False,
                 )
-                lines = result.stdout.strip().split("\n")
+                lines = output.strip().split("\n")
                 pacemaker_active = len(lines) > 0 and lines[0].strip() == "active"
                 corosync_active = len(lines) > 1 and lines[1].strip() == "active"
             except Exception:
@@ -583,32 +542,18 @@ class SSHDiscoveryMixin:
         if host:
             # Remote read via SSH
             ssh_user = user or "root"
-            sudo_prefix = "sudo " if ssh_user != "root" else ""
-            cmd = f"{sudo_prefix}cat /etc/corosync/corosync.conf 2>/dev/null"
+            # executor.run_ssh adds the remote 'sudo ' prefix for non-root
+            # users (cluster commands need root)
+            cmd = "cat /etc/corosync/corosync.conf 2>/dev/null"
             try:
-                ssh_cmd = [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={self.SSH_TIMEOUT}",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{ssh_user}@{host}",
+                success, content = executor.run_ssh(
+                    host,
                     cmd,
-                ]
-                result = subprocess.run(
-                    ssh_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
+                    user=ssh_user,
+                    connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
-                    check=False,
                 )
-                if result.returncode == 0:
-                    content = result.stdout
-                else:
+                if not success:
                     return nodes
             except Exception:
                 return nodes
@@ -668,17 +613,12 @@ class SSHDiscoveryMixin:
 
         for cmd in name_commands:
             try:
-                result = subprocess.run(
-                    cmd,
-                    shell=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
-                    timeout=self.SSH_TIMEOUT,
-                    check=False,
+                # Hardcoded trusted discovery pipelines
+                success, output = executor.run_local_shell(
+                    cmd, timeout=self.SSH_TIMEOUT
                 )
-                if result.returncode == 0 and result.stdout.strip():
-                    name = result.stdout.strip()
+                if success and output.strip():
+                    name = output.strip()
                     if name and name != "(null)":
                         cluster_name = name
                         print(f"  Cluster name: {cluster_name}")
@@ -696,17 +636,12 @@ class SSHDiscoveryMixin:
 
         for cmd in discovery_commands:
             try:
-                result = subprocess.run(
-                    cmd,
-                    shell=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
-                    timeout=self.SSH_TIMEOUT,
-                    check=False,
+                # Hardcoded trusted discovery pipelines
+                success, output = executor.run_local_shell(
+                    cmd, timeout=self.SSH_TIMEOUT
                 )
-                if result.returncode == 0 and result.stdout.strip():
-                    nodes = [n.strip() for n in result.stdout.strip().split("\n") if n.strip()]
+                if success and output.strip():
+                    nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
                     if nodes:
                         cluster_nodes = nodes
                         if self.debug:
@@ -783,8 +718,6 @@ class SSHDiscoveryMixin:
         Returns tuple: (cluster_name, list of cluster node hostnames)
         """
         ssh_user = user or "root"
-        # Use sudo for non-root users (cluster commands need root)
-        sudo_prefix = "sudo " if ssh_user != "root" else ""
         cluster_nodes = []
         cluster_name = None
         cluster_running = True
@@ -821,29 +754,18 @@ class SSHDiscoveryMixin:
 
         for cmd in discovery_commands:
             try:
-                ssh_cmd = [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={self.SSH_TIMEOUT}",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{ssh_user}@{seed_host}",
-                    f"{sudo_prefix}{cmd}",
-                ]
-                result = subprocess.run(
-                    ssh_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
+                # executor.run_ssh adds the remote 'sudo ' prefix for
+                # non-root users (cluster commands need root)
+                success, output = executor.run_ssh(
+                    seed_host,
+                    cmd,
+                    user=ssh_user,
+                    connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
-                    check=False,
                 )
 
-                if result.returncode == 0 and result.stdout.strip():
-                    nodes = [n.strip() for n in result.stdout.strip().split("\n") if n.strip()]
+                if success and output.strip():
+                    nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
                     if nodes:
                         cluster_nodes = nodes
                         if self.debug:
@@ -852,8 +774,6 @@ class SSHDiscoveryMixin:
                             f"  Found {len(cluster_nodes)} cluster node(s): {', '.join(cluster_nodes)}"
                         )
                         break
-            except subprocess.TimeoutExpired:
-                continue
             except Exception as e:
                 if self.debug:
                     print(f"  [DEBUG] Command failed: {e}")
@@ -898,26 +818,14 @@ class SSHDiscoveryMixin:
                     tmp_path = tmp.name
 
                 # Copy cib.xml from remote node
-                scp_cmd = [
-                    "scp",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    "ConnectTimeout=10",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{ssh_user}@{seed_host}:/var/lib/pacemaker/cib/cib.xml",
+                success, _output = executor.run_scp(
+                    seed_host,
+                    "/var/lib/pacemaker/cib/cib.xml",
                     tmp_path,
-                ]
-                result = subprocess.run(
-                    scp_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
+                    user=ssh_user,
                     timeout=30,
-                    check=False,
                 )
-                if result.returncode == 0:
+                if success:
                     # Parse the cib.xml
                     from ..lib.cib_parser import CIBParser
 
@@ -1022,35 +930,19 @@ class SSHDiscoveryMixin:
             if try_user is None:
                 continue
             try:
-                cmd = [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    f"ConnectTimeout={self.SSH_TIMEOUT}",
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    f"{try_user}@{hostname}",
+                success, output = executor.run_ssh(
+                    hostname,
                     "echo ok",
-                ]
-                result = subprocess.run(
-                    cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    universal_newlines=True,
+                    user=try_user,
+                    connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
-                    check=False,
                 )
-                if result.returncode == 0 and "ok" in result.stdout:
+                if success and "ok" in output:
                     return True, try_user
                 if self.debug:
                     print(
-                        f"    [DEBUG] SSH {try_user}@{hostname} failed: {result.stderr.strip()[:60]}"
+                        f"    [DEBUG] SSH {try_user}@{hostname} failed: {output.strip()[:60]}"
                     )
-            except subprocess.TimeoutExpired:
-                if self.debug:
-                    print(f"    [DEBUG] SSH {try_user}@{hostname} timed out")
             except Exception as e:
                 if self.debug:
                     print(f"    [DEBUG] SSH {try_user}@{hostname} error: {e}")
@@ -1061,28 +953,15 @@ class SSHDiscoveryMixin:
         """Get the machine ID from a remote host via SSH."""
         ssh_user = user or "root"
         try:
-            cmd = [
-                "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                f"ConnectTimeout={self.SSH_TIMEOUT}",
-                "-o",
-                "StrictHostKeyChecking=no",
-                f"{ssh_user}@{hostname}",
+            success, output = executor.run_ssh(
+                hostname,
                 "cat /etc/machine-id 2>/dev/null || hostid",
-            ]
-            result = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
+                user=ssh_user,
+                connect_timeout=self.SSH_TIMEOUT,
                 timeout=self.SSH_TIMEOUT + 2,
-                check=False,
             )
-            if result.returncode == 0 and result.stdout.strip():
-                return result.stdout.strip()[:32]  # machine-id is 32 chars
+            if success and output.strip():
+                return output.strip()[:32]  # machine-id is 32 chars
         except Exception as e:
             if self.debug:
                 print(f"    [DEBUG] Failed to get machine-id from {hostname}: {e}")

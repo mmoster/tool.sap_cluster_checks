@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Unified command executor for layer 1 (source_definitions) data collection.
+
+One place to run commands, for the rules engine, the access discovery, and
+the main CLI. Replaces the three duplicated executor implementations and
+their quote-escaping pattern.
+
+Design:
+
+- Local invocations (ssh, ansible) are built as ARGV LISTS and run without
+  a shell. There is no quote escaping anywhere: the remote command string
+  is passed to ssh as a single argv element and travels verbatim.
+- The remote command itself REMAINS a shell string, by design: layer-1
+  rule commands are pipelines (crm_mon | grep ...), and the remote shell
+  is their interpreter. The command source is the trusted rule YAML in
+  this repository, not user input.
+- Host keys: BatchMode=yes plus StrictHostKeyChecking=yes (strict) by
+  default - an unknown host key fails the connection, which is the safe
+  behavior for unsupervised runs. First contact with an unpinned host can
+  be allowed explicitly via set_trust_new_hosts(True) (wired to the CLI's
+  --trust-new-hosts flag), which switches to StrictHostKeyChecking=
+  accept-new (trust on first use). A CHANGED host key fails under BOTH
+  policies - a re-imaged node must be re-pinned manually with
+  'ssh-keygen -R <host>' and never accepted silently.
+- run_local_shell() is the single documented exception for commands that
+  must run through a LOCAL shell (trusted pipeline commands, e.g.
+  discovery one-liners or 'pcs -f cib.xml ... | grep'). It must never
+  receive untrusted input.
+
+All functions return (success: bool, output: str) - the contract the
+previous executors used.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from typing import List, Tuple
+
+# Shared ssh options: non-interactive, strict host-key verification
+SSH_BASE_OPTIONS = [
+    "-o", "BatchMode=yes",
+    "-o", "StrictHostKeyChecking=yes",
+]
+
+# Opt-in variant for first contact with unpinned hosts (trust on first
+# use); selected via set_trust_new_hosts(True).
+SSH_TRUST_NEW_OPTIONS = [
+    "-o", "BatchMode=yes",
+    "-o", "StrictHostKeyChecking=accept-new",
+]
+
+# Process-wide policy consulted by run_ssh/run_scp. Set once at startup
+# from the CLI (--trust-new-hosts) before any SSH happens; tests set and
+# reset it. run-wide configuration, not hidden mutable state.
+_TRUST_NEW_HOSTS = False
+
+
+def set_trust_new_hosts(enabled: bool) -> None:
+    """Select the host-key policy for run_ssh/run_scp.
+
+    False (default): StrictHostKeyChecking=yes - unknown hosts fail.
+    True: StrictHostKeyChecking=accept-new - first contact is accepted,
+    changed keys still fail.
+    """
+    global _TRUST_NEW_HOSTS
+    _TRUST_NEW_HOSTS = bool(enabled)
+
+
+def is_trust_new_hosts() -> bool:
+    """Return the current host-key policy (see set_trust_new_hosts)."""
+    return _TRUST_NEW_HOSTS
+
+
+DEFAULT_TIMEOUT = 15
+DEFAULT_CONNECT_TIMEOUT = 10
+DEFAULT_SCP_TIMEOUT = 30
+
+# --- Recording mode (dev/testing) ------------------------------------------
+#
+# set_recording_path(path) or SAP_HC_RECORD=<file> makes every run_ssh /
+# run_scp call append one JSON line with the (host, command, output)
+# triple. The resulting corpus is replayed in tests (ssh_replay) so the
+# discovery and check paths run offline. Recording never changes
+# behavior and swallows its own errors.
+
+_recording_lock = threading.Lock()
+_recording_path = None  # explicit path; None = fall back to the env var
+_recording_warned = False
+
+# Secret-shaped assignments in command output (fence agents carry
+# passwd=/password= parameters; pcs stonith config prints them)
+_SECRET_RE = re.compile(
+    r"(?i)\b((?:[a-z_]*_)?(?:passwd|password|secret|token|api_?key"
+    r"|access_?key|community)[a-z_]*)"
+    r"\s*[=:]\s*(\"[^\"]*\"|'[^']*'|\S+)")
+
+
+def set_recording_path(path) -> None:
+    """Enable/disable recording of run_ssh/run_scp calls (dev/testing).
+
+    A non-None path wins over the SAP_HC_RECORD environment variable;
+    None clears the explicit path (the env var applies again, if set).
+    """
+    global _recording_path
+    _recording_path = str(path) if path else None
+
+
+def _active_recording_path():
+    if _recording_path is not None:
+        return _recording_path
+    return os.environ.get("SAP_HC_RECORD") or None
+
+
+def _redact_secrets(text: str) -> str:
+    """Mask credential-looking assignments before anything hits disk."""
+    return _SECRET_RE.sub(lambda m: f"{m.group(1)}=REDACTED", text)
+
+
+def _record(record: dict) -> None:
+    global _recording_warned
+    path = _active_recording_path()
+    if not path:
+        return
+    try:
+        with _recording_lock:
+            if not _recording_warned:
+                print(f"Recording SSH calls to {path} "
+                      "(secrets redacted, file mode 0600)", file=sys.stderr)
+                _recording_warned = True
+            record = dict(record)
+            for field in ("cmd", "output"):
+                if isinstance(record.get(field), str):
+                    record[field] = _redact_secrets(record[field])
+            # Restrictive create, no symlink following
+            fd = os.open(path,
+                         os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                         | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "a") as f:
+                f.write(json.dumps(record) + "\n")
+    except Exception:
+        pass  # error boundary: recording must never break the call
+
+
+def _validate_target(host: str, user: str) -> None:
+    """Reject host/user values that could smuggle ssh options or break argv.
+
+    Hosts and users come from saved config YAML and CLI input; a leading
+    dash would make ssh parse them as options (e.g. -oProxyCommand=...),
+    and embedded whitespace/control characters corrupt the argv list.
+    """
+    for label, value in (("host", host), ("user", user)):
+        if not value:
+            # Empty host is always invalid; empty user is the documented
+            # "no user@ prefix" case.
+            if label == "host":
+                raise ValueError("Invalid host: (empty)")
+            continue
+        if value != value.strip():
+            raise ValueError(f"Invalid {label}: {value!r} (leading/trailing whitespace)")
+        if value.startswith("-"):
+            raise ValueError(f"Invalid {label}: {value!r} (must not start with '-')")
+        if any(ch.isspace() or ord(ch) < 32 for ch in value):
+            raise ValueError(f"Invalid {label}: {value!r} (whitespace/control characters)")
+
+
+def build_ssh_argv(host: str, remote_cmd: str, user: str = "root",
+                   connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+                   trust_new_hosts: bool = False,
+                   extra_options: List[str] = None) -> List[str]:
+    """Build the ssh invocation as an argv list (pure, testable).
+
+    remote_cmd is passed as a single argv element - ssh forwards it to the
+    remote shell verbatim, so no quoting/escaping is needed or possible.
+    A non-root user gets 'sudo ' prefixed to the remote command (executed
+    on the remote side). trust_new_hosts picks the host-key option list;
+    the module-wide policy (set_trust_new_hosts) is read by run_ssh, not
+    here - this builder stays pure. extra_options are appended after the
+    standard options (e.g. ServerAliveInterval for long-running commands).
+    """
+    _validate_target(host, user)
+    if user and user != "root":
+        remote_cmd = f"sudo {remote_cmd}"
+    options = SSH_TRUST_NEW_OPTIONS if trust_new_hosts else SSH_BASE_OPTIONS
+    argv = [
+        "ssh",
+        *options,
+        "-o", f"ConnectTimeout={connect_timeout}",
+    ]
+    if extra_options:
+        argv.extend(extra_options)
+    argv.append(f"{user}@{host}" if user else host)
+    argv.append(remote_cmd)
+    return argv
+
+
+def build_scp_argv(host: str, remote_path: str, local_path: str,
+                   user: str = "root",
+                   connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+                   trust_new_hosts: bool = False) -> List[str]:
+    """Build a remote-to-local scp invocation as an argv list (pure).
+
+    There is no upload use case in this tool; only downloads are built.
+    Host-key policy mirrors build_ssh_argv.
+    """
+    _validate_target(host, user)
+    options = SSH_TRUST_NEW_OPTIONS if trust_new_hosts else SSH_BASE_OPTIONS
+    return [
+        "scp",
+        *options,
+        "-o", f"ConnectTimeout={connect_timeout}",
+        f"{user}@{host}:{remote_path}" if user else f"{host}:{remote_path}",
+        local_path,
+    ]
+
+
+def build_ansible_argv(host: str, remote_cmd: str) -> List[str]:
+    """Build the ansible invocation as an argv list (pure, testable)."""
+    return ["ansible", host, "-m", "shell", "-a", remote_cmd, "-o"]
+
+
+def run_local(argv: List[str], timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
+    """Run a simple local command from an argv list, no shell involved."""
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=timeout,
+        )
+        return result.returncode == 0, result.stdout
+    except subprocess.TimeoutExpired:
+        return False, f"Command timed out after {timeout}s"
+    except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
+        return False, str(exc)
+
+
+def run_local_shell(cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
+    """Run a trusted command through the LOCAL shell.
+
+    Documented exception to the no-shell rule: some layer-1 commands are
+    pipelines that must run locally (discovery one-liners, 'pcs -f
+    cib.xml ... | grep'). The command must come from trusted sources
+    (rule YAML in this repository, hardcoded discovery strings) - never
+    from user input.
+    """
+    try:
+        result = subprocess.run(
+            cmd,
+            shell=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=timeout,
+        )
+        return result.returncode == 0, result.stdout
+    except subprocess.TimeoutExpired:
+        return False, f"Command timed out after {timeout}s"
+    except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
+        return False, str(exc)
+
+
+def run_ssh(host: str, remote_cmd: str, user: str = "root",
+            timeout: int = DEFAULT_TIMEOUT,
+            connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+            extra_options: List[str] = None) -> Tuple[bool, str]:
+    """Run a command on a remote host via ssh (no local shell).
+
+    remote_cmd is a remote-shell string (pipelines allowed); see the
+    module docstring for why that is safe. The host-key policy is the
+    module-wide setting (set_trust_new_hosts).
+    """
+    argv = build_ssh_argv(host, remote_cmd, user, connect_timeout,
+                          trust_new_hosts=_TRUST_NEW_HOSTS,
+                          extra_options=extra_options)
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=timeout,
+        )
+        success, output = result.returncode == 0, result.stdout
+    except subprocess.TimeoutExpired:
+        success, output = False, f"Command timed out after {timeout}s"
+    except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
+        success, output = False, str(exc)
+    _record({"kind": "ssh", "host": host, "cmd": remote_cmd, "user": user,
+             "success": success, "output": output})
+    return success, output
+
+
+def run_scp(host: str, remote_path: str, local_path: str, user: str = "root",
+            timeout: int = DEFAULT_SCP_TIMEOUT,
+            connect_timeout: int = DEFAULT_CONNECT_TIMEOUT) -> Tuple[bool, str]:
+    """Download a file from a remote host via scp (no local shell).
+
+    Remote-to-local only. The host-key policy is the module-wide setting
+    (set_trust_new_hosts), mirroring run_ssh.
+    """
+    argv = build_scp_argv(host, remote_path, local_path, user, connect_timeout,
+                          trust_new_hosts=_TRUST_NEW_HOSTS)
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=timeout,
+        )
+        success, output = result.returncode == 0, result.stdout
+    except subprocess.TimeoutExpired:
+        success, output = False, f"Command timed out after {timeout}s"
+    except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
+        success, output = False, str(exc)
+    _record({"kind": "scp", "host": host, "remote_path": remote_path,
+             "user": user, "success": success, "output": output})
+    return success, output
+
+
+def run_ansible(host: str, remote_cmd: str,
+                timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
+    """Run a command on a remote host via ansible (no local shell)."""
+    argv = build_ansible_argv(host, remote_cmd)
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=timeout,
+        )
+        output = result.stdout
+        # Strip the ansible shell-module banner before the '>>' marker
+        # (same cleanup the rules engine applied)
+        if output and "|" in output and ">>" in output:
+            output = output.split(">>", 1)[-1].strip()
+        return result.returncode == 0, output
+    except subprocess.TimeoutExpired:
+        return False, f"Command timed out after {timeout}s"
+    except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
+        return False, str(exc)

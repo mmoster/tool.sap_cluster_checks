@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Shell-hardening tests: no filesystem-derived value reaches a shell string.
+
+The remaining subprocess calls with shell=True (cib_parser, config_extractor)
+ran pcs with the cib path interpolated into a shell string, and the engine
+substituted sosreport file paths into local shell commands. Paths derive
+from sosreport archive/extraction names - untrusted filesystem input.
+"""
+
+import tool.sap_cluster_checks.lib.cib_parser as cib_parser_mod  # noqa: E402
+import tool.sap_cluster_checks.lib.config_extractor as ce_mod  # noqa: E402
+import tool.sap_cluster_checks.executor as executor_mod  # noqa: E402
+from tool.sap_cluster_checks.lib.cib_parser import CIBParser  # noqa: E402
+from tool.sap_cluster_checks.lib.config_extractor import ConfigExtractor  # noqa: E402
+from tool.sap_cluster_checks.rules.engine import RulesEngine  # noqa: E402
+
+
+class _FakeResult:
+    def __init__(self, returncode=0, stdout=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = ""
+
+
+# --- cib_parser._run_pcs: argv list, no shell ---
+
+def test_cib_parser_run_pcs_builds_argv_list(tmp_path, monkeypatch):
+    # cib path with shell metacharacters (as a malicious sosreport name
+    # could produce) must land as ONE argv element, never a shell string
+    cib = tmp_path / "sosreport-x;touch-pwned" / "cib.xml"
+    cib.parent.mkdir()
+    cib.write_text("<cib/>")
+    parser = CIBParser(str(cib))
+    parser._pcs_available = True  # workstation has no pcs
+
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["kwargs"] = kwargs
+        return _FakeResult(stdout="ok")
+
+    monkeypatch.setattr(cib_parser_mod.subprocess, "run", fake_run)
+    success, output = parser._run_pcs("resource config")
+    assert success and output == "ok"
+    assert captured["argv"] == ["pcs", "-f", str(cib), "resource", "config"]
+    assert captured["kwargs"].get("shell") is not True
+
+
+# --- config_extractor.from_cib_file: argv list, no shell ---
+
+def test_config_extractor_from_cib_file_argv(tmp_path, monkeypatch):
+    cib = tmp_path / "cib;rm -rf" / "cib.xml"
+    cib.parent.mkdir()
+    cib.write_text("<cib/>")
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["kwargs"] = kwargs
+        return _FakeResult(stdout="Cluster Name: t")
+
+    monkeypatch.setattr(ce_mod.subprocess, "run", fake_run)
+    extractor = ConfigExtractor.from_cib_file(str(cib))
+    assert extractor is not None
+    assert captured["argv"][:3] == ["pcs", "-f", str(cib)]
+    assert captured["kwargs"].get("shell") is not True
+
+
+# --- config_extractor ssh paths: through the unified executor ---
+
+def test_config_extractor_from_running_cluster_uses_executor(monkeypatch):
+    captured = {}
+
+    def fake_run_ssh(host, cmd, user="root", **kwargs):
+        captured.update(host=host, cmd=cmd, user=user)
+        return True, "Cluster Name: t"
+
+    monkeypatch.setattr(executor_mod, "run_ssh", fake_run_ssh)
+    extractor = ConfigExtractor.from_running_cluster("hana-03", user="root")
+    assert extractor is not None
+    assert captured == {"host": "hana-03", "cmd": "pcs config", "user": "root"}
+
+
+def test_config_extractor_from_ssh_offline_quotes_remote_path(monkeypatch):
+    captured = {}
+
+    def fake_run_ssh(host, cmd, user="root", **kwargs):
+        captured.update(host=host, cmd=cmd, user=user)
+        return True, "Cluster Name: t"
+
+    monkeypatch.setattr(executor_mod, "run_ssh", fake_run_ssh)
+    extractor = ConfigExtractor.from_ssh_offline(
+        "hana-03", cib_path="/var/tmp/my cib.xml")
+    assert extractor is not None
+    assert captured["host"] == "hana-03"
+    # The remote path is quoted inside the remote command string
+    assert "'/var/tmp/my cib.xml'" in captured["cmd"]
+    assert captured["cmd"].startswith("pcs -f ") and captured["cmd"].endswith(" config")
+
+
+# --- engine._run_sos_cmd: {file} substitution is quoted ---
+
+def test_engine_sos_cmd_quotes_substituted_path(tmp_path, monkeypatch):
+    base = tmp_path / "sos report node1"
+    (base / "node1").mkdir(parents=True)
+    (base / "node1" / "cib.xml").write_text("<cib/>")
+
+    engine = RulesEngine()
+    captured = {}
+
+    def fake_shell(cmd, timeout=None):
+        captured["cmd"] = cmd
+        return True, "ok"
+
+    monkeypatch.setattr(executor_mod, "run_local_shell", fake_shell)
+    ok, _ = engine._run_sos_cmd("cat {file}", "cib.xml", "node1", str(base))
+    assert ok
+    # The substituted path must be shell-quoted (space in directory name)
+    assert captured["cmd"].startswith("cat ")
+    substituted = captured["cmd"][4:]
+    assert substituted.startswith("'") and substituted.endswith("'")
+    assert "sos report node1" in substituted
+
+
+def test_engine_sos_cmd_clean_path_unchanged(tmp_path, monkeypatch):
+    base = tmp_path / "sosreport-node1"
+    (base / "node1").mkdir(parents=True)
+    (base / "node1" / "cib.xml").write_text("<cib/>")
+
+    engine = RulesEngine()
+    captured = {}
+
+    def fake_shell(cmd, timeout=None):
+        captured["cmd"] = cmd
+        return True, "ok"
+
+    monkeypatch.setattr(executor_mod, "run_local_shell", fake_shell)
+    ok, _ = engine._run_sos_cmd("cat {file}", "cib.xml", "node1", str(base))
+    assert ok
+    # Clean paths need no quotes - command stays readable
+    assert captured["cmd"] == f"cat {base}/node1/cib.xml"
