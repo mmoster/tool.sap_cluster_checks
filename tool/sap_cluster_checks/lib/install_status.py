@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .install_checks import make_status_dict
 
+from .. import executor
+
 
 class InstallStatusMixin:
     """Mixin providing installation status checking for ClusterHealthCheck."""
@@ -258,10 +260,15 @@ class InstallStatusMixin:
                 full_cmd = cmd
             elif method == "ssh":
                 ssh_user = user or "root"
-                escaped_cmd = cmd.replace("'", "'\"'\"'")
-                full_cmd = (
-                    f"ssh -o BatchMode=yes -o ConnectTimeout=10 {ssh_user}@{node} '{escaped_cmd}'"
-                )
+                if self.debug:
+                    print(f"  [DEBUG] Executing: ssh {ssh_user}@{node} {cmd}")
+                # executor.run_ssh passes the command verbatim as a single
+                # argv element (no quote escaping) and prefixes 'sudo ' for
+                # non-root users
+                success, output = executor.run_ssh(node, cmd, user=ssh_user, timeout=30)
+                if self.debug:
+                    print(f"  [DEBUG] Success: {success}, Output: {output.strip()[:50]}...")
+                return success, output.strip()
             else:
                 return False, "Unsupported method"
 

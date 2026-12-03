@@ -19,12 +19,13 @@ Helper functions:
 
 import os
 import re
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import yaml
+
+from .. import executor  # unified SSH/SCP executor (pools below use 'pool')
 
 
 def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
@@ -42,37 +43,22 @@ def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
     def check_node(hostname: str) -> tuple:
         """Check if a node has a sosreport."""
         try:
-            find_cmd = [
-                "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "StrictHostKeyChecking=no",
-                f"{ssh_user}@{hostname}",
+            success, output = executor.run_ssh(
+                hostname,
                 "ls -t /var/tmp/sosreport-*.tar.xz /var/tmp/sosreport-*.tar.gz 2>/dev/null | head -1",
-            ]
-
-            result = subprocess.run(
-                find_cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                user=ssh_user,
                 timeout=30,
-                text=True,
-                check=False,
             )
 
-            if result.returncode == 0 and result.stdout.strip():
-                return (hostname, result.stdout.strip())
+            if success and output.strip():
+                return (hostname, output.strip())
             return (hostname, None)
         except Exception:
             return (hostname, None)
 
     results = {}
-    with ThreadPoolExecutor(max_workers=min(len(nodes), 5)) as executor:
-        futures = {executor.submit(check_node, node): node for node in nodes}
+    with ThreadPoolExecutor(max_workers=min(len(nodes), 5)) as pool:
+        futures = {pool.submit(check_node, node): node for node in nodes}
         for future in as_completed(futures):
             hostname, path = future.result()
             results[hostname] = path
@@ -129,52 +115,33 @@ def create_sosreports(
         """Run sos report on a single node."""
         try:
             # Run sos report remotely
-            sos_cmd = [
-                "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "ServerAliveInterval=30",
-                f"{ssh_user}@{hostname}",
+            success, output = executor.run_ssh(
+                hostname,
                 f"sos report {sos_options}",
-            ]
-
-            result = subprocess.run(
-                sos_cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                user=ssh_user,
                 timeout=600,  # 10 minutes timeout
-                text=True,
-                check=False,
+                extra_options=["-o", "ServerAliveInterval=30"],
             )
 
-            if result.returncode == 0:
+            if success:
                 # Extract the generated filename from output
-                output = result.stdout
                 for line in output.split("\n"):
                     if "/var/tmp/sosreport-" in line and (".tar.xz" in line or ".tar.gz" in line):
                         match = re.search(r"(/var/tmp/sosreport-[^\s]+\.tar\.[xg]z)", line)
                         if match:
                             return (hostname, True, f"Created: {match.group(1)}")
                 return (hostname, True, "SOSreport created successfully")
-            error_msg = result.stderr.strip() or result.stdout.strip() or "Unknown error"
+            error_msg = output.strip() or "Unknown error"
             return (hostname, False, f"Failed: {error_msg[:100]}")
 
-        except subprocess.TimeoutExpired:
-            return (hostname, False, "Timeout (exceeded 10 minutes)")
         except Exception as e:
             return (hostname, False, f"Error: {str(e)}")
 
     results = {}
     # Run sequentially to avoid overloading nodes (sosreport is resource-intensive)
     # But use ThreadPoolExecutor for consistent interface
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = {executor.submit(create_on_node, node): node for node in nodes}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {pool.submit(create_on_node, node): node for node in nodes}
 
         for future in as_completed(futures):
             hostname, success, message = future.result()
@@ -208,15 +175,8 @@ def check_sos_sap_extensions(hostname: str, ssh_user: str = "root") -> dict:
 
     try:
         # Check sos.conf for SAP plugins
-        check_cmd = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "StrictHostKeyChecking=no",
-            f"{ssh_user}@{hostname}",
+        success, output = executor.run_ssh(
+            hostname,
             """
             # Check if sos-extras is installed
             rpm -q sos 2>/dev/null && echo "SOS_INSTALLED=yes" || echo "SOS_INSTALLED=no"
@@ -235,29 +195,18 @@ def check_sos_sap_extensions(hostname: str, ssh_user: str = "root") -> dict:
                 echo "EXTRAS_OK=no"
             fi
             """,
-        ]
-
-        proc = subprocess.run(
-            check_cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            user=ssh_user,
             timeout=30,
-            text=True,
-            check=False,
         )
 
-        if proc.returncode == 0:
+        if success:
             result["reachable"] = True
-            output = proc.stdout
             result["sos_extras_installed"] = "SOS_INSTALLED=yes" in output
             result["sos_conf_ok"] = "SOS_CONF_OK=yes" in output
             result["extras_ok"] = "EXTRAS_OK=yes" in output
         else:
             result["reachable"] = False
 
-    except subprocess.TimeoutExpired:
-        result["reachable"] = False
     except Exception:
         result["reachable"] = False
 
@@ -370,39 +319,21 @@ fi
 """
 
     try:
-        deploy_cmd = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "StrictHostKeyChecking=no",
-            f"{ssh_user}@{hostname}",
+        success, output = executor.run_ssh(
+            hostname,
             deploy_script,
-        ]
-
-        proc = subprocess.run(
-            deploy_cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            user=ssh_user,
             timeout=60,
-            text=True,
-            check=False,
         )
 
-        if proc.returncode == 0:
-            output = proc.stdout
+        if success:
             if "EXTRAS_DEPLOYED_OK" in output:
                 if "SOS_CONF_ALREADY_OK" in output:
                     return (True, "Extensions configured (sos.conf was already OK)")
                 return (True, "Extensions configured successfully")
             return (False, "Deployment verification failed")
-        return (False, f"SSH command failed: {proc.stderr.strip()[:80]}")
+        return (False, f"SSH command failed: {output.strip()[:80]}")
 
-    except subprocess.TimeoutExpired:
-        return (False, "Timeout")
     except Exception as e:
         return (False, f"Error: {str(e)}")
 
@@ -439,30 +370,20 @@ fi
 """
 
     try:
-        proc = subprocess.run(
-            [
-                "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                "-o", "StrictHostKeyChecking=no",
-                f"{ssh_user}@{hostname}", cleanup_script,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+        success, output = executor.run_ssh(
+            hostname,
+            cleanup_script,
+            user=ssh_user,
             timeout=30,
-            text=True,
-            check=False,
         )
-        if proc.returncode == 0:
-            output = proc.stdout
+        if success:
             parts = []
             if "EXTRAS_REMOVED" in output:
                 parts.append("extras.d removed")
             if "SOS_CONF_RESTORED" in output:
                 parts.append("sos.conf restored from backup")
             return (True, ", ".join(parts) if parts else "Nothing to clean up")
-        return (False, f"SSH command failed: {proc.stderr.strip()[:200]}")
-    except subprocess.TimeoutExpired:
-        return (False, "Timeout")
+        return (False, f"SSH command failed: {output.strip()[:200]}")
     except Exception as e:
         return (False, f"Error: {str(e)}")
 
@@ -491,32 +412,10 @@ def discover_cluster_from_node(seed_node: str, ssh_user: str = "root") -> dict:
 
     # First check if we can reach the node
     try:
-        test_cmd = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "StrictHostKeyChecking=no",
-            f"{ssh_user}@{seed_node}",
-            "echo ok",
-        ]
-        proc = subprocess.run(
-            test_cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=15,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0 or "ok" not in proc.stdout:
+        success, output = executor.run_ssh(seed_node, "echo ok", user=ssh_user, timeout=15)
+        if not success or "ok" not in output:
             result["error"] = f"Cannot connect to {seed_node} via SSH"
             return result
-    except subprocess.TimeoutExpired:
-        result["error"] = f"SSH connection to {seed_node} timed out"
-        return result
     except Exception as e:
         result["error"] = f"SSH error: {str(e)}"
         return result
@@ -548,29 +447,14 @@ echo "CLUSTER_NODES=$NODES"
 """
 
     try:
-        discover_cmd = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "StrictHostKeyChecking=no",
-            f"{ssh_user}@{seed_node}",
+        # The original parsed stdout regardless of the exit code; keep that
+        # behavior (executor returns stdout on non-zero exit too).
+        _success, output = executor.run_ssh(
+            seed_node,
             cluster_check_script,
-        ]
-
-        proc = subprocess.run(
-            discover_cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            user=ssh_user,
             timeout=30,
-            text=True,
-            check=False,
         )
-
-        output = proc.stdout
 
         # Parse results
         result["cluster_running"] = "CLUSTER_RUNNING=yes" in output
@@ -591,8 +475,6 @@ echo "CLUSTER_NODES=$NODES"
 
         result["success"] = True
 
-    except subprocess.TimeoutExpired:
-        result["error"] = "Discovery command timed out"
     except Exception as e:
         result["error"] = f"Discovery error: {str(e)}"
 
@@ -658,32 +540,13 @@ def create_and_fetch_sosreports(
     def check_node_ssh(hostname: str) -> tuple:
         """Check SSH access to a node."""
         try:
-            cmd = [
-                "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "StrictHostKeyChecking=no",
-                f"{ssh_user}@{hostname}",
-                "echo ok",
-            ]
-            proc = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=15,
-                text=True,
-                check=False,
-            )
-            return (hostname, proc.returncode == 0 and "ok" in proc.stdout)
+            success, output = executor.run_ssh(hostname, "echo ok", user=ssh_user, timeout=15)
+            return (hostname, success and "ok" in output)
         except Exception:
             return (hostname, False)
 
-    with ThreadPoolExecutor(max_workers=min(len(cluster_nodes), 5)) as executor:
-        futures = {executor.submit(check_node_ssh, node): node for node in cluster_nodes}
+    with ThreadPoolExecutor(max_workers=min(len(cluster_nodes), 5)) as pool:
+        futures = {pool.submit(check_node_ssh, node): node for node in cluster_nodes}
         for future in as_completed(futures):
             hostname, reachable = future.result()
             if reachable:
@@ -752,51 +615,32 @@ def create_and_fetch_sosreports(
     def create_on_node(hostname: str) -> tuple:
         """Run sos report on a single node."""
         try:
-            sos_cmd = [
-                "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "ServerAliveInterval=30",
-                f"{ssh_user}@{hostname}",
+            success, output = executor.run_ssh(
+                hostname,
                 f"sos report {sos_options}",
-            ]
-
-            result = subprocess.run(
-                sos_cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                user=ssh_user,
                 timeout=600,  # 10 minutes timeout
-                text=True,
-                check=False,
+                extra_options=["-o", "ServerAliveInterval=30"],
             )
 
-            if result.returncode == 0:
+            if success:
                 # Extract the generated filename from output
-                output = result.stdout
                 for line in output.split("\n"):
                     if "/var/tmp/sosreport-" in line and (".tar.xz" in line or ".tar.gz" in line):
                         match = re.search(r"(/var/tmp/sosreport-[^\s]+\.tar\.[xg]z)", line)
                         if match:
                             return (hostname, True, match.group(1))
                 return (hostname, True, "Created successfully (path unknown)")
-            error_msg = result.stderr.strip() or result.stdout.strip() or "Unknown error"
+            error_msg = output.strip() or "Unknown error"
             return (hostname, False, f"Failed: {error_msg[:100]}")
 
-        except subprocess.TimeoutExpired:
-            return (hostname, False, "Timeout (exceeded 10 minutes)")
         except Exception as e:
             return (hostname, False, f"Error: {str(e)}")
 
     created_reports = {}
     # Run in parallel with limited workers (sosreport is resource-intensive)
-    with ThreadPoolExecutor(max_workers=min(len(reachable_nodes), 3)) as executor:
-        futures = {executor.submit(create_on_node, node): node for node in reachable_nodes}
+    with ThreadPoolExecutor(max_workers=min(len(reachable_nodes), 3)) as pool:
+        futures = {pool.submit(create_on_node, node): node for node in reachable_nodes}
 
         for future in as_completed(futures):
             hostname, success, result = future.result()
@@ -842,41 +686,25 @@ def create_and_fetch_sosreports(
                 return (hostname, str(local_path), "Already exists (skipped)")
 
             # Download via SCP
-            scp_cmd = [
-                "scp",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "StrictHostKeyChecking=no",
-                f"{ssh_user}@{hostname}:{remote_path}",
+            success, output = executor.run_scp(
+                hostname,
+                remote_path,
                 str(local_path),
-            ]
-
-            proc = subprocess.run(
-                scp_cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                user=ssh_user,
                 timeout=300,  # 5 minutes for large files
-                text=True,
-                check=False,
             )
 
-            if proc.returncode == 0:
+            if success:
                 size_mb = local_path.stat().st_size / (1024 * 1024)
                 return (hostname, str(local_path), f"Downloaded ({size_mb:.1f} MB)")
-            return (hostname, None, f"SCP failed: {proc.stderr.strip()[:60]}")
+            return (hostname, None, f"SCP failed: {output.strip()[:60]}")
 
-        except subprocess.TimeoutExpired:
-            return (hostname, None, "Timeout")
         except Exception as e:
             return (hostname, None, f"Error: {str(e)}")
 
-    with ThreadPoolExecutor(max_workers=min(len(created_reports), 5)) as executor:
+    with ThreadPoolExecutor(max_workers=min(len(created_reports), 5)) as pool:
         futures = {
-            executor.submit(fetch_from_node, node, path): node
+            pool.submit(fetch_from_node, node, path): node
             for node, path in created_reports.items()
         }
 
@@ -969,32 +797,15 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
 
                 def check_ssh(hostname):
                     try:
-                        cmd = [
-                            "ssh",
-                            "-o",
-                            "BatchMode=yes",
-                            "-o",
-                            "ConnectTimeout=10",
-                            "-o",
-                            "StrictHostKeyChecking=no",
-                            f"{ssh_user}@{hostname}",
-                            "echo ok",
-                        ]
-                        proc = subprocess.run(
-                            cmd,
-                            stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                            timeout=15,
-                            text=True,
-                            check=False,
+                        success, output = executor.run_ssh(
+                            hostname, "echo ok", user=ssh_user, timeout=15
                         )
-                        return (hostname, proc.returncode == 0 and "ok" in proc.stdout)
+                        return (hostname, success and "ok" in output)
                     except Exception:
                         return (hostname, False)
 
-                with ThreadPoolExecutor(max_workers=min(len(discovery["nodes"]), 5)) as executor:
-                    futures = {executor.submit(check_ssh, n): n for n in discovery["nodes"]}
+                with ThreadPoolExecutor(max_workers=min(len(discovery["nodes"]), 5)) as pool:
+                    futures = {pool.submit(check_ssh, n): n for n in discovery["nodes"]}
                     for future in as_completed(futures):
                         hostname, ok = future.result()
                         if ok:
@@ -1110,43 +921,27 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
                 return (hostname, str(local_path), "Already exists (skipped)")
 
             # Download via SCP
-            scp_cmd = [
-                "scp",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                "-o",
-                "StrictHostKeyChecking=no",
-                f"{ssh_user}@{hostname}:{remote_path}",
+            success, output = executor.run_scp(
+                hostname,
+                remote_path,
                 str(local_path),
-            ]
-
-            result = subprocess.run(
-                scp_cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                user=ssh_user,
                 timeout=300,  # 5 minutes for large files
-                text=True,
-                check=False,
             )
 
-            if result.returncode == 0:
+            if success:
                 # Get file size
                 size_mb = local_path.stat().st_size / (1024 * 1024)
                 return (hostname, str(local_path), f"Downloaded ({size_mb:.1f} MB)")
-            return (hostname, None, f"SCP failed: {result.stderr.strip()}")
+            return (hostname, None, f"SCP failed: {output.strip()}")
 
-        except subprocess.TimeoutExpired:
-            return (hostname, None, "Timeout")
         except Exception as e:
             return (hostname, None, f"Error: {str(e)}")
 
     # Fetch from nodes with sosreports in parallel (using known paths)
-    with ThreadPoolExecutor(max_workers=min(len(nodes_with_sos), 5)) as executor:
+    with ThreadPoolExecutor(max_workers=min(len(nodes_with_sos), 5)) as pool:
         futures = {
-            executor.submit(fetch_from_node, node, existing[node]): node for node in nodes_with_sos
+            pool.submit(fetch_from_node, node, existing[node]): node for node in nodes_with_sos
         }
 
         for future in as_completed(futures):

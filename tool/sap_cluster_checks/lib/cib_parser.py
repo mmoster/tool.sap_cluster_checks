@@ -137,11 +137,18 @@ class CIBParser:
         if not Path(self.cib_path).exists():
             return False, f"cib.xml not found: {self.cib_path}"
 
-        cmd = f"pcs -f {self.cib_path} {subcommand} 2>/dev/null"
+        # Argv list: the cib path derives from sosreport extraction names
+        # (filesystem input) and must never pass through a shell
+        argv = ["pcs", "-f", str(self.cib_path)] + subcommand.split()
 
         try:
             result = subprocess.run(
-                cmd, shell=True, capture_output=True, text=True, timeout=30, check=False
+                argv,
+                capture_output=True,
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
             )
             output = result.stdout.strip()
 

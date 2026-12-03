@@ -20,6 +20,8 @@ from ..lib import CIBParser
 
 from ..lib.compat import dataclass
 
+from .. import executor
+
 
 class Severity(Enum):
     """Check severity levels."""
@@ -561,12 +563,10 @@ class RulesEngine:
                 full_cmd = cmd
             elif node and method == "ssh":
                 ssh_user = user or os.environ.get("USER", "root")
-                if ssh_user != "root":
-                    cmd = f"sudo {cmd}"
-                escaped_cmd = cmd.replace("'", "'\"'\"'")
-                full_cmd = (
-                    f"ssh -o BatchMode=yes -o ConnectTimeout=10 {shlex.quote(f'{ssh_user}@{node}')} '{escaped_cmd}'"
-                )
+                # executor.run_ssh passes the command verbatim as a single
+                # argv element (no quote escaping) and prefixes 'sudo ' for
+                # non-root users, matching the previous behavior here
+                return executor.run_ssh(node, cmd, user=ssh_user, timeout=self.CMD_TIMEOUT)
             elif node and method == "ansible":
                 escaped_cmd = cmd.replace("'", "'\"'\"'")
                 full_cmd = f"ansible {node} -m shell -a '{escaped_cmd}' -o"
@@ -657,22 +657,17 @@ class RulesEngine:
             if not Path(file_path).exists():
                 return False, f"File not found: {file_path}"
 
-        # Replace {file} placeholder with actual path
-        full_cmd = sos_cmd.replace("{file}", file_path)
+        # Replace {file} placeholder with the shell-quoted path: the path
+        # derives from sosreport extraction names (filesystem input) and
+        # the command runs through a local shell. shlex.quote leaves
+        # clean paths unchanged and quotes paths with spaces/metacharacters.
+        full_cmd = sos_cmd.replace("{file}", shlex.quote(file_path))
 
-        # Execute locally
+        # Execute locally (trusted pipeline through the unified executor)
         try:
-            result = subprocess.run(
-                full_cmd,
-                shell=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                timeout=self.CMD_TIMEOUT,
-                check=False,
-            )
-            return result.returncode == 0, result.stdout
+            from .. import executor
+
+            return executor.run_local_shell(full_cmd, timeout=self.CMD_TIMEOUT)
         except subprocess.TimeoutExpired:
             return False, f"Command timed out after {self.CMD_TIMEOUT}s"
         except Exception as e:

@@ -11,6 +11,7 @@ Output: YAML file with standardized cluster configuration for PDF report generat
 """
 
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Dict, Any, Optional, List
@@ -67,19 +68,56 @@ class ConfigExtractor:
         """
         try:
             if host:
-                cmd = f"ssh {user}@{host} 'pcs config'"
-            else:
-                cmd = "pcs config"
+                # Remote: through the unified executor (argv list, strict
+                # host keys, sudo prefix for non-root users)
+                from .. import executor
 
+                success, output = executor.run_ssh(host, "pcs config", user=user)
+                if not success:
+                    return None
+            else:
+                # Local: argv list, no shell
+                result = subprocess.run(
+                    ["pcs", "config"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                if result.returncode != 0:
+                    return None
+                output = result.stdout
+
+            extractor = cls()  # pylint: disable=redefined-outer-name
+            extractor._raw_output = output
+            extractor._source = f"running_cluster:{host or 'local'}"
+            extractor._parse_pcs_config()
+            return extractor
+        except Exception:
+            return None
+
+    @classmethod
+    def from_cib_file(cls, cib_path: str) -> Optional["ConfigExtractor"]:
+        """Create extractor from a local cib.xml file.
+
+        Runs pcs against the file as an argv list - the cib path derives
+        from sosreport extraction names (filesystem input) and must never
+        pass through a shell.
+        """
+        try:
             result = subprocess.run(
-                cmd, shell=True, capture_output=True, text=True, timeout=30, check=False
+                ["pcs", "-f", str(cib_path), "config"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
             )
             if result.returncode != 0:
                 return None
 
             extractor = cls()  # pylint: disable=redefined-outer-name
             extractor._raw_output = result.stdout
-            extractor._source = f"running_cluster:{host or 'local'}"
+            extractor._source = f"cib_file:{cib_path}"
             extractor._parse_pcs_config()
             return extractor
         except Exception:
@@ -102,15 +140,19 @@ class ConfigExtractor:
         cib_path = cib_path or cls.DEFAULT_CIB_PATH
 
         try:
-            cmd = f"ssh {user}@{host} 'pcs -f {cib_path} config'"
-            result = subprocess.run(
-                cmd, shell=True, capture_output=True, text=True, timeout=30, check=False
+            # Remote: through the unified executor. The cib path is quoted
+            # inside the remote command string - the remote side executes
+            # it through a shell, and the path may contain spaces.
+            from .. import executor
+
+            success, output = executor.run_ssh(
+                host, f"pcs -f {shlex.quote(str(cib_path))} config", user=user
             )
-            if result.returncode != 0:
+            if not success:
                 return None
 
             extractor = cls()  # pylint: disable=redefined-outer-name
-            extractor._raw_output = result.stdout
+            extractor._raw_output = output
             extractor._source = f"ssh_offline:{host}"
             extractor._parse_pcs_config()
             return extractor

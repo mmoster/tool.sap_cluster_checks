@@ -2272,6 +2272,12 @@ Examples:
     parser.add_argument("hosts", nargs="*", help="Hostname(s) to check (e.g., hana01 hana02)")
     parser.add_argument("--hosts-file", "-H", help="File containing list of hosts (one per line)")
     parser.add_argument(
+        "--trust-new-hosts",
+        action="store_true",
+        help="Accept unknown SSH host keys on first contact (trust on first use; "
+        "changed keys always fail). Default: strict host key checking",
+    )
+    parser.add_argument(
         "--sosreport-dir",
         "-s",
         help="Directory containing SOSreport archives/directories (default: ./sosreports)",
@@ -2454,6 +2460,12 @@ Examples:
     )
 
     args = parser.parse_args()
+
+    # Host-key policy for every SSH/SCP the tool performs (strict by
+    # default; --trust-new-hosts opts into first-contact acceptance)
+    from . import executor
+
+    executor.set_trust_new_hosts(args.trust_new_hosts)
 
     # Check for updates (skip only if explicitly disabled with --no-update-check)
     if sys.stdin.isatty() and not args.no_update_check:
