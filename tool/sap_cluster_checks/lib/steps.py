@@ -23,6 +23,9 @@ from ..rules.engine import (
 from .compat import asdict
 from .utils import Spinner
 
+# Essential cluster commands - if these are missing, installation is needed
+ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
+
 
 def step_access_discovery(check, force: bool = False) -> bool:
     """
