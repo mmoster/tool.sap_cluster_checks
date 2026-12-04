@@ -1,8 +1,4 @@
-"""
-SAP Pacemaker Cluster Health Check Tool.
+"""SAP Pacemaker Cluster Health Check Tool."""
+from .version import __version__
 
-Validates SAP HANA HA cluster configurations against best practices.
-Supports live SSH, local, and SOSreport-based analysis.
-"""
-
-__version__ = "1.1.0"
+__all__ = ["__version__"]

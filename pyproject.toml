@@ -1,3 +1,48 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sap-cluster-checks"
+description = "Read-only health checks for SAP Pacemaker clusters (live and offline SOSreport analysis)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "mmoster" }]
+dynamic = ["version"]
+keywords = ["sap", "hana", "pacemaker", "cluster", "healthcheck", "sosreport"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = [
+    "PyYAML",
+]
+
+[project.optional-dependencies]
+pdf = ["fpdf2"]
+test = ["pytest", "ruff"]
+
+[project.scripts]
+sap-hc = "tool.sap_cluster_checks.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mmoster/tool.sap_cluster_checks"
+
+[tool.setuptools.dynamic]
+version = { attr = "tool.sap_cluster_checks.version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tool.sap_cluster_checks*"]
+
+[tool.setuptools.package-data]
+"tool.sap_cluster_checks" = ["rules/health_checks/*.yaml", "rules/check_dispatch.yaml"]
+
 [tool.black]
 line-length = 100
 target-version = ["py36"]
