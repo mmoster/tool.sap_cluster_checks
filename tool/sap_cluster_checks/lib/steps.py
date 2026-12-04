@@ -447,18 +447,23 @@ def _post_pacemaker_phase1(check, results: list):
     if check.rules_engine:
         check.rules_engine.set_hana_resource_state(check._hana_resource_state)
 
-    # Extract majority maker from CHK_MAJORITY_MAKER results
-    # This works in all modes (SSH, local, SOSreport) and provides a unified
-    # source for majority maker detection - the CIB parser in
-    # _build_cluster_report_data() serves as an additional source.
+    # Extract majority maker from check results. CHK_MAJORITY_MAKER is
+    # the primary source; CHK_CLUSTER_TYPE also reliably detects it on
+    # both RHEL 9 and RHEL 10 (its pcs constraint script may miss
+    # RHEL 10 pattern-based constraints, but CHK_CLUSTER_TYPE detects
+    # through clone-max, name patterns, and hdbnsutil). The CIB parser
+    # in _build_cluster_report_data() serves as an additional source.
     for r in results:
-        if r.check_id == "CHK_MAJORITY_MAKER" and r.details:
+        if r.check_id in ("CHK_MAJORITY_MAKER", "CHK_CLUSTER_TYPE") and r.details:
             parsed = r.details.get("parsed", {})
             mm_node = parsed.get("majority_maker_node")
             if mm_node and mm_node not in check.majority_makers:
                 check.majority_makers.append(mm_node)
-                check._debug_print(f"Majority maker detected: {mm_node}")
-            break
+                check._debug_print(
+                    f"Majority maker detected ({r.check_id}): {mm_node}"
+                )
+            if r.check_id == "CHK_MAJORITY_MAKER":
+                break  # primary source found, stop looking
 
 
 def _post_sap_phase1(check, results: list, nodes: dict):
