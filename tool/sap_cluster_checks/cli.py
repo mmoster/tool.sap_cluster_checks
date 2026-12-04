@@ -45,6 +45,7 @@ from .lib.steps import (
 from .lib.utils import Spinner
 from .lib.compat import asdict
 from .lib.cluster_config import extract_cluster_config
+from .lib.menu import MenuContext, run_menu_loop
 from .lib.next_steps import print_next_steps
 
 
@@ -559,6 +560,34 @@ def _rhel_major_from_config(config_dir: Path) -> int:
         except Exception:
             pass
     return 9
+
+
+
+
+def _open_pdf_if_possible(pdf_file) -> None:
+    """Open a PDF with the system viewer; best effort, never raises."""
+    import platform
+    import subprocess
+
+    try:
+        system = platform.system()
+        if system == "Linux":
+            subprocess.Popen(
+                ["xdg-open", str(pdf_file)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        elif system == "Darwin":  # macOS
+            subprocess.Popen(
+                ["open", str(pdf_file)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        elif system == "Windows":
+            os.startfile(str(pdf_file))  # pylint: disable=no-member
+        print("  Opening PDF...")
+    except Exception:
+        pass  # Silently ignore if can't open
 
 
 def main():
@@ -1193,43 +1222,6 @@ Examples:
             except Exception:
                 pass
 
-    def show_interactive_menu():
-        """Show interactive menu and return user choice."""
-        print("\n" + "=" * 63)
-        print(" What would you like to do next?")
-        print("=" * 63)
-        print("  [1] Show installation status (-i)  [default]")
-        print("  [2] Rerun health check")
-        print("  [3] Run on different hosts")
-        print("  [4] Show configuration")
-        if generate_pdf:
-            print("  [5] Save PDF report (custom filename)")
-        else:
-            print("  (5) Save PDF report (requires fpdf2)")
-        print("  [6] Show suggestions")
-        print("  [7] Reset configuration (delete cached discovery)")
-        if generate_pdf:
-            print("  [q] Save PDF and quit")
-        else:
-            print("  [q] Quit")
-        print("-" * 63)
-        try:
-            import select as _select
-
-            sys.stdout.write("  Enter choice [1-7/q] (auto-quit in 20s): ")
-            sys.stdout.flush()
-            ready, _wlist, _xlist = _select.select([sys.stdin], [], [], 20)
-            if ready:
-                choice = sys.stdin.readline().strip().lower()
-                return choice if choice else "1"  # Default to installation status
-            if generate_pdf:
-                print("\n  No response, saving PDF and exiting.")
-            else:
-                print("\n  No response, exiting.")
-            return "q"
-        except (EOFError, KeyboardInterrupt):
-            return "q"
-
     try:
         if args.access_only:
             # Only run access discovery
@@ -1237,300 +1229,59 @@ Examples:
             success = health_check.step_access_discovery(force=args.force)
             cleanup_temp_file()
             sys.exit(0 if success else 1)
-        else:
-            # Run all checks
-            exit_code = health_check.run_all_checks(
-                force_rediscover=args.force, skip_steps=args.skip
-            )
 
-            # If cluster is healthy (exit_code == 0), exit directly
-            if exit_code == 0:
-                # Auto-open PDF if generated
-                if generate_pdf and health_check.last_pdf_file:
-                    import subprocess
-                    import platform
+        # Run all checks
+        exit_code = health_check.run_all_checks(
+            force_rediscover=args.force, skip_steps=args.skip
+        )
 
-                    try:
-                        system = platform.system()
-                        if system == "Linux":
-                            subprocess.Popen(  # pylint: disable=consider-using-with
-                                ["xdg-open", str(health_check.last_pdf_file)],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                            )
-                        elif system == "Darwin":  # macOS
-                            subprocess.Popen(  # pylint: disable=consider-using-with
-                                ["open", str(health_check.last_pdf_file)],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                            )
-                        elif system == "Windows":
-                            os.startfile(  # pylint: disable=no-member
-                                str(health_check.last_pdf_file)
-                            )
-                        print("  Opening PDF...")
-                    except Exception:
-                        pass  # Silently ignore if can't open
-                print("\n  Goodbye!")
-                cleanup_temp_file()
-                sys.exit(0)
-
-            # Interactive menu loop (only shown when there are issues)
-            while True:
-                choice = show_interactive_menu()
-
-                if choice in ("1", "i"):
-                    # Show installation status
-                    health_check.print_dynamic_install_guide()
-                elif choice in ("2", "r"):
-                    # Rerun health check
-                    print("\n" + "=" * 63)
-                    print(" Rerunning health check...")
-                    print("=" * 63)
-                    exit_code = health_check.run_all_checks(
-                        force_rediscover=False, skip_steps=args.skip
-                    )
-                elif choice in ("3", "h"):
-                    # Run on different hosts
-                    try:
-                        new_hosts = input("  Enter hostnames (space-separated): ").strip()
-                        if new_hosts:
-                            host_list = new_hosts.split()
-                            print(f"\n  Running health check on: {', '.join(host_list)}")
-                            print("=" * 63)
-
-                            # Create temporary hosts file
-                            import tempfile
-
-                            with tempfile.NamedTemporaryFile(
-                                mode="w", suffix=".txt", delete=False
-                            ) as tmp:
-                                tmp.write("\n".join(host_list))
-                                tmp_hosts_path = tmp.name
-
-                            try:
-                                # Create new health check instance with new hosts
-                                new_health_check = ClusterHealthCheck(
-                                    config_dir=str(config_dir),
-                                    sosreport_dir=args.sosreport_dir,
-                                    hosts_file=tmp_hosts_path,
-                                    workers=args.workers,
-                                    rules_path=args.rules_path,
-                                    verbosity=verbosity,
-                                    ansible_group=args.group,
-                                    cluster_name=None,  # Force rediscovery
-                                    local_mode=False,
-                                    strict_mode=args.strict,
-                                    generate_pdf=not args.no_pdf,
-                                )
-                                # Run health check with force rediscovery
-                                exit_code = new_health_check.run_all_checks(
-                                    force_rediscover=True, skip_steps=args.skip
-                                )
-                                # Update reference for subsequent menu options
-                                health_check = new_health_check
-                            finally:
-                                # Clean up temp file
-                                try:
-                                    os.unlink(tmp_hosts_path)
-                                except Exception:
-                                    pass
-                    except (EOFError, KeyboardInterrupt):
-                        print("\n  Cancelled.")
-                elif choice in ("4", "c"):
-                    # Show configuration (show_config imported at module level)
-                    show_config(health_check.config_dir / "cluster_access_config.yaml")
-                elif choice in ("5", "p"):
-                    # Save PDF report with custom filename
-                    if not generate_pdf:
-                        print("\n  [INFO] PDF reports not available (fpdf2 not installed)")
-                        continue
-                    if not health_check.check_results:
-                        print(
-                            "\n  [WARN] No health check results available. Run a health check first."
-                        )
-                        continue
-                    try:
-                        # Get cluster name for default filename
-                        cluster_name = "(unknown)"
-                        if health_check.access_config and health_check.access_config.clusters:
-                            for cname in health_check.access_config.clusters.keys():
-                                if cname != "(unknown)":
-                                    cluster_name = cname
-                                    break
-                        cluster_name_safe = re.sub(r"[^\w\-]", "_", cluster_name)
-
-                        # Default filename
-                        pdf_timestamp = datetime.now().strftime("%Y%m%d")
-                        pdf_time = datetime.now().strftime("%H%M")
-                        default_name = f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}.pdf"
-
-                        print(f"\n  Default filename: {default_name}")
-                        custom_name = input(
-                            "  Enter filename (or press Enter for default): "
-                        ).strip()
-
-                        if custom_name:
-                            # Ensure .pdf extension
-                            if not custom_name.lower().endswith(".pdf"):
-                                custom_name += ".pdf"
-                            pdf_file = health_check.config_dir / custom_name
-                        else:
-                            pdf_file = health_check.config_dir / default_name
-
-                        # Generate PDF using unified data model
-                        from .report_generator import generate_health_check_report
-
-                        # Use unified data model for PDF generation
-                        # pylint: disable-next=protected-access
-                        report_data = health_check._build_cluster_report_data()
-
-                        generate_health_check_report(
-                            report_data.get_results_list(),
-                            report_data.get_summary_dict(),
-                            report_data.to_cluster_info(),
-                            str(pdf_file),
-                            report_data.get_install_status() or None,
-                            verbose=verbosity >= 1,
-                        )
-                        print(f"\n  PDF report saved: {pdf_file}")
-                        print("  Goodbye!")
-                        break
-
-                    except ImportError:
-                        print("\n  [ERROR] PDF generation requires fpdf2")
-                        print("         Install with: pip install fpdf2")
-                        print("         Or run with --no-pdf to skip PDF generation")
-                    except (EOFError, KeyboardInterrupt):
-                        print("\n  Cancelled.")
-                    except Exception as e:
-                        print(f"\n  [ERROR] PDF generation failed: {e}")
-                elif choice in ("6", "s"):
-                    # Show suggestions
-                    print("\n  Available suggestion topics:")
-                    print("    [1] install   - Full installation guide")
-                    print("    [2] access    - Access discovery help")
-                    print("    [3] config    - Cluster configuration")
-                    print("    [4] pacemaker - Pacemaker/Corosync")
-                    print("    [5] sap       - SAP HANA configuration")
-                    print("    [a] all       - Show all suggestions")
-                    print("    [q] back      - Return to main menu")
-                    try:
-                        topic = input("\n  Select topic: ").strip().lower()
-                        topic_map = {
-                            "1": "install",
-                            "2": "access",
-                            "3": "config",
-                            "4": "pacemaker",
-                            "5": "sap",
-                        }
-                        _rhel = health_check._get_rhel_major()  # pylint: disable=protected-access
-                        if topic in topic_map:
-                            print_suggestions(topic_map[topic], _rhel)
-                        elif topic in ["install", "access", "config", "pacemaker", "sap"]:
-                            print_suggestions(topic, _rhel)
-                        elif topic in ("a", "all"):
-                            for t in ["install", "access", "config", "pacemaker", "sap"]:
-                                print_suggestions(t, _rhel)
-                        elif topic in ("q", "back", ""):
-                            pass  # Return to main menu
-                        else:
-                            print(f"  Unknown topic: {topic}")
-                    except (EOFError, KeyboardInterrupt):
-                        pass
-                elif choice in ("7", "d"):
-                    # Reset/delete configuration
-                    config_file = health_check.config_dir / "cluster_access_config.yaml"
-                    if config_file.exists():
-                        try:
-                            confirm = (
-                                input(
-                                    "  Delete saved configuration? This will force fresh discovery. [y/N]: "
-                                )
-                                .strip()
-                                .lower()
-                            )
-                            if confirm in ("y", "yes"):
-                                config_file.unlink()
-                                print("  Configuration deleted.")
-                                print("\n  To rediscover, run:")
-                                print("    ./sap_cluster_checks.py <hostname>")
-                                print("    ./sap_cluster_checks.py -s sosreports/")
-                            else:
-                                print("  Cancelled.")
-                        except (EOFError, KeyboardInterrupt):
-                            print("\n  Cancelled.")
-                    else:
-                        print("  No configuration file found.")
-                elif choice in ("q", "quit", "exit"):
-                    # Save PDF before quitting (if available)
-                    if generate_pdf and health_check.check_results:
-                        try:
-                            # Get cluster name for filename
-                            cluster_name = "(unknown)"
-                            if health_check.access_config and health_check.access_config.clusters:
-                                for cname in health_check.access_config.clusters.keys():
-                                    if cname != "(unknown)":
-                                        cluster_name = cname
-                                        break
-                            cluster_name_safe = re.sub(r"[^\w\-]", "_", cluster_name)
-
-                            # Generate filename
-                            pdf_timestamp = datetime.now().strftime("%Y%m%d")
-                            pdf_time = datetime.now().strftime("%H%M")
-                            pdf_file = (
-                                health_check.config_dir
-                                / f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}.pdf"
-                            )
-
-                            # Generate PDF
-                            from .report_generator import generate_health_check_report
-
-                            # pylint: disable-next=protected-access
-                            report_data = health_check._build_cluster_report_data()
-                            generate_health_check_report(
-                                report_data.get_results_list(),
-                                report_data.get_summary_dict(),
-                                report_data.to_cluster_info(),
-                                str(pdf_file),
-                                report_data.get_install_status() or None,
-                                verbose=verbosity >= 1,
-                            )
-                            print(f"\n  PDF report saved: {pdf_file}")
-
-                            # Open PDF with default viewer
-                            import subprocess
-                            import platform
-
-                            try:
-                                system = platform.system()
-                                if system == "Linux":
-                                    subprocess.Popen(  # pylint: disable=consider-using-with
-                                        ["xdg-open", str(pdf_file)],
-                                        stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL,
-                                    )
-                                elif system == "Darwin":  # macOS
-                                    subprocess.Popen(  # pylint: disable=consider-using-with
-                                        ["open", str(pdf_file)],
-                                        stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL,
-                                    )
-                                elif system == "Windows":
-                                    os.startfile(str(pdf_file))  # pylint: disable=no-member
-                                print("  Opening PDF...")
-                            except Exception:
-                                pass  # Silently ignore if can't open
-                        except Exception as e:
-                            print(f"\n  [WARN] Could not save PDF: {e}")
-                    print("  Goodbye!")
-                    break
-                else:
-                    print(f"  Invalid choice: {choice}")
-
+        # If cluster is healthy (exit_code == 0), exit directly
+        if exit_code == 0:
+            # Auto-open PDF if generated
+            if generate_pdf and health_check.last_pdf_file:
+                _open_pdf_if_possible(health_check.last_pdf_file)
+            print("\n  Goodbye!")
             cleanup_temp_file()
-            sys.exit(exit_code)
+            sys.exit(0)
 
+    except KeyboardInterrupt:
+        cleanup_temp_file()
+        print("\n\n[INTERRUPTED] Health check aborted by user.")
+        sys.exit(130)
+
+    # Interactive menu loop (only shown when there are issues)
+    ctx = MenuContext()
+    ctx.health_check = health_check
+    ctx.config_dir = config_dir
+    ctx.generate_pdf = generate_pdf
+    ctx.verbose_pdf = verbosity >= 1
+    ctx.skip_steps = args.skip
+    ctx.exit_code = exit_code
+
+    def _new_check(hosts_file):
+        return ClusterHealthCheck(
+            config_dir=str(config_dir),
+            sosreport_dir=args.sosreport_dir,
+            hosts_file=hosts_file,
+            workers=args.workers,
+            rules_path=args.rules_path,
+            verbosity=verbosity,
+            ansible_group=args.group,
+            cluster_name=None,  # Force rediscovery
+            local_mode=False,
+            strict_mode=args.strict,
+            generate_pdf=not args.no_pdf,
+            force_offline=args.offline,
+        )
+
+    ctx.new_check = _new_check
+    ctx.cleanup = cleanup_temp_file
+    ctx.open_pdf = _open_pdf_if_possible
+
+    try:
+        exit_code = run_menu_loop(ctx)
+        cleanup_temp_file()
+        sys.exit(exit_code)
     except KeyboardInterrupt:
         cleanup_temp_file()
         print("\n\n[INTERRUPTED] Health check aborted by user.")
