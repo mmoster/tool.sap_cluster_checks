@@ -46,6 +46,7 @@ from .lib.utils import Spinner
 from .lib.compat import asdict
 from .lib.cluster_config import extract_cluster_config
 from .lib.menu import MenuContext, run_menu_loop
+from .version import __version__
 from .lib.next_steps import print_next_steps
 
 
@@ -619,6 +620,12 @@ Examples:
     # Input sources
     parser.add_argument("hosts", nargs="*", help="Hostname(s) to check (e.g., hana01 hana02)")
     parser.add_argument("--hosts-file", "-H", help="File containing list of hosts (one per line)")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"sap-cluster-checks {__version__}",
+        help="Show version and exit",
+    )
     parser.add_argument(
         "--trust-new-hosts",
         action="store_true",

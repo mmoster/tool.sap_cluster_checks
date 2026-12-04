@@ -1,0 +1,118 @@
+# Changelog
+
+## v2.1.0 (dev line - in development)
+
+The consolidation: sap_hana_healthcheck's refactored base merged into
+this repository. The external CLI surface is unchanged (flat flags,
+bare hosts, no-args interactive flow); internally the pipeline is
+dispatch-manifest-driven and split into focused modules.
+
+### Security
+
+- One argv-list executor for every remote call (no shell=True, no
+  StrictHostKeyChecking=no); strict host keys by default with
+  --trust-new-hosts opt-in; pcs against extracted cib.xml as argv;
+  {file} substitution shell-quoted
+- Per-check live-to-archive fallback with honest provenance
+
+### Structure
+
+- Unified executor (argv-list SSH/SCP, recording mode with redaction)
+- Engine execution improvements: _collect_from_sosreport factoring,
+  per-check fallback, deterministic data-source summary
+- cli.py split (3,229 -> 1,292): dispatch-driven steps, phase hooks,
+  standby machinery in lib/steps.py; menu behind MenuContext in
+  lib/menu.py; config extraction, next-steps advice, node hardware
+  in focused lib/ modules
+- Report-from-YAML as the single render path
+- SSH replay corpus: discovery and the full check flow testable
+  offline
+
+### Fixed
+
+- RHEL 10 pattern-based location constraints and truncated ANGI
+  resource names in majority-maker detection
+- find_all duplicates no longer joined into malformed values
+- Site names read from the SAPHanSR Global line (the Host-table
+  score column broke the old parse)
+- Phantom node from sosreport filename splitting (etc/hostname is
+  authoritative)
+- pcmk_host_map quotes and space-separated pairs in the PDF
+- Node IPs and CPU/RAM collected per node (live, with the primary IP;
+  archive fills unreachable nodes)
+
+## v2.0.0 (2026-12-02)
+
+Breaking: the flat ~30-flag CLI became subcommands. Retired action flags
+(`--access-only`, `--show-config`, `--list-rules`, `-F`, `-R`, `--suggest`, ...)
+exit with a migration hint naming the new form. Everyday invocations are
+unchanged (implicit `check`).
+
+### Data access
+
+- Live SSH is the preferred data source even when analysis starts from
+  SOSreports; the archive fills the gaps per check (fallback annotated in
+  each result). `--offline` forces archive-only analysis for historical
+  SOSreports
+- Deterministic data-source summary that discloses mixed live+archive runs
+
+### Structure
+
+- `cli.py` split (3,289 -> 905 lines): `ClusterHealthCheck` lives in
+  `orchestrator.py` as a thin delegation facade (public surface unchanged),
+  implementation in focused subcomponents (`steps`, `cluster_config`,
+  `install_status`, `menu`, `next_steps`)
+- SOSreport-mode discovery prefers reachable SSH nodes for live data
+
+### Honest reporting
+
+- A rule that raises during execution surfaces as an ERROR result instead
+  of silently vanishing from the run
+- End-to-end coverage of the unhealthy-run path (interactive menu, advice
+  text, report with failures) over the offline replay corpus
+
+### Security
+
+- One argv-list executor for every remote call - no `shell=True`, no quote
+  escaping anywhere in the ssh path; ssh host/user values validated
+- SSH host keys verified strictly by default (`StrictHostKeyChecking=yes`);
+  opt-in first-contact trust via `--trust-new-hosts`
+- The last `shell=True` sites removed (pcs against sosreport-extracted
+  cib.xml); sosreport paths quoted before entering local shell commands
+- SSH recording mode redacts secret-shaped values (fence-agent credentials)
+  before anything is written, with restrictive file creation
+
+### Packaging
+
+- Installable package `sap-cluster-checks` (src/ layout, pyproject.toml)
+  with the `sap-hc` console script and `python -m sap_cluster_checks`
+- Health-check rules ship as package data; `cluster_health_check.py`
+  remains as a self-bootstrapping wrapper for checkout usage
+- `deploy.sh` ships the package directory as a pip-less standalone layout
+
+### Restructure
+
+- The 3,892-line `discover_access.py` monolith split into focused modules
+  (models / config / discovery / sosreports)
+- Install-guide texts as a data structure; host-hardware overview per node;
+  PDF resource agents show bare names
+
+### Testing and CI
+
+- 142 unit tests (from zero) plus 21 pinned YAML rule cases
+- Offline SSH replay: discovery runs in tests without a cluster
+  (recorded corpus, `SAP_HC_RECORD` to re-record)
+- GitHub Actions CI runs the release offline regression on Python 3.9 + 3.13
+
+### Fixed
+
+- Custom (truncated) ANGI resource names parsed correctly
+- Multiple offline-mode false failures (phantom node, unverifiable age
+  checks, role parsers, missing sosreport files now SKIPPED with paths)
+- `pcmk_host_map` quotes no longer leak into the PDF host-mapping table
+
+## v1.0.0 (2026-11-26)
+
+Initial stable release - the pre-refactor baseline. Repository hygiene
+pass: vendored Red Hat PDFs and `dist/` artifacts removed (linked by URL),
+`deploy.sh` source path fixed with existence guards.
