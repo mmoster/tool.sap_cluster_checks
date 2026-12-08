@@ -20,19 +20,19 @@ from pathlib import Path
 from datetime import datetime
 
 from .lib.steps import (
-    _adjust_severity_for_standby,
-    _get_resource_agent_label,
-    _post_phase_hook,
-    _detect_phantom_stopped_resources,
-    _extract_hana_resource_state,
-    _gate_skip_message,
-    _load_rules_engine,
-    _post_config_phase1,
-    _post_pacemaker_phase1,
-    _post_sap_phase1,
-    _post_sap_phase2,
-    _run_rules_parallel,
-    _run_step,
+    adjust_severity_for_standby,
+    get_resource_agent_label,
+    post_phase_hook,
+    detect_phantom_stopped_resources,
+    extract_hana_resource_state,
+    gate_skip_message,
+    load_rules_engine,
+    post_config_phase1,
+    post_pacemaker_phase1,
+    post_sap_phase1,
+    post_sap_phase2,
+    run_rules_parallel,
+    run_step,
     run_all_checks,
     step_access_discovery,
     step_cluster_config_check,
@@ -174,7 +174,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
 
         # Gate registry for dispatch-driven execution.
         # Lambdas capture `self` and read fields at evaluation time (late binding),
-        # so gate results reflect current state when _run_step evaluates them.
+        # so gate results reflect current state when run_step evaluates them.
         self._gate_registry = GateRegistry()
         self._gate_registry.register(
             "hana_resource_running",
@@ -383,7 +383,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             or cluster_config.get("rhel_version"),
             pacemaker_version=(install_status.get("pacemaker_version") if install_status else None)
             or cluster_config.get("pacemaker_version"),
-            resource_agent=self._get_resource_agent_label(),
+            resource_agent=self.get_resource_agent_label(),
             # SAP HANA config
             sid=cluster_config.get("sid"),
             instance_number=cluster_config.get("instance_number"),
@@ -452,64 +452,64 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         """Delegates to lib/steps.py."""
         return step_access_discovery(self, force)
 
-    def _load_rules_engine(self):
+    def load_rules_engine(self):
         """Delegates to lib/steps.py."""
-        return _load_rules_engine(self)
+        return load_rules_engine(self)
 
-    def _run_rules_parallel(self, rules: list, nodes: dict) -> list:
+    def run_rules_parallel(self, rules: list, nodes: dict) -> list:
         """Delegates to lib/steps.py."""
-        return _run_rules_parallel(self, rules, nodes)
+        return run_rules_parallel(self, rules, nodes)
 
     # ------------------------------------------------------------------
     # Dispatch-driven step execution
     # ------------------------------------------------------------------
 
-    def _run_step(self, step_name: str) -> bool:
+    def run_step(self, step_name: str) -> bool:
         """Delegates to lib/steps.py."""
-        return _run_step(self, step_name)
+        return run_step(self, step_name)
 
-    def _get_resource_agent_label(self) -> str:
+    def get_resource_agent_label(self) -> str:
         """Delegates to lib/steps.py."""
-        return _get_resource_agent_label(self)
+        return get_resource_agent_label(self)
 
-    def _gate_skip_message(self, gate_name: str) -> str:
+    def gate_skip_message(self, gate_name: str) -> str:
         """Delegates to lib/steps.py."""
-        return _gate_skip_message(self, gate_name)
+        return gate_skip_message(self, gate_name)
 
-    def _post_phase_hook(self, step_name: str, phase: int, results: list, nodes: dict):
+    def post_phase_hook(self, step_name: str, phase: int, results: list, nodes: dict):
         """Delegates to lib/steps.py."""
-        return _post_phase_hook(self, step_name, phase, results, nodes)
+        return post_phase_hook(self, step_name, phase, results, nodes)
 
-    def _post_config_phase1(self, results: list):
+    def post_config_phase1(self, results: list):
         """Delegates to lib/steps.py."""
-        return _post_config_phase1(self, results)
+        return post_config_phase1(self, results)
 
-    def _post_pacemaker_phase1(self, results: list):
+    def post_pacemaker_phase1(self, results: list):
         """Delegates to lib/steps.py."""
-        return _post_pacemaker_phase1(self, results)
+        return post_pacemaker_phase1(self, results)
 
-    def _post_sap_phase1(self, results: list, nodes: dict):
+    def post_sap_phase1(self, results: list, nodes: dict):
         """Delegates to lib/steps.py."""
-        return _post_sap_phase1(self, results, nodes)
+        return post_sap_phase1(self, results, nodes)
 
-    def _post_sap_phase2(self, results: list):
+    def post_sap_phase2(self, results: list):
         """Delegates to lib/steps.py."""
-        return _post_sap_phase2(self, results)
+        return post_sap_phase2(self, results)
 
-    def _adjust_severity_for_standby(self):
+    def adjust_severity_for_standby(self):
         """Delegates to lib/steps.py."""
-        return _adjust_severity_for_standby(self)
+        return adjust_severity_for_standby(self)
 
-    def _detect_phantom_stopped_resources(self):
+    def detect_phantom_stopped_resources(self):
         """Delegates to lib/steps.py."""
-        return _detect_phantom_stopped_resources(self)
+        return detect_phantom_stopped_resources(self)
 
-    def _extract_hana_resource_state(self, results: list) -> str:
+    def extract_hana_resource_state(self, results: list) -> str:
         """Delegates to lib/steps.py."""
-        return _extract_hana_resource_state(self, results)
+        return extract_hana_resource_state(self, results)
 
     # ------------------------------------------------------------------
-    # Public step methods (thin wrappers around _run_step)
+    # Public step methods (thin wrappers around run_step)
     # ------------------------------------------------------------------
 
     def step_cluster_config_check(self) -> bool:

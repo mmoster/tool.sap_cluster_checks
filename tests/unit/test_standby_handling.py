@@ -29,11 +29,11 @@ class _FakeHealthCheck:
     # Import the real method so we test the actual implementation
     from tool.sap_cluster_checks.cli import ClusterHealthCheck as _CHC
 
-    _adjust_severity_for_standby = _CHC._adjust_severity_for_standby
+    adjust_severity_for_standby = _CHC.adjust_severity_for_standby
 
 
 # ---------------------------------------------------------------------------
-# _adjust_severity_for_standby
+# adjust_severity_for_standby
 # ---------------------------------------------------------------------------
 
 
@@ -57,7 +57,7 @@ class TestAdjustSeverityForStandby:
             "No unpromoted instance found - no failover target",
         )
         hc = _FakeHealthCheck(["dc2hana2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.WARNING
         assert "dc2hana2" in result.message
@@ -69,7 +69,7 @@ class TestAdjustSeverityForStandby:
             "No secondary/unpromoted node detected - no failover target",
         )
         hc = _FakeHealthCheck(["node2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.WARNING
         assert "node2" in result.message
@@ -80,7 +80,7 @@ class TestAdjustSeverityForStandby:
             "No unpromoted instance found - no failover target",
         )
         hc = _FakeHealthCheck([], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.CRITICAL
 
@@ -90,7 +90,7 @@ class TestAdjustSeverityForStandby:
             "No failover possible without STONITH",
         )
         hc = _FakeHealthCheck(["dc2hana2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.CRITICAL
 
@@ -101,7 +101,7 @@ class TestAdjustSeverityForStandby:
             status=CheckStatus.PASSED,
         )
         hc = _FakeHealthCheck(["dc2hana2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.CRITICAL
 
@@ -112,7 +112,7 @@ class TestAdjustSeverityForStandby:
             severity=Severity.WARNING,
         )
         hc = _FakeHealthCheck(["dc2hana2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         # Already WARNING, should stay WARNING (not double-downgraded)
         assert result.severity == Severity.WARNING
@@ -124,7 +124,7 @@ class TestAdjustSeverityForStandby:
             "Some completely different error",
         )
         hc = _FakeHealthCheck(["dc2hana2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.CRITICAL
 
@@ -134,7 +134,7 @@ class TestAdjustSeverityForStandby:
             "No unpromoted instance found - no failover target",
         )
         hc = _FakeHealthCheck(["node1", "node2"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert result.severity == Severity.WARNING
         assert "node1, node2" in result.message
@@ -149,7 +149,7 @@ class TestAdjustSeverityForStandby:
             "No secondary/unpromoted node detected - no failover target",
         )
         hc = _FakeHealthCheck(["dc2hana2"], [r1, r2])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         assert r1.severity == Severity.WARNING
         assert r2.severity == Severity.WARNING
@@ -160,7 +160,7 @@ class TestAdjustSeverityForStandby:
             "No primary/promoted node detected",
         )
         hc = _FakeHealthCheck(["dc1hana1"], [result])
-        hc._adjust_severity_for_standby()
+        hc.adjust_severity_for_standby()
 
         # "no primary" is in standby_keywords
         assert result.severity == Severity.WARNING
