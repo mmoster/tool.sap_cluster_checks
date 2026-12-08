@@ -88,3 +88,24 @@ def test_undispatched_rule_files_are_known():
     )
     stale = KNOWN_UNDISPATCHED - on_disk
     assert not stale, f"KNOWN_UNDISPATCHED lists files that no longer exist: {sorted(stale)}"
+
+
+def test_rule_operators_are_supported():
+    """Every operator used in a rule YAML must be one the engine knows.
+
+    A typo like ``operator: exits`` would fail closed at runtime with
+    'Unknown operator' - this test catches it at CI time instead.
+    """
+    from tool.sap_cluster_checks.rules.operators import SUPPORTED_OPERATORS
+
+    unknown = {}
+    for rule_file in sorted(RULES_DIR.glob("CHK_*.yaml")):
+        with open(rule_file) as f:
+            rule = yaml.safe_load(f)
+        for expectation in rule.get("validation_logic", {}).get("expectations", []):
+            operator = expectation.get("operator")
+            if operator is not None and operator not in SUPPORTED_OPERATORS:
+                unknown.setdefault(rule_file.stem, set()).add(operator)
+    assert not unknown, (
+        f"Unknown operators in rule YAMLs: { {k: sorted(v) for k, v in unknown.items()} }"
+    )
