@@ -80,6 +80,87 @@ def _show_suggest_tips(config_path: Path):
     print_suggestions(step, rhel_major)
 
 
+def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
+    """Extract a cluster name from a sosreport's corosync.conf or pcs status output."""
+    sos_path = Path(sosreport_path)
+
+    # Try corosync.conf first
+    corosync_conf = sos_path / "etc/corosync/corosync.conf"
+    if corosync_conf.exists():
+        try:
+            content = corosync_conf.read_text()
+            match = re.search(r"cluster_name:\s*(\S+)", content)
+            if match:
+                return match.group(1)
+        except Exception:
+            pass
+
+    # Try pcs status output
+    pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
+    if pcs_status.exists():
+        try:
+            content = pcs_status.read_text()
+            match = re.search(r"Cluster name:\s*(\S+)", content)
+            if match:
+                return match.group(1)
+        except Exception:
+            pass
+
+    return None
+
+
+def group_nodes_by_cluster(existing_nodes: list, nodes_config: dict, clusters_config: dict) -> dict:
+    """Pure-ish: group known nodes by cluster name.
+
+    SOSreport-detected cluster names win; then configured clusters
+    absorb their nodes; nodes in neither bucket land in "(unknown)".
+    Returns {cluster_name: sorted list of node names}.
+    """
+    # Try to detect cluster names from SOSreports for nodes in "(unknown)" cluster
+    # or nodes that have sosreport_path but aren't in any known cluster
+    detected_clusters = {}  # node -> cluster_name
+    for node_name in existing_nodes:
+        node_info = nodes_config.get(node_name, {})
+        sosreport_path = node_info.get("sosreport_path")
+        if sosreport_path and Path(sosreport_path).exists():
+            cluster_name = get_cluster_name_from_sosreport(sosreport_path)
+            if cluster_name:
+                detected_clusters[node_name] = cluster_name
+
+    cluster_node_map = {}  # cluster_name -> list of nodes from existing_nodes
+    unassigned_nodes = set(existing_nodes)
+
+    # First, use detected clusters from SOSreports
+    for node_name, cluster_name in detected_clusters.items():
+        if cluster_name not in cluster_node_map:
+            cluster_node_map[cluster_name] = []
+        if node_name not in cluster_node_map[cluster_name]:
+            cluster_node_map[cluster_name].append(node_name)
+        unassigned_nodes.discard(node_name)
+
+    # Then, use clusters from config for remaining nodes
+    for cname, cinfo in clusters_config.items():
+        if cname == "(unknown)":
+            continue  # Skip the unknown cluster from config, we'll handle unassigned nodes later
+        cluster_nodes = set(cinfo.get("nodes", []))
+        matching_nodes = cluster_nodes & unassigned_nodes
+        if matching_nodes:
+            if cname not in cluster_node_map:
+                cluster_node_map[cname] = []
+            cluster_node_map[cname].extend(sorted(matching_nodes))
+            unassigned_nodes -= matching_nodes
+
+    # Sort node lists
+    for cname in cluster_node_map:
+        cluster_node_map[cname] = sorted(cluster_node_map[cname])
+
+    # Add unassigned nodes as "(unknown)" cluster if any
+    if unassigned_nodes:
+        cluster_node_map["(unknown)"] = sorted(unassigned_nodes)
+
+    return cluster_node_map
+
+
 def interactive_startup(config_path: Path) -> tuple:
     """
     Interactive startup when no arguments provided.
@@ -126,77 +207,9 @@ USAGE EXAMPLES
         except Exception:
             pass
 
-    # Helper function to detect cluster name from SOSreport
-    def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
-        """Extract cluster name from a sosreport's corosync.conf or pcs status output."""
-        sos_path = Path(sosreport_path)
-
-        # Try corosync.conf first
-        corosync_conf = sos_path / "etc/corosync/corosync.conf"
-        if corosync_conf.exists():
-            try:
-                content = corosync_conf.read_text()
-                match = re.search(r"cluster_name:\s*(\S+)", content)
-                if match:
-                    return match.group(1)
-            except Exception:
-                pass
-
-        # Try pcs status output
-        pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
-        if pcs_status.exists():
-            try:
-                content = pcs_status.read_text()
-                match = re.search(r"Cluster name:\s*(\S+)", content)
-                if match:
-                    return match.group(1)
-            except Exception:
-                pass
-
-        return None
-
-    # Try to detect cluster names from SOSreports for nodes in "(unknown)" cluster
-    # or nodes that have sosreport_path but aren't in any known cluster
-    detected_clusters = {}  # node -> cluster_name
-    for node_name in existing_nodes:
-        node_info = nodes_config.get(node_name, {})
-        sosreport_path = node_info.get("sosreport_path")
-        if sosreport_path and Path(sosreport_path).exists():
-            cluster_name = get_cluster_name_from_sosreport(sosreport_path)
-            if cluster_name:
-                detected_clusters[node_name] = cluster_name
-
-    # Group existing nodes by cluster membership
-    cluster_node_map = {}  # cluster_name -> list of nodes from existing_nodes
-    unassigned_nodes = set(existing_nodes)
-
-    # First, use detected clusters from SOSreports
-    for node_name, cluster_name in detected_clusters.items():
-        if cluster_name not in cluster_node_map:
-            cluster_node_map[cluster_name] = []
-        if node_name not in cluster_node_map[cluster_name]:
-            cluster_node_map[cluster_name].append(node_name)
-        unassigned_nodes.discard(node_name)
-
-    # Then, use clusters from config for remaining nodes
-    for cname, cinfo in clusters_config.items():
-        if cname == "(unknown)":
-            continue  # Skip the unknown cluster from config, we'll handle unassigned nodes later
-        cluster_nodes = set(cinfo.get("nodes", []))
-        matching_nodes = cluster_nodes & unassigned_nodes
-        if matching_nodes:
-            if cname not in cluster_node_map:
-                cluster_node_map[cname] = []
-            cluster_node_map[cname].extend(sorted(matching_nodes))
-            unassigned_nodes -= matching_nodes
-
-    # Sort node lists
-    for cname in cluster_node_map:
-        cluster_node_map[cname] = sorted(cluster_node_map[cname])
-
-    # Add unassigned nodes as "(unknown)" cluster if any
-    if unassigned_nodes:
-        cluster_node_map["(unknown)"] = sorted(unassigned_nodes)
+    # Group nodes by cluster (SOSreport-detected clusters first, then
+    # configured clusters; leftovers land in "(unknown)")
+    cluster_node_map = group_nodes_by_cluster(existing_nodes, nodes_config, clusters_config)
 
     print("-" * 63)
     if existing_nodes:
