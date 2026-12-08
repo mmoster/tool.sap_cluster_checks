@@ -1,0 +1,90 @@
+"""Docs and manifest consistency pins.
+
+Keeps the README check count, the dispatch manifest, and the rule
+directory in sync so they cannot drift silently:
+
+- the "N Built-in Health Checks" claim in README.md equals the number of
+  unique checks dispatched in check_dispatch.yaml
+- every dispatched check_id has a rule YAML file
+- rule YAML files that are NOT dispatched must be listed in
+  KNOWN_UNDISPATCHED (adding a new orphan fails here and forces an
+  explicit decision: dispatch it or document it)
+"""
+
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+RULES_DIR = REPO_ROOT / "tool" / "sap_cluster_checks" / "rules" / "health_checks"
+DISPATCH_FILE = REPO_ROOT / "tool" / "sap_cluster_checks" / "rules" / "check_dispatch.yaml"
+README_FILE = REPO_ROOT / "README.md"
+
+# Rule files that intentionally exist without a dispatch entry.
+# Extend this list ONLY with a comment explaining why the check is not
+# dispatched (see the known follow-ups in the project memory).
+KNOWN_UNDISPATCHED = {
+    # Pre-existing TSC orphans from before the consolidation; not wired
+    # into the dispatch manifest yet.
+    "CHK_MAINTENANCE_MODE",
+    "CHK_SBD_WATCHDOG",
+}
+
+
+def _dispatched_check_ids():
+    with open(DISPATCH_FILE) as f:
+        manifest = yaml.safe_load(f)
+    ids = set()
+    for step in manifest.get("steps", {}).values():
+        for phase in step.get("phases", []):
+            for check in phase.get("checks", []):
+                check_id = check["check_id"]
+                assert check_id not in ids, f"{check_id} dispatched twice"
+                ids.add(check_id)
+    return ids
+
+
+def _rule_file_ids():
+    return {p.stem for p in RULES_DIR.glob("CHK_*.yaml")}
+
+
+def _readme_check_count():
+    text = README_FILE.read_text()
+    marker = " Built-in Health Checks"
+    for line in text.splitlines():
+        if marker in line and "**" in line:
+            # Line shape: "- **27 Built-in Health Checks**: ..."
+            prefix = line.split(marker)[0]
+            digits = "".join(ch for ch in prefix if ch.isdigit())
+            return int(digits)
+    raise AssertionError(f"No check-count claim found in {README_FILE.name}")
+
+
+def test_readme_check_count_matches_dispatch():
+    dispatched = _dispatched_check_ids()
+    claimed = _readme_check_count()
+    assert claimed == len(dispatched), (
+        f"README claims {claimed} built-in checks but check_dispatch.yaml "
+        f"dispatches {len(dispatched)}: {sorted(dispatched)}"
+    )
+
+
+def test_every_dispatched_check_has_a_rule_file():
+    dispatched = _dispatched_check_ids()
+    on_disk = _rule_file_ids()
+    missing = dispatched - on_disk
+    assert not missing, f"Dispatched checks without a rule YAML: {sorted(missing)}"
+
+
+def test_undispatched_rule_files_are_known():
+    dispatched = _dispatched_check_ids()
+    on_disk = _rule_file_ids()
+    orphans = on_disk - dispatched
+    unexpected = orphans - KNOWN_UNDISPATCHED
+    assert not unexpected, (
+        f"Rule files without a dispatch entry: {sorted(unexpected)}. "
+        f"Either add them to check_dispatch.yaml or extend KNOWN_UNDISPATCHED "
+        f"with a justification."
+    )
+    stale = KNOWN_UNDISPATCHED - on_disk
+    assert not stale, f"KNOWN_UNDISPATCHED lists files that no longer exist: {sorted(stale)}"
