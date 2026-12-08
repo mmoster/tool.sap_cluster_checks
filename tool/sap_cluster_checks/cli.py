@@ -54,13 +54,8 @@ import yaml
 from .access.discover_access import AccessDiscovery
 from .access.config_display import show_config, delete_config, export_ansible_vars
 from .access.sosreport_ops import fetch_sosreports, create_and_fetch_sosreports
-from .rules.engine import (
-    RulesEngine,
-    CheckStatus,
-    Severity,
-    CheckDispatch,
-    get_rhel_major,
-)
+from .rules.dispatch import CheckDispatch
+from .rules.engine import RulesEngine, CheckStatus, Severity, get_rhel_major
 from .lib import (
     print_guide,
     print_steps,
