@@ -1,11 +1,14 @@
 """Next-steps advice printed after a health check run: which steps
 failed, what to fix, and where to find the detailed guides."""
 
+import re
+
 from ..rules.engine import CheckStatus, Severity
 from .installation import get_redhat_doc_urls
 
 # Essential cluster commands - if these are missing, installation is needed
 ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
+
 
 def print_next_steps(check, results: dict):
     """Print suggested next steps based on results."""
@@ -45,9 +48,7 @@ def print_next_steps(check, results: dict):
             and r.severity == Severity.WARNING
         ]
         skipped = [
-            r
-            for r in all_results
-            if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
+            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
         ]
 
         # Check for essential package/command not found issues
@@ -67,11 +68,7 @@ def print_next_steps(check, results: dict):
                     essential_cmd_missing = True
 
         # Check for "cluster not running" scenario - many errors, packages installed
-        errors = [
-            r
-            for r in all_results
-            if hasattr(r, "status") and r.status == CheckStatus.ERROR
-        ]
+        errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]
         cluster_not_running = False
         cluster_not_created = False
         install_status = None
