@@ -9,14 +9,17 @@ orchestration. Module functions take the ClusterHealthCheck instance
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+import os
+import re
+import sys
 
 import yaml
 
+from ..access.config_display import delete_config, show_config
 from ..access.discover_access import AccessDiscovery
 from ..rules.engine import (
     CheckResult,
     CheckStatus,
-    CheckDispatch,
     RulesEngine,
     Severity,
 )
@@ -97,7 +100,9 @@ def _load_rules_engine(check):
         check._debug_print(f"Loading rules engine from: {check.rules_path}")
         access_dict = asdict(check.access_config) if check.access_config else {}
         check.rules_engine = RulesEngine(
-            rules_path=check.rules_path, access_config=access_dict, strict_mode=check.strict_mode
+            rules_path=check.rules_path,
+            access_config=access_dict,
+            strict_mode=check.strict_mode,
         )
         check.rules_engine.load_rules()
         check._debug_print(f"Loaded {len(check.rules_engine.rules)} rules")
@@ -116,7 +121,6 @@ def _load_rules_engine(check):
 
 def _run_rules_parallel(check, rules: list, nodes: dict) -> list:
     """Run multiple rules in parallel using thread pool."""
-    from concurrent.futures import ThreadPoolExecutor, as_completed
 
     all_results = []
     max_parallel_rules = min(len(rules), check.MAX_PARALLEL_RULES)
@@ -210,9 +214,7 @@ def _run_step(check, step_name: str) -> bool:
                 if rule:
                     skip_msg = check._gate_skip_message(phase.gate)
                     # hana_installed skip is INFO (not applicable), others are WARNING
-                    skip_sev = (
-                        Severity.INFO if phase.gate == "hana_installed" else Severity.WARNING
-                    )
+                    skip_sev = Severity.INFO if phase.gate == "hana_installed" else Severity.WARNING
                     check.check_results.append(
                         CheckResult(
                             check_id=chk_entry.check_id,
@@ -256,7 +258,8 @@ def _run_step(check, step_name: str) -> bool:
                 continue
 
             rule = next(
-                (r for r in check.rules_engine.rules if r.check_id == chk_entry.check_id), None
+                (r for r in check.rules_engine.rules if r.check_id == chk_entry.check_id),
+                None,
             )
             if rule:
                 rules_to_run.append(rule)
@@ -323,9 +326,7 @@ def _get_resource_agent_label(check) -> str:
 def _gate_skip_message(check, gate_name: str) -> str:
     """Return a human-readable skip message for a gate."""
     if gate_name == "hana_resource_running":
-        return (
-            f"Skipped: HANA resource is {check._hana_resource_state} (not managed by Pacemaker)"
-        )
+        return f"Skipped: HANA resource is {check._hana_resource_state} (not managed by Pacemaker)"
     if gate_name == "hana_installed":
         return "SAP HANA not installed"
     if gate_name == "not_legacy_scaleup":
@@ -405,22 +406,16 @@ def _post_config_phase1(check, results: list):
                             )
 
     # Extract standby node names from CHK_NODE_STATUS
-    node_status_result = next(
-        (r for r in results if r.check_id == "CHK_NODE_STATUS"), None
-    )
+    node_status_result = next((r for r in results if r.check_id == "CHK_NODE_STATUS"), None)
     if node_status_result and node_status_result.details:
         parsed = node_status_result.details.get("parsed", {})
         # Primary: structured standby_node_list from live_cmd
         standby_list = parsed.get("standby_node_list")
         if standby_list:
-            check._standby_nodes = [
-                n.strip() for n in standby_list.split(",") if n.strip()
-            ]
+            check._standby_nodes = [n.strip() for n in standby_list.split(",") if n.strip()]
         elif parsed.get("standby_nodes"):
             # SOSreport fallback: parse bracket format "Standby: [ node1 node2 ]"
-            match = re.search(
-                r"Standby:\s*\[\s*(.*?)\s*\]", parsed["standby_nodes"]
-            )
+            match = re.search(r"Standby:\s*\[\s*(.*?)\s*\]", parsed["standby_nodes"])
             if match:
                 check._standby_nodes = match.group(1).split()
             else:
@@ -433,9 +428,7 @@ def _post_config_phase1(check, results: list):
                 if match:
                     check._standby_nodes = [match.group(1)]
         if check._standby_nodes:
-            check._debug_print(
-                f"Standby nodes detected: {', '.join(check._standby_nodes)}"
-            )
+            check._debug_print(f"Standby nodes detected: {', '.join(check._standby_nodes)}")
             if check.rules_engine:
                 check.rules_engine.set_standby_nodes(set(check._standby_nodes))
 
@@ -459,9 +452,7 @@ def _post_pacemaker_phase1(check, results: list):
             mm_node = parsed.get("majority_maker_node")
             if mm_node and mm_node not in check.majority_makers:
                 check.majority_makers.append(mm_node)
-                check._debug_print(
-                    f"Majority maker detected ({r.check_id}): {mm_node}"
-                )
+                check._debug_print(f"Majority maker detected ({r.check_id}): {mm_node}")
             if r.check_id == "CHK_MAJORITY_MAKER":
                 break  # primary source found, stop looking
 
@@ -554,9 +545,7 @@ def _post_sap_phase1(check, results: list, nodes: dict):
                             "Node excluded from HANA resources by constraints (majority maker)"
                         )
                     else:
-                        result.message = (
-                            "Node excluded from HANA resources by constraints"
-                        )
+                        result.message = "Node excluded from HANA resources by constraints"
                     break
             excluded_nodes_updated.append(node_name)
 
@@ -606,8 +595,10 @@ def _post_sap_phase2(check, results: list):
 
     # Warn about nodes missing saphana sos plugin data
     hana_info_checks = {
-        "CHK_HANA_VERSION", "CHK_HANA_PROCESS_STATUS",
-        "CHK_HANA_SR_DETAIL", "CHK_HANA_LANDSCAPE",
+        "CHK_HANA_VERSION",
+        "CHK_HANA_PROCESS_STATUS",
+        "CHK_HANA_SR_DETAIL",
+        "CHK_HANA_LANDSCAPE",
     }
     nodes_missing = set()
     nodes_ok = set()
@@ -624,9 +615,7 @@ def _post_sap_phase2(check, results: list):
             f"  [WARN] SAP HANA sos plugin data (sos_commands/saphana/) missing on: "
             f"{', '.join(sorted(nodes_missing))}"
         )
-        print(
-            "         To include it: sos report -o saphana"
-        )
+        print("         To include it: sos report -o saphana")
 
     # Cross-check: detect HANA still running on standby nodes
     check._detect_phantom_stopped_resources()
@@ -659,9 +648,7 @@ def _adjust_severity_for_standby(check):
         msg_lower = (result.message or "").lower()
         if any(kw in msg_lower for kw in standby_keywords):
             result.severity = Severity.WARNING
-            result.message += (
-                f" (expected: node {standby_info} is in standby)"
-            )
+            result.message += f" (expected: node {standby_info} is in standby)"
             check._debug_print(
                 f"Downgraded {result.check_id} from CRITICAL to WARNING "
                 f"(standby nodes: {standby_info})"
@@ -719,9 +706,7 @@ def _extract_hana_resource_state(check, results: list) -> str:
     Checks parsed 'hana_resource_state' first (live_cmd emits this),
     then falls back to inferring from individual regex matches (SOSreport).
     """
-    resource_status_result = next(
-        (r for r in results if r.check_id == "CHK_RESOURCE_STATUS"), None
-    )
+    resource_status_result = next((r for r in results if r.check_id == "CHK_RESOURCE_STATUS"), None)
     if not resource_status_result or not resource_status_result.details:
         return "unknown"
 
@@ -822,9 +807,7 @@ def step_generate_report(check) -> bool:
     print(f"  Errors:              {errors}")
 
     if skipped:
-        skipped_results = [
-            r for r in check.check_results if r.status == CheckStatus.SKIPPED
-        ]
+        skipped_results = [r for r in check.check_results if r.status == CheckStatus.SKIPPED]
         print("\n  SKIPPED CHECKS:")
         for r in skipped_results:
             reason = r.message or "no reason given"
@@ -855,9 +838,7 @@ def step_generate_report(check) -> bool:
             print(f"    ... and {len(warnings) - 10} more warnings")
 
     if check.verbosity >= 1:
-        passed_results = [
-            r for r in check.check_results if r.status == CheckStatus.PASSED
-        ]
+        passed_results = [r for r in check.check_results if r.status == CheckStatus.PASSED]
         if passed_results:
             print("\n  PASSED CHECKS:")
             for r in passed_results:
@@ -961,9 +942,11 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         print(f"Source: Hosts file {check.hosts_file}")
     elif check.cluster_name:
         print(f"Source: Saved cluster '{check.cluster_name}'")
-    elif config_file.exists() and os.environ.get(
-        "SAP_HA_CHECK_REUSE_CONFIG", ""
-    ).strip() in ("1", "true", "yes"):
+    elif config_file.exists() and os.environ.get("SAP_HA_CHECK_REUSE_CONFIG", "").strip() in (
+        "1",
+        "true",
+        "yes",
+    ):
         print("Source: Existing config (SAP_HA_CHECK_REUSE_CONFIG is set)")
     elif config_file.exists():
         print("Source: Fresh discovery (set SAP_HA_CHECK_REUSE_CONFIG=1 to reuse config)")
@@ -1041,26 +1024,14 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
     # Show health check results summary
     if check.check_results:
         all_results = check.check_results
-        passed = [
-            r
-            for r in all_results
-            if hasattr(r, "status") and r.status == CheckStatus.PASSED
-        ]
+        passed = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.PASSED]
         failed_checks = [
-            r
-            for r in all_results
-            if hasattr(r, "status") and r.status == CheckStatus.FAILED
+            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.FAILED
         ]
         skipped = [
-            r
-            for r in all_results
-            if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
+            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
         ]
-        errors = [
-            r
-            for r in all_results
-            if hasattr(r, "status") and r.status == CheckStatus.ERROR
-        ]
+        errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]
 
         print("\nHealth Check Results:")
         print(
@@ -1127,7 +1098,8 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         elif failed_checks:
             # Check if the only failure is cluster-wide maintenance mode
             maintenance_failures = [
-                r for r in failed_checks
+                r
+                for r in failed_checks
                 if r.check_id == "CHK_SETUP_VALIDATION"
                 and "maintenance mode" in (r.message or "").lower()
             ]
@@ -1252,9 +1224,7 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                 print(f"  [{passed}/{total}] {name}{detail_str}")
 
                 # List failed checks so the user doesn't have to scroll up
-                failed_results = [
-                    r for r in step_results if r.status == CheckStatus.FAILED
-                ]
+                failed_results = [r for r in step_results if r.status == CheckStatus.FAILED]
                 for r in failed_results:
                     sev = "CRIT" if r.severity == Severity.CRITICAL else "WARN"
                     print(f"           [{sev}] {r.check_id}: {r.message}")

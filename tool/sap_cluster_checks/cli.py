@@ -16,8 +16,6 @@ import os
 import sys
 import re
 import argparse
-import itertools
-import threading
 from pathlib import Path
 from datetime import datetime
 
@@ -42,9 +40,10 @@ from .lib.steps import (
     step_pacemaker_check,
     step_sap_check,
 )
-from .lib.utils import Spinner
-from .lib.compat import asdict
 from .lib.cluster_config import extract_cluster_config
+from .lib.config_extractor import (
+    ConfigExtractor as ConfigExtractor,
+)  # re-export (tests patch cli.ConfigExtractor)
 from .lib.menu import MenuContext, run_menu_loop
 from .version import __version__
 from .lib.next_steps import print_next_steps
@@ -55,9 +54,14 @@ import yaml
 from .access.discover_access import AccessDiscovery
 from .access.config_display import show_config, delete_config, export_ansible_vars
 from .access.sosreport_ops import fetch_sosreports, create_and_fetch_sosreports
-from .rules.engine import RulesEngine, CheckResult, CheckStatus, Severity, CheckDispatch, get_rhel_major
+from .rules.engine import (
+    RulesEngine,
+    CheckStatus,
+    Severity,
+    CheckDispatch,
+    get_rhel_major,
+)
 from .lib import (
-    get_redhat_doc_urls,
     print_guide,
     print_steps,
     print_suggestions,
@@ -67,7 +71,6 @@ from .lib import (
     ClusterReportData,
     REPORT_VERSION,
 )
-from .lib.config_extractor import ConfigExtractor
 from .lib.install_status import InstallStatusMixin
 from .lib.install_guide import InstallGuideMixin
 from .lib.hana_status import HanaStatusMixin
@@ -150,7 +153,9 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self.majority_makers = []  # Nodes that are majority makers (Scale-Out)
         self.last_pdf_file = None  # Track last generated PDF for auto-open
         self.last_report_yaml = None  # Track the report YAML (single render source)
-        self._hana_resource_state = "unknown"  # running/partially_running/stopped/disabled/unmanaged/maintenance/absent
+        self._hana_resource_state = (
+            "unknown"  # running/partially_running/stopped/disabled/unmanaged/maintenance/absent
+        )
         self._hana_installed = False  # Whether HANA is installed on any node
         self._hana_db_status = {}  # HANA DB status and replication info
         self._detected_topology = None  # 'Scale-Up' or 'Scale-Out'
@@ -178,8 +183,8 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self._gate_registry.register("hana_installed", lambda: self._hana_installed)
         self._gate_registry.register(
             "not_legacy_scaleup",
-            lambda: not (
-                self._detected_arch_type == "legacy" and self._detected_topology == "Scale-Up"
+            lambda: (
+                not (self._detected_arch_type == "legacy" and self._detected_topology == "Scale-Up")
             ),
         )
 
@@ -563,8 +568,6 @@ def _rhel_major_from_config(config_dir: Path) -> int:
     return 9
 
 
-
-
 def _open_pdf_if_possible(pdf_file) -> None:
     """Open a PDF with the system viewer; best effort, never raises."""
     import platform
@@ -653,11 +656,18 @@ Examples:
     parser.add_argument(
         "--cluster", "-C", help="Use saved cluster by name (from previous discovery)"
     )
-    parser.add_argument("--config-dir", "-c", help="Directory to store configuration and reports (default: ./results)")
+    parser.add_argument(
+        "--config-dir",
+        "-c",
+        help="Directory to store configuration and reports (default: ./results)",
+    )
 
     # Actions
     parser.add_argument(
-        "--access-only", "-a", action="store_true", help="Only run access discovery step"
+        "--access-only",
+        "-a",
+        action="store_true",
+        help="Only run access discovery step",
     )
     parser.add_argument(
         "--show-config",
@@ -706,7 +716,10 @@ Examples:
         help="Auto-configure SAP SOSreport extensions without prompting (use with -R)",
     )
     parser.add_argument(
-        "--force", "-f", action="store_true", help="Force rediscovery (ignore existing config)"
+        "--force",
+        "-f",
+        action="store_true",
+        help="Force rediscovery (ignore existing config)",
     )
     parser.add_argument(
         "--reuse-config",
@@ -717,7 +730,11 @@ Examples:
 
     # Performance
     parser.add_argument(
-        "--workers", "-w", type=int, default=10, help="Number of parallel workers (default: 10)"
+        "--workers",
+        "-w",
+        type=int,
+        default=10,
+        help="Number of parallel workers (default: 10)",
     )
 
     # Rules
@@ -727,7 +744,10 @@ Examples:
         help="Path to CHK_*.yaml rules directory (default: ./rules/health_checks)",
     )
     parser.add_argument(
-        "--list-rules", "-L", action="store_true", help="List available health check rules and exit"
+        "--list-rules",
+        "-L",
+        action="store_true",
+        help="List available health check rules and exit",
     )
 
     # Skip options
@@ -771,7 +791,9 @@ Examples:
 
     # No-update-check option
     parser.add_argument(
-        "--no-update-check", action="store_true", help="Skip checking for software updates"
+        "--no-update-check",
+        action="store_true",
+        help="Skip checking for software updates",
     )
 
     # Local mode option
@@ -815,7 +837,9 @@ Examples:
 
     # List steps option
     parser.add_argument(
-        "--list-steps", action="store_true", help="List all health check steps with descriptions"
+        "--list-steps",
+        action="store_true",
+        help="List all health check steps with descriptions",
     )
 
     # Usage/scan option
@@ -880,7 +904,9 @@ Examples:
             seed_node = result["seed_node"]
             output_dir = result.get("output_dir") or args.sosreport_dir
             downloaded = create_and_fetch_sosreports(
-                seed_node=seed_node, output_dir=output_dir, interactive=sys.stdin.isatty()
+                seed_node=seed_node,
+                output_dir=output_dir,
+                interactive=sys.stdin.isatty(),
             )
             if downloaded:
                 # Set sosreport_dir to where we downloaded them
@@ -1238,9 +1264,7 @@ Examples:
             sys.exit(0 if success else 1)
 
         # Run all checks
-        exit_code = health_check.run_all_checks(
-            force_rediscover=args.force, skip_steps=args.skip
-        )
+        exit_code = health_check.run_all_checks(force_rediscover=args.force, skip_steps=args.skip)
 
         # If cluster is healthy (exit_code == 0), exit directly
         if exit_code == 0:

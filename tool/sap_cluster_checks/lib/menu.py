@@ -10,10 +10,8 @@ from the file).
 
 import os
 import re
-import subprocess
 import tempfile
 from datetime import datetime
-from pathlib import Path
 
 
 class MenuContext:
@@ -32,7 +30,7 @@ class MenuContext:
         self.verbose_pdf = False
         self.skip_steps = []
         self.exit_code = 1
-        self.new_check = None      # callable: hosts_file -> ClusterHealthCheck
+        self.new_check = None  # callable: hosts_file -> ClusterHealthCheck
         self.cleanup = lambda: None
         self.open_pdf = lambda pdf: None
 
@@ -81,10 +79,7 @@ def _render_pdf_from_saved_yaml(ctx, pdf_file):
     from ..report_generator import generate_report_from_yaml
 
     if not getattr(ctx.health_check, "last_report_yaml", None):
-        print(
-            "\n  [ERROR] No report YAML from this run "
-            "(was the report step skipped?)"
-        )
+        print("\n  [ERROR] No report YAML from this run (was the report step skipped?)")
         return False
     generate_report_from_yaml(
         str(ctx.health_check.last_report_yaml),
@@ -139,9 +134,7 @@ def run_menu_loop(ctx) -> int:
                     print("=" * 63)
 
                     # Create temporary hosts file
-                    with tempfile.NamedTemporaryFile(
-                        mode="w", suffix=".txt", delete=False
-                    ) as tmp:
+                    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tmp:
                         tmp.write("\n".join(host_list))
                         tmp_hosts_path = tmp.name
 
@@ -165,27 +158,21 @@ def run_menu_loop(ctx) -> int:
                 print("\n  Cancelled.")
         elif choice in ("4", "c"):
             # Show configuration
-            from .config_display import show_config
+            from ..access.config_display import show_config
 
-            show_config(
-                ctx.health_check.config_dir / "cluster_access_config.yaml"
-            )
+            show_config(ctx.health_check.config_dir / "cluster_access_config.yaml")
         elif choice in ("5", "p"):
             # Save PDF report with custom filename
             if not ctx.generate_pdf:
                 print("\n  [INFO] PDF reports not available (fpdf2 not installed)")
                 continue
             if not ctx.health_check.check_results:
-                print(
-                    "\n  [WARN] No health check results available. Run a health check first."
-                )
+                print("\n  [WARN] No health check results available. Run a health check first.")
                 continue
             try:
                 default_name = _default_pdf_path(ctx).name
                 print(f"\n  Default filename: {default_name}")
-                custom_name = input(
-                    "  Enter filename (or press Enter for default): "
-                ).strip()
+                custom_name = input("  Enter filename (or press Enter for default): ").strip()
 
                 if custom_name:
                     # Ensure .pdf extension
@@ -246,9 +233,7 @@ def run_menu_loop(ctx) -> int:
                 pass
         elif choice in ("7", "d"):
             # Reset/delete configuration
-            config_file = (
-                ctx.health_check.config_dir / "cluster_access_config.yaml"
-            )
+            config_file = ctx.health_check.config_dir / "cluster_access_config.yaml"
             if config_file.exists():
                 try:
                     confirm = (
