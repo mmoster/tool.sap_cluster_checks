@@ -1523,8 +1523,7 @@ class RulesEngine:
         elif operator == "contains":
             passed = expected in actual if actual is not None else False
         elif operator == "regex":
-            import re as _re
-            passed = bool(_re.search(expected, actual)) if actual is not None else False
+            passed = bool(re.search(expected, actual)) if actual is not None else False
         elif operator == "gt":
             try:
                 passed = float(actual) > float(expected)
