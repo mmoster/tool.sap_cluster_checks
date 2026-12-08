@@ -43,7 +43,7 @@ from .lib.installation import get_redhat_doc_urls
 # fpdf2 is optional - PDF generation will be skipped if not available
 FPDF_AVAILABLE = False
 try:
-    from fpdf import FPDF
+    from fpdf import FPDF, XPos, YPos
 
     FPDF_AVAILABLE = True
 except ImportError:
@@ -53,6 +53,9 @@ except ImportError:
 
         def __init__(self, *args, **kwargs):  # pylint: disable=redefined-outer-name
             raise ImportError("PDF generation requires fpdf2. Install with: pip install fpdf2")
+
+    # Only referenced inside PDF generation, which is guarded by FPDF_AVAILABLE
+    XPos = YPos = None
 
 
 def is_pdf_available() -> bool:
@@ -500,7 +503,7 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
     pdf.ln(6)
     pdf.set_font("Helvetica", "I", 9)
     pdf.set_text_color(*PdfColors.GRAY)
-    pdf.cell(0, 5, status_descriptions.get(overall_status, ""), ln=True)
+    pdf.cell(0, 5, status_descriptions.get(overall_status, ""), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_text_color(*PdfColors.BLACK)
     pdf.ln(4)
 
@@ -558,7 +561,7 @@ def _render_data_source_info(pdf, cluster_info):
     y_start = pdf.get_y()
     pdf.rect(10, y_start, 190, 24, "DF")
     pdf.set_xy(15, y_start + 3)
-    pdf.cell(0, 6, box_title, ln=True)
+    pdf.cell(0, 6, box_title, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.set_xy(15, y_start + 10)
     pdf.set_font("Helvetica", "", 9)
@@ -614,7 +617,7 @@ def _render_cluster_not_running_warning(pdf, cluster_info, cluster_running):
     y_start = pdf.get_y()
     pdf.rect(10, y_start, 190, 38, "DF")
     pdf.set_xy(15, y_start + 3)
-    pdf.cell(0, 6, warning_title, ln=True)
+    pdf.cell(0, 6, warning_title, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.set_xy(15, y_start + 10)
     pdf.set_font("Helvetica", "", 9)
@@ -688,7 +691,7 @@ def _render_hana_not_managed_warning(pdf, cluster_info):
     box_height = 36 if hana_resource_state == "disabled" else 30
     pdf.rect(10, y_start, 190, box_height, "DF")
     pdf.set_xy(15, y_start + 3)
-    pdf.cell(0, 5, warning_title, ln=True)
+    pdf.cell(0, 5, warning_title, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_xy(15, y_start + 10)
     pdf.set_font("Helvetica", "", 9)
     pdf.multi_cell(180, 4, warning_text)
@@ -951,18 +954,18 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
             if stonith_params and stonith_params.get("pcmk_host_map"):
                 pdf.ln(3)
                 pdf.set_font("Helvetica", "B", 9)
-                pdf.cell(0, 5, "STONITH Host Mapping (pcmk_host_map):", ln=True)
+                pdf.cell(0, 5, "STONITH Host Mapping (pcmk_host_map):", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
                 pdf.ln(1)
                 pdf.set_fill_color(240, 240, 240)
                 pdf.set_font("Helvetica", "B", 8)
                 pdf.cell(60, 5, "Cluster Node", border=1, fill=True)
-                pdf.cell(80, 5, "STONITH Target", border=1, fill=True, ln=True)
+                pdf.cell(80, 5, "STONITH Target", border=1, fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
                 pdf.set_font("Helvetica", "", 8)
                 for node, target in parse_pcmk_host_map(
                     stonith_params.get("pcmk_host_map", "")
                 ):
                     pdf.cell(60, 5, node, border=1)
-                    pdf.cell(80, 5, target, border=1, ln=True)
+                    pdf.cell(80, 5, target, border=1, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
         pdf.ln(5)
 
@@ -1022,17 +1025,17 @@ def _render_hana_db_status(pdf, cluster_info):
         mapping = sr_topology.get("mapping", "")
         pdf.set_font("Helvetica", "B", 10)
         pdf.set_text_color(*PdfColors.BLACK)
-        pdf.cell(0, 6, mapping if mapping else "Unknown", ln=True)
+        pdf.cell(0, 6, mapping if mapping else "Unknown", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
         if sr_source:
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_text_color(100, 100, 100)
-            pdf.cell(0, 4, f"Source: {sr_source}", ln=True)
+            pdf.cell(0, 4, f"Source: {sr_source}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
         if not hana_managed:
             pdf.set_font("Helvetica", "B", 8)
             pdf.set_text_color(133, 100, 4)
-            pdf.cell(0, 4, "Note: HANA is NOT managed by Pacemaker", ln=True)
+            pdf.cell(0, 4, "Note: HANA is NOT managed by Pacemaker", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
         pdf.set_text_color(*PdfColors.BLACK)
         pdf.ln(2)
@@ -1076,7 +1079,7 @@ def _render_hana_db_status(pdf, cluster_info):
     elif sr_source:
         pdf.sub_section("System Replication")
         pdf.set_font("Helvetica", "I", 9)
-        pdf.cell(0, 5, f"Source: {sr_source}", ln=True)
+        pdf.cell(0, 5, f"Source: {sr_source}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.ln(3)
 
     pdf.ln(5)
@@ -1101,7 +1104,7 @@ def _render_configured_resources(pdf, cluster_info):
         if len(resources.get("list", [])) > 20:
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_x(10)
-            pdf.cell(0, 4, f"  ... and {len(resources['list']) - 20} more resources", ln=True)
+            pdf.cell(0, 4, f"  ... and {len(resources['list']) - 20} more resources", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.ln(3)
 
     sap_hana = resource_config.get("sap_hana", {})
@@ -1109,11 +1112,11 @@ def _render_configured_resources(pdf, cluster_info):
         pdf.sub_section("SAP HANA Resource Configuration")
         for resource_name, attrs in sap_hana.items():
             pdf.set_font("Helvetica", "B", 9)
-            pdf.cell(0, 5, resource_name[:60], ln=True)
+            pdf.cell(0, 5, resource_name[:60], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_font("Courier", "", 8)
             for key, value in attrs.items():
                 val_str = str(value)[:80]
-                pdf.cell(0, 4, f"  {key}={val_str}", ln=True)
+                pdf.cell(0, 4, f"  {key}={val_str}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.ln(2)
 
     constraints = resource_config.get("constraints", {})
@@ -1128,7 +1131,7 @@ def _render_configured_resources(pdf, cluster_info):
         if len(resource_discovery) > 15:
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_x(10)
-            pdf.cell(0, 4, f"  ... and {len(resource_discovery) - 15} more", ln=True)
+            pdf.cell(0, 4, f"  ... and {len(resource_discovery) - 15} more", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.ln(3)
 
     location = constraints.get("location", [])
@@ -1155,7 +1158,7 @@ def _render_configured_resources(pdf, cluster_info):
         ):
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_x(10)
-            pdf.cell(0, 4, "  ... more constraints in full output", ln=True)
+            pdf.cell(0, 4, "  ... more constraints in full output", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.ln(3)
 
     colocation = constraints.get("colocation", [])
@@ -1215,7 +1218,7 @@ def _render_check_results(pdf, results, cluster_running, verbose):
             pdf.set_xy(15, y_note + 2)
             pdf.set_font("Helvetica", "B", 9)
             pdf.set_text_color(133, 100, 4)
-            pdf.cell(0, 5, "Cluster Not Running - Some checks cannot retrieve live data", ln=True)
+            pdf.cell(0, 5, "Cluster Not Running - Some checks cannot retrieve live data", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_xy(15, y_note + 8)
             pdf.set_font("Helvetica", "", 8)
             pdf.multi_cell(

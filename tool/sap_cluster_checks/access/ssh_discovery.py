@@ -389,7 +389,7 @@ class SSHDiscoveryMixin:
                 for line in fence_params.split("\n"):
                     if "=" in line or ":" in line:
                         # Parse key=value or key: value
-                        parts = re.split(r"[=:]", line.strip(), 1)
+                        parts = re.split(r"[=:]", line.strip(), maxsplit=1)
                         if len(parts) == 2:
                             key = parts[0].strip()
                             val = parts[1].strip()
