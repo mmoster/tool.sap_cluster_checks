@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.1.0 (dev line - in development)
+## v2.1.0 (2026-12-08)
 
 The consolidation: sap_hana_healthcheck's refactored base merged into
 this repository. The external CLI surface is unchanged (flat flags,
@@ -27,6 +27,27 @@ dispatch-manifest-driven and split into focused modules.
 - Report-from-YAML as the single render path
 - SSH replay corpus: discovery and the full check flow testable
   offline
+- Rules split into focused modules: rules/operators.py (expectation
+  operators), rules/dispatch.py (manifest model and loader); PDF
+  generation split into report/theme.py and report/sections.py behind
+  the report_generator facade
+- Logging for diagnostics: rule loading and debug output go to stderr
+  (WARNING by default, -v INFO, -vv/--debug DEBUG); the pretty
+  terminal output stays on stdout
+- Community scaffolding: CONTRIBUTING.md and SECURITY.md aligned with
+  the SAP LinuxLab guidelines, issue templates, pre-commit config
+
+### Quality and CI
+
+- ruff as the single linter/formatter (line length 100)
+- CI runs on pushes and PRs to main and dev: lint gate, test matrix
+  Python 3.9-3.14, coverage job, Dependabot for Actions pins
+- Docs-consistency tests: README check count pinned to the dispatch
+  manifest; rule operators validated against the engine
+- CLI smoke tests (python -m and the flat wrapper)
+- Test suite grown from 491 to 536 tests, including pure-logic
+  extractions of the menu, interactive startup grouping, SR topology
+  parsing, and the Red Hat doc URL table
 
 ### Fixed
 
@@ -40,6 +61,12 @@ dispatch-manifest-driven and split into focused modules.
 - pcmk_host_map quotes and space-separated pairs in the PDF
 - Node IPs and CPU/RAM collected per node (live, with the primary IP;
   archive fills unreachable nodes)
+- NameError in the verbose-PDF path and the interactive 'd' option
+  (show_config/delete_config were called without import); ImportError
+  on the menu 'show configuration' option (wrong relative import)
+- '(unknown)' cluster placeholder no longer mangled into a malformed
+  PDF filename (__unknown__)
+- 17 deprecated fpdf2 ln=True calls migrated to new_x/new_y
 
 ## v2.0.0 (2026-12-02)
 
