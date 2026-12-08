@@ -5,6 +5,7 @@ Loads and executes health check rules from YAML files.
 Supports both live command execution and SOSreport parsing.
 """
 
+import logging
 import os
 import re
 import shlex
@@ -24,6 +25,8 @@ from ..lib.compat import dataclass
 from .. import executor
 
 from .operators import evaluate_expectation
+
+logger = logging.getLogger(__name__)
 
 
 class Severity(Enum):
@@ -308,11 +311,11 @@ class RulesEngine:
         self.rules = []
 
         if not self.rules_path.exists():
-            print(f"[WARNING] Rules path does not exist: {self.rules_path}")
+            logger.warning("Rules path does not exist: %s", self.rules_path)
             return self.rules
 
         rule_files = sorted(self.rules_path.glob("CHK_*.yaml"))
-        print(f"Found {len(rule_files)} rule files in {self.rules_path}")
+        logger.info("Found %d rule files in %s", len(rule_files), self.rules_path)
 
         for rule_file in rule_files:
             try:
@@ -320,7 +323,7 @@ class RulesEngine:
                     data = yaml.safe_load(f)
 
                 if not data or not data.get("enabled", True):
-                    print(f"  [SKIP] {rule_file.name} (disabled)")
+                    logger.info("Skip %s (disabled)", rule_file.name)
                     continue
 
                 rule = RuleDefinition(
@@ -340,10 +343,10 @@ class RulesEngine:
                     raw_yaml=data,
                 )
                 self.rules.append(rule)
-                print(f"  [LOAD] {rule.check_id}: {rule.description}")
+                logger.info("Load %s: %s", rule.check_id, rule.description)
 
             except Exception as e:
-                print(f"  [ERROR] Failed to load {rule_file.name}: {e}")
+                logger.error("Failed to load %s: %s", rule_file.name, e)
 
         return self.rules
 

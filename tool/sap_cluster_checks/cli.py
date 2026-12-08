@@ -16,6 +16,7 @@ import os
 import sys
 import re
 import argparse
+import logging
 from pathlib import Path
 from datetime import datetime
 
@@ -846,6 +847,21 @@ Examples:
     )
 
     args = parser.parse_args()
+
+    # Logging: diagnostics (rule loading, engine internals) go to stderr;
+    # the pretty terminal output (banners, boxes, results) stays on
+    # stdout. -v shows INFO diagnostics, -vv/-d/--debug shows DEBUG.
+    if args.debug or args.verbose >= 2:
+        log_level = logging.DEBUG
+    elif args.verbose >= 1:
+        log_level = logging.INFO
+    else:
+        log_level = logging.WARNING
+    logging.basicConfig(
+        level=log_level,
+        stream=sys.stderr,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
 
     # --report: render the PDF from a saved analysis YAML and exit
     # (offline transfer - no cluster needed)
