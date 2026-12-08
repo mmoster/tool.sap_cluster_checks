@@ -5,6 +5,21 @@ pacemaker/sap steps through the check-dispatch manifest, phase hooks,
 standby handling, report generation, and the run_all_checks
 orchestration. Module functions take the ClusterHealthCheck instance
 (check); the class methods delegate here.
+
+Pipeline API (imported by cli.py and the unit tests):
+
+- run_all_checks, step_access_discovery, step_cluster_config_check,
+  step_pacemaker_check, step_sap_check, step_generate_report - the
+  top-level steps
+- run_step, run_rules_parallel - step/phase execution
+- load_rules_engine - engine construction
+- post_config_phase1, post_pacemaker_phase1, post_sap_phase1,
+  post_sap_phase2, post_phase_hook - phase hooks
+- adjust_severity_for_standby, extract_hana_resource_state,
+  detect_phantom_stopped_resources, get_resource_agent_label,
+  gate_skip_message - result post-processing helpers
+
+These names are public and stable; keep them underscore-free.
 """
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -94,7 +109,7 @@ def step_access_discovery(check, force: bool = False) -> bool:
     return True
 
 
-def _load_rules_engine(check):
+def load_rules_engine(check):
     """Initialize and load the rules engine."""
     if check.rules_engine is None:
         check._debug_print(f"Loading rules engine from: {check.rules_path}")
@@ -119,7 +134,7 @@ def _load_rules_engine(check):
             print(f"  [WARN] {w}")
 
 
-def _run_rules_parallel(check, rules: list, nodes: dict) -> list:
+def run_rules_parallel(check, rules: list, nodes: dict) -> list:
     """Run multiple rules in parallel using thread pool."""
 
     all_results = []
@@ -160,7 +175,7 @@ def _run_rules_parallel(check, rules: list, nodes: dict) -> list:
     return all_results
 
 
-def _run_step(check, step_name: str) -> bool:
+def run_step(check, step_name: str) -> bool:
     """Generic dispatch-driven step execution.
 
     Reads phases and checks from the dispatch manifest, evaluates gates,
@@ -180,7 +195,7 @@ def _run_step(check, step_name: str) -> bool:
     print("=" * 63)
 
     check._debug_print(f"Starting {step_display}...")
-    check._load_rules_engine()
+    check.load_rules_engine()
 
     nodes = check.access_config.nodes if check.access_config else {}
     check._debug_print(f"Target nodes: {list(nodes.keys())}")
@@ -212,7 +227,7 @@ def _run_step(check, step_name: str) -> bool:
                     None,
                 )
                 if rule:
-                    skip_msg = check._gate_skip_message(phase.gate)
+                    skip_msg = check.gate_skip_message(phase.gate)
                     # hana_installed skip is INFO (not applicable), others are WARNING
                     skip_sev = Severity.INFO if phase.gate == "hana_installed" else Severity.WARNING
                     check.check_results.append(
@@ -244,7 +259,7 @@ def _run_step(check, step_name: str) -> bool:
                     None,
                 )
                 if rule:
-                    skip_msg = check._gate_skip_message(chk_entry.gate)
+                    skip_msg = check.gate_skip_message(chk_entry.gate)
                     check.check_results.append(
                         CheckResult(
                             check_id=chk_entry.check_id,
@@ -276,12 +291,12 @@ def _run_step(check, step_name: str) -> bool:
             spinner_msg = "Checking if SAP HANA is installed"
 
         with Spinner(spinner_msg):
-            results = check._run_rules_parallel(rules_to_run, effective_nodes)
+            results = check.run_rules_parallel(rules_to_run, effective_nodes)
         check.check_results.extend(results)
         all_step_results.extend(results)
 
         # Post-phase hook: extract state needed by subsequent phases/steps
-        check._post_phase_hook(step_name, phase.phase, results, nodes)
+        check.post_phase_hook(step_name, phase.phase, results, nodes)
 
     # Print completion
     total_run = len(all_step_results)
@@ -297,7 +312,7 @@ def _run_step(check, step_name: str) -> bool:
     return len([f for f in failed if f.severity == Severity.CRITICAL]) == 0
 
 
-def _get_resource_agent_label(check) -> str:
+def get_resource_agent_label(check) -> str:
     """Return a human-readable label for the installed resource agent package."""
     ra_package = None
     for r in check.check_results:
@@ -323,7 +338,7 @@ def _get_resource_agent_label(check) -> str:
     }.get(check._detected_arch_type, check._detected_arch_type or "unknown")
 
 
-def _gate_skip_message(check, gate_name: str) -> str:
+def gate_skip_message(check, gate_name: str) -> str:
     """Return a human-readable skip message for a gate."""
     if gate_name == "hana_resource_running":
         return f"Skipped: HANA resource is {check._hana_resource_state} (not managed by Pacemaker)"
@@ -334,22 +349,22 @@ def _gate_skip_message(check, gate_name: str) -> str:
     return f"Skipped: gate '{gate_name}' is closed"
 
 
-def _post_phase_hook(check, step_name: str, phase: int, results: list, nodes: dict):
+def post_phase_hook(check, step_name: str, phase: int, results: list, nodes: dict):
     """Execute post-phase hooks to extract state from results.
 
     These hooks extract runtime state needed by subsequent phases or steps.
     """
     if step_name == "config" and phase == 1:
-        check._post_config_phase1(results)
+        check.post_config_phase1(results)
     elif step_name == "pacemaker" and phase == 1:
-        check._post_pacemaker_phase1(results)
+        check.post_pacemaker_phase1(results)
     elif step_name == "sap" and phase == 1:
-        check._post_sap_phase1(results, nodes)
+        check.post_sap_phase1(results, nodes)
     elif step_name == "sap" and phase == 2:
-        check._post_sap_phase2(results)
+        check.post_sap_phase2(results)
 
 
-def _post_config_phase1(check, results: list):
+def post_config_phase1(check, results: list):
     """After config phase 1: extract topology, apply retroactive filtering."""
     # Extract topology from CHK_CLUSTER_TYPE result
     cluster_type_result = next((r for r in results if r.check_id == "CHK_CLUSTER_TYPE"), None)
@@ -433,9 +448,9 @@ def _post_config_phase1(check, results: list):
                 check.rules_engine.set_standby_nodes(set(check._standby_nodes))
 
 
-def _post_pacemaker_phase1(check, results: list):
+def post_pacemaker_phase1(check, results: list):
     """After pacemaker phase 1: extract HANA resource state and majority maker."""
-    check._hana_resource_state = check._extract_hana_resource_state(results)
+    check._hana_resource_state = check.extract_hana_resource_state(results)
     check._debug_print(f"HANA resource state: {check._hana_resource_state}")
     if check.rules_engine:
         check.rules_engine.set_hana_resource_state(check._hana_resource_state)
@@ -457,7 +472,7 @@ def _post_pacemaker_phase1(check, results: list):
                 break  # primary source found, stop looking
 
 
-def _post_sap_phase1(check, results: list, nodes: dict):
+def post_sap_phase1(check, results: list, nodes: dict):
     """After SAP phase 1: determine HANA install status, handle majority maker nodes."""
     install_results = [r for r in results if r.check_id == "CHK_HANA_INSTALLED"]
     check._install_results = install_results
@@ -504,7 +519,7 @@ def _post_sap_phase1(check, results: list, nodes: dict):
         f"HANA install check (raw): nodes_with={nodes_with_hana}, nodes_without={nodes_without_hana}"
     )
 
-    # Nodes excluded from HANA: majority makers (Scale-Out only, from _post_pacemaker_phase1)
+    # Nodes excluded from HANA: majority makers (Scale-Out only, from post_pacemaker_phase1)
     # and any additional CIB constraint-based exclusions
     is_scale_out = check._detected_topology == "Scale-Out"
     hana_excluded_nodes = set(check.majority_makers)
@@ -573,7 +588,7 @@ def _post_sap_phase1(check, results: list, nodes: dict):
         check._gather_hana_db_status(install_results, check._hana_nodes)
 
 
-def _post_sap_phase2(check, results: list):
+def post_sap_phase2(check, results: list):
     """After SAP phase 2: extract HANA version, warn about missing saphana data."""
     if not check._hana_db_status:
         return
@@ -618,10 +633,10 @@ def _post_sap_phase2(check, results: list):
         print("         To include it: sos report -o saphana")
 
     # Cross-check: detect HANA still running on standby nodes
-    check._detect_phantom_stopped_resources()
+    check.detect_phantom_stopped_resources()
 
 
-def _adjust_severity_for_standby(check):
+def adjust_severity_for_standby(check):
     """Downgrade CRITICAL to WARNING when standby nodes explain the failure.
 
     When a node is in standby, the missing unpromoted/secondary instance is
@@ -655,7 +670,7 @@ def _adjust_severity_for_standby(check):
             )
 
 
-def _detect_phantom_stopped_resources(check):
+def detect_phantom_stopped_resources(check):
     """Detect HANA processes still running on standby nodes.
 
     When a node is put in standby, Pacemaker reports HANA as Stopped
@@ -700,7 +715,7 @@ def _detect_phantom_stopped_resources(check):
     check.check_results.append(phantom_result)
 
 
-def _extract_hana_resource_state(check, results: list) -> str:
+def extract_hana_resource_state(check, results: list) -> str:
     """Extract HANA resource state from CHK_RESOURCE_STATUS results.
 
     Checks parsed 'hana_resource_state' first (live_cmd emits this),
@@ -745,17 +760,17 @@ def _extract_hana_resource_state(check, results: list) -> str:
 
 def step_cluster_config_check(check) -> bool:
     """Step 2: Check cluster configuration."""
-    return check._run_step("config")
+    return check.run_step("config")
 
 
 def step_pacemaker_check(check) -> bool:
     """Step 3: Check Pacemaker/Corosync status."""
-    return check._run_step("pacemaker")
+    return check.run_step("pacemaker")
 
 
 def step_sap_check(check) -> bool:
     """Step 4: SAP-specific checks."""
-    return check._run_step("sap")
+    return check.run_step("sap")
 
 
 def step_generate_report(check) -> bool:
@@ -796,7 +811,7 @@ def step_generate_report(check) -> bool:
     if check._detected_topology or check._detected_arch_type:
         topo = check._detected_topology or "unknown"
         print(f"\n  HANA Landscape:      {topo}")
-        print(f"  Resource Agent:      {check._get_resource_agent_label()}")
+        print(f"  Resource Agent:      {check.get_resource_agent_label()}")
 
     print(f"\n  Total Checks Run:    {total}")
     print(f"  Passed:              {passed}")
@@ -981,7 +996,7 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         results["sap"] = check.step_sap_check()
 
     # Adjust severity for checks whose failures are explained by standby nodes
-    check._adjust_severity_for_standby()
+    check.adjust_severity_for_standby()
 
     # Step 5: Generate Report
     if "report" not in skip_steps:

@@ -4,7 +4,7 @@ from tool.sap_cluster_checks.rules.engine import CheckStatus
 
 
 # ---------------------------------------------------------------------------
-# Test _extract_hana_resource_state via a minimal ClusterHealthCheck mock
+# Test extract_hana_resource_state via a minimal ClusterHealthCheck mock
 # ---------------------------------------------------------------------------
 
 
@@ -19,7 +19,7 @@ class _FakeResult:
 
 
 def _extract(parsed_dict):
-    """Call _extract_hana_resource_state with a fake result containing parsed_dict."""
+    """Call extract_hana_resource_state with a fake result containing parsed_dict."""
     from tool.sap_cluster_checks.cli import ClusterHealthCheck
 
     hc = ClusterHealthCheck.__new__(ClusterHealthCheck)
@@ -27,11 +27,11 @@ def _extract(parsed_dict):
         check_id="CHK_RESOURCE_STATUS",
         details={"parsed": parsed_dict},
     )
-    return hc._extract_hana_resource_state([result])
+    return hc.extract_hana_resource_state([result])
 
 
 class TestExtractHanaResourceState:
-    """Test the SOSreport fallback path in _extract_hana_resource_state."""
+    """Test the SOSreport fallback path in extract_hana_resource_state."""
 
     def test_running_state(self):
         state = _extract(
