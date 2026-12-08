@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from tool.sap_cluster_checks.lib.menu import (
     MenuContext,
     first_cluster_name,
+    normalize_menu_line,
     pdf_filename,
     resolve_suggestion_topic,
 )
@@ -86,3 +87,16 @@ class TestMenuContextDefaults:
         # no-op callables must be safely callable
         ctx.cleanup()
         ctx.open_pdf(Path("/tmp/x.pdf"))
+
+
+class TestNormalizeMenuLine:
+    def test_eof_quits_instead_of_defaulting(self):
+        """Closed stdin (pipelines, CI) must quit, not spin on option 1."""
+        assert normalize_menu_line("") == "q"
+
+    def test_blank_line_keeps_default(self):
+        assert normalize_menu_line("\n") == "1"
+
+    def test_choice_is_stripped_and_lowered(self):
+        assert normalize_menu_line("  Q \n") == "q"
+        assert normalize_menu_line("3\n") == "3"

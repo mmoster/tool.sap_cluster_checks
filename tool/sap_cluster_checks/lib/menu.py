@@ -70,8 +70,8 @@ def show_interactive_menu(ctx):
         sys.stdout.flush()
         ready, _wlist, _xlist = _select.select([sys.stdin], [], [], 20)
         if ready:
-            choice = sys.stdin.readline().strip().lower()
-            return choice if choice else "1"  # Default to installation status
+            # '' means EOF (closed stdin) - quit, do not spin on the default
+            return normalize_menu_line(sys.stdin.readline())
         if ctx.generate_pdf:
             print("\n  No response, saving PDF and exiting.")
         else:
@@ -127,6 +127,19 @@ def resolve_suggestion_topic(topic: str):
     if topic in ("q", "back", ""):
         return []
     return None
+
+
+def normalize_menu_line(line: str) -> str:
+    """Pure: map a raw menu input line to a menu choice.
+
+    '' (readline at EOF: closed stdin, non-interactive pipeline) quits
+    instead of defaulting - otherwise the menu loop would spin forever.
+    A blank line (user pressed Enter) keeps the '1' default.
+    """
+    if not line:
+        return "q"
+    choice = line.strip().lower()
+    return choice if choice else "1"
 
 
 def _render_pdf_from_saved_yaml(ctx, pdf_file):
