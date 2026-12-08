@@ -275,7 +275,6 @@ class TestMajorityMakerNode:
         assert result["majority_maker_node"] == "ndcmm01"
 
 
-
 class TestPromotedRolesPatterns:
     """Test CHK_PROMOTED_ROLES regex doesn't cross newlines."""
 
@@ -395,8 +394,12 @@ class TestHanaResourceTypeDetection:
             "    * rsc_SAPHanaTop_RH1_HDB02 (ocf:heartbeat:SAPHanaTopology): Started node2\n"
         )
         result = _parse(output, self.CLUSTER_TYPE_PATTERNS)
-        assert result["saphana_controller"] is not None, "SAPHanaController not detected from agent type"
-        assert result["saphana_topology"] is not None, "SAPHanaTopology not detected from agent type"
+        assert result["saphana_controller"] is not None, (
+            "SAPHanaController not detected from agent type"
+        )
+        assert result["saphana_topology"] is not None, (
+            "SAPHanaTopology not detected from agent type"
+        )
 
     def test_abbreviated_names_status_output(self):
         """Abbreviated names in pcs resource status (no type= field)."""
@@ -421,9 +424,7 @@ class TestHanaResourceTypeDetection:
 
     def test_legacy_saphana_custom_name(self):
         """Legacy SAPHana with custom resource name - detected by agent type."""
-        output = (
-            "    * rsc_hana_S4D (ocf:heartbeat:SAPHana): Master node1\n"
-        )
+        output = "    * rsc_hana_S4D (ocf:heartbeat:SAPHana): Master node1\n"
         result = _parse(output, self.CLUSTER_TYPE_PATTERNS)
         assert result["saphana_resource"] is not None, "Legacy SAPHana type not detected"
 

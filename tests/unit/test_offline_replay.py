@@ -13,7 +13,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 from tool.sap_cluster_checks import executor as executor_mod  # noqa: E402
 from tool.sap_cluster_checks.access.discover_access import AccessDiscovery  # noqa: E402
-from tool.sap_cluster_checks.cli import ClusterHealthCheck  # noqa: E402
 from ssh_replay import load_corpus, make_replayer  # noqa: E402
 
 CORPUS = REPO_ROOT / "tests" / "fixtures" / "ssh_replay" / "hana2_cluster.jsonl"
@@ -33,9 +32,7 @@ def test_discovery_fully_offline(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(executor_mod, "run_ssh", make_replayer(corpus))
 
     with capsys.disabled():
-        discovery = AccessDiscovery(
-            config_dir=str(tmp_path), hosts_file=_hosts_file(tmp_path)
-        )
+        discovery = AccessDiscovery(config_dir=str(tmp_path), hosts_file=_hosts_file(tmp_path))
         config = discovery.discover_all()
 
     nodes = config.nodes
@@ -58,13 +55,18 @@ def test_full_check_offline(tmp_path, monkeypatch, capsys):
     old_argv = sys.argv
     try:
         sys.argv = [
-            "sap_cluster_checks.py", "hana-03", "hana-04",
-            "--config-dir", str(tmp_path), "--no-update-check",
+            "sap_cluster_checks.py",
+            "hana-03",
+            "hana-04",
+            "--config-dir",
+            str(tmp_path),
+            "--no-update-check",
             "--no-pdf",
         ]
         with capsys.disabled():
             with pytest.raises(SystemExit) as exc:
                 from tool.sap_cluster_checks import cli
+
                 cli.main()
             code = exc.value.code
     finally:

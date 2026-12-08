@@ -67,7 +67,10 @@ def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
 
 
 def create_sosreports(
-    nodes: list, ssh_user: str = "root", sos_options: str = None, cluster_name: str = None
+    nodes: list,
+    ssh_user: str = "root",
+    sos_options: str = None,
+    cluster_name: str = None,
 ) -> dict:
     """
     Create SOSreports on remote cluster nodes.
@@ -704,8 +707,7 @@ def create_and_fetch_sosreports(
 
     with ThreadPoolExecutor(max_workers=min(len(created_reports), 5)) as pool:
         futures = {
-            pool.submit(fetch_from_node, node, path): node
-            for node, path in created_reports.items()
+            pool.submit(fetch_from_node, node, path): node for node, path in created_reports.items()
         }
 
         for future in as_completed(futures):

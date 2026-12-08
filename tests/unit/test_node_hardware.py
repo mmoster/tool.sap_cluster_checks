@@ -5,8 +5,6 @@ Test data is verbatim output from the hana2_cluster example cluster
 (node hana-03, RHEL 9.6 KubeVirt VM) and the s4_doc_clus SOSreport.
 """
 
-
-
 from tool.sap_cluster_checks.lib.node_hardware import (  # noqa: E402
     build_hardware_info,
     collect_from_sosreport,

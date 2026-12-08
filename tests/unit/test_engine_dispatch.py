@@ -140,7 +140,6 @@ class TestValidateAgainstRules:
 
     def test_no_warnings_when_matched(self, dispatch):
         rules = [
-            RuleDefinition(check_id=cid)
-            for cid in ["CHK_A", "CHK_B", "CHK_C", "CHK_D", "CHK_E"]
+            RuleDefinition(check_id=cid) for cid in ["CHK_A", "CHK_B", "CHK_C", "CHK_D", "CHK_E"]
         ]
         assert dispatch.validate_against_rules(rules) == []

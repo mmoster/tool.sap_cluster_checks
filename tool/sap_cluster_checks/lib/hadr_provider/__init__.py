@@ -19,5 +19,8 @@ from .config_matrix import (
     detect_arch_type as detect_arch_type,
     validate_rhel_arch_compatibility as validate_rhel_arch_compatibility,
 )
-from .collector import parse_collected_output as parse_collected_output, has_required_data as has_required_data
+from .collector import (
+    parse_collected_output as parse_collected_output,
+    has_required_data as has_required_data,
+)
 from .validator import HadrValidator as HadrValidator

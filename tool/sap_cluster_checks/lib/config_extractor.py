@@ -222,7 +222,8 @@ class ConfigExtractor:
 
             # Detect Resource (standalone or within Clone/Group)
             resource_match = re.match(
-                r"\s*Resource:\s*(\S+)\s*\(class=(\S+)\s+(?:provider=(\S+)\s+)?type=(\S+)\)", line
+                r"\s*Resource:\s*(\S+)\s*\(class=(\S+)\s+(?:provider=(\S+)\s+)?type=(\S+)\)",
+                line,
             )
             if resource_match:
                 res_name = resource_match.group(1)
@@ -574,7 +575,12 @@ class ConfigExtractor:
         output_path = Path(output_path)
 
         with open(output_path, "w", encoding="utf-8") as f:
-            yaml.dump(self.config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+            yaml.dump(
+                self.config,
+                f,
+                default_flow_style=False,
+                sort_keys=False,
+                allow_unicode=True,
+            )
 
         return str(output_path)
-

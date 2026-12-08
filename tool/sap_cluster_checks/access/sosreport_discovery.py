@@ -664,13 +664,8 @@ class SOSReportDiscoveryMixin:
                 if sr_script_path.exists():
                     try:
                         content = sr_script_path.read_text()
-                        site_matches = re.findall(
-                            r'Host/\S+/site="(\w+)"', content
-                        )
-                        site_names = [
-                            s for s in dict.fromkeys(site_matches)
-                            if not s.isdigit()
-                        ]
+                        site_matches = re.findall(r'Host/\S+/site="(\w+)"', content)
+                        site_names = [s for s in dict.fromkeys(site_matches) if not s.isdigit()]
                         if site_names:
                             config["sites"] = site_names
                         break
@@ -680,19 +675,12 @@ class SOSReportDiscoveryMixin:
         # Fallback: extract sites from CIB node attributes (hana_<sid>_site)
         # Works for both legacy and ANGI clusters
         if not config.get("sites"):
-            cib_paths = sorted(
-                sos_path.glob("sos_commands/pacemaker/crm_report/*/cib.xml")
-            )
+            cib_paths = sorted(sos_path.glob("sos_commands/pacemaker/crm_report/*/cib.xml"))
             for cib_path in cib_paths[:1]:
                 try:
                     content = cib_path.read_text()
-                    site_matches = re.findall(
-                        r'name="hana_\w+_site"\s+value="(\w+)"', content
-                    )
-                    site_names = [
-                        s for s in dict.fromkeys(site_matches)
-                        if not s.isdigit()
-                    ]
+                    site_matches = re.findall(r'name="hana_\w+_site"\s+value="(\w+)"', content)
+                    site_names = [s for s in dict.fromkeys(site_matches) if not s.isdigit()]
                     if site_names:
                         config["sites"] = site_names
                 except Exception:

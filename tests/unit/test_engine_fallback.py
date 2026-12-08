@@ -5,7 +5,6 @@ ERROR results for raising rules instead of silent drops."""
 
 import contextlib
 import io
-from pathlib import Path
 
 from tool.sap_cluster_checks.rules.engine import (
     CheckStatus,
@@ -44,8 +43,7 @@ def _sos_base_with_quorum(tmp_path):
     sos = tmp_path / "sosreport-node1"
     (sos / "sos_commands" / "corosync").mkdir(parents=True)
     (sos / "etc").mkdir()
-    (sos / "sos_commands" / "corosync" / "corosync-quorumtool_-s").write_text(
-        QUORUMTOOL_OUTPUT)
+    (sos / "sos_commands" / "corosync" / "corosync-quorumtool_-s").write_text(QUORUMTOOL_OUTPUT)
     return sos
 
 
@@ -72,8 +70,11 @@ def test_preflight_failure_falls_back_to_sosreport(tmp_path, monkeypatch):
     """Command not installed on the node, archive present: not SKIPPED."""
     engine, rule = _quorum_engine_and_rule()
     sos = _sos_base_with_quorum(tmp_path)
-    monkeypatch.setattr(engine, "_execute_command",
-                        lambda cmd, node, method, user=None: (False, "unreachable"))
+    monkeypatch.setattr(
+        engine,
+        "_execute_command",
+        lambda cmd, node, method, user=None: (False, "unreachable"),
+    )
 
     result = engine._run_check_on_node(rule, "node1", method="ssh", sos_base=str(sos))
 
@@ -84,8 +85,11 @@ def test_preflight_failure_falls_back_to_sosreport(tmp_path, monkeypatch):
 def test_live_failure_without_archive_stays_error(tmp_path, monkeypatch):
     """No archive, live failure: a genuine ERROR, never a silent fallback."""
     engine, rule = _quorum_engine_and_rule()
-    monkeypatch.setattr(engine, "_execute_command",
-                        lambda cmd, node, method, user=None: (False, "unreachable"))
+    monkeypatch.setattr(
+        engine,
+        "_execute_command",
+        lambda cmd, node, method, user=None: (False, "unreachable"),
+    )
 
     result = engine._run_check_on_node(rule, "node1", method="ssh", sos_base=None)
 
@@ -97,11 +101,19 @@ def test_run_check_delivers_sosreport_path_to_ssh_node(tmp_path, monkeypatch):
     _run_check_on_node - without that plumbing the fallback never fires."""
     engine, rule = _quorum_engine_and_rule()
     sos = _sos_base_with_quorum(tmp_path)
-    monkeypatch.setattr(engine, "_execute_command",
-                        lambda cmd, node, method, user=None: (False, "unreachable"))
+    monkeypatch.setattr(
+        engine,
+        "_execute_command",
+        lambda cmd, node, method, user=None: (False, "unreachable"),
+    )
 
-    nodes = {"node1": {"preferred_method": "ssh", "ssh_user": "root",
-                       "sosreport_path": str(sos)}}
+    nodes = {
+        "node1": {
+            "preferred_method": "ssh",
+            "ssh_user": "root",
+            "sosreport_path": str(sos),
+        }
+    }
     results = engine.run_check(rule, nodes)
 
     assert len(results) == 1
@@ -114,11 +126,11 @@ def test_data_source_summary_is_order_independent():
     method wins regardless of write order, and the mix is disclosed."""
     engine_a = RulesEngine()
     engine_a._record_method("n1", "sosreport")  # fallback first...
-    engine_a._record_method("n1", "ssh")        # ...then live
+    engine_a._record_method("n1", "ssh")  # ...then live
     engine_a._record_method("n2", "ssh")
 
     engine_b = RulesEngine()
-    engine_b._record_method("n1", "ssh")        # opposite write order
+    engine_b._record_method("n1", "ssh")  # opposite write order
     engine_b._record_method("n1", "sosreport")
     engine_b._record_method("n2", "ssh")
 

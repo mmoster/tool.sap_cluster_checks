@@ -53,7 +53,9 @@ class TestNotExistsOperator:
         assert passed is True
 
     def test_value_present_fails(self):
-        passed, msg, pass_msg = _evaluate({"key": "value"}, {"key": "key", "operator": "not_exists"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "value"}, {"key": "key", "operator": "not_exists"}
+        )
         assert passed is False
 
 
@@ -71,7 +73,9 @@ class TestEqOperator:
         assert passed is False
 
     def test_int_equality(self):
-        passed, msg, pass_msg = _evaluate({"key": 42}, {"key": "key", "operator": "eq", "value": 42})
+        passed, msg, pass_msg = _evaluate(
+            {"key": 42}, {"key": "key", "operator": "eq", "value": 42}
+        )
         assert passed is True
 
     def test_none_vs_value(self):
@@ -96,9 +100,7 @@ class TestEqEdgeCases:
         assert passed is True
 
     def test_missing_key_vs_value(self):
-        passed, msg, pass_msg = _evaluate(
-            {}, {"key": "key", "operator": "eq", "value": "hello"}
-        )
+        passed, msg, pass_msg = _evaluate({}, {"key": "key", "operator": "eq", "value": "hello"})
         assert passed is False
 
 
@@ -173,7 +175,8 @@ class TestInEdgeCases:
 class TestContainsOperator:
     def test_substring_match(self):
         passed, msg, pass_msg = _evaluate(
-            {"key": "hello world"}, {"key": "key", "operator": "contains", "value": "world"}
+            {"key": "hello world"},
+            {"key": "key", "operator": "contains", "value": "world"},
         )
         assert passed is True
 
@@ -193,13 +196,15 @@ class TestContainsOperator:
 class TestRegexOperator:
     def test_pattern_match(self):
         passed, msg, pass_msg = _evaluate(
-            {"key": "version-1.2.3"}, {"key": "key", "operator": "regex", "value": r"\d+\.\d+\.\d+"}
+            {"key": "version-1.2.3"},
+            {"key": "key", "operator": "regex", "value": r"\d+\.\d+\.\d+"},
         )
         assert passed is True
 
     def test_no_match(self):
         passed, msg, pass_msg = _evaluate(
-            {"key": "no-version"}, {"key": "key", "operator": "regex", "value": r"^\d+$"}
+            {"key": "no-version"},
+            {"key": "key", "operator": "regex", "value": r"^\d+$"},
         )
         assert passed is False
 
@@ -212,19 +217,27 @@ class TestRegexOperator:
 
 class TestGtLtOperators:
     def test_gt_passes(self):
-        passed, msg, pass_msg = _evaluate({"key": "10"}, {"key": "key", "operator": "gt", "value": "5"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "10"}, {"key": "key", "operator": "gt", "value": "5"}
+        )
         assert passed is True
 
     def test_gt_fails(self):
-        passed, msg, pass_msg = _evaluate({"key": "3"}, {"key": "key", "operator": "gt", "value": "5"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "3"}, {"key": "key", "operator": "gt", "value": "5"}
+        )
         assert passed is False
 
     def test_lt_passes(self):
-        passed, msg, pass_msg = _evaluate({"key": "3"}, {"key": "key", "operator": "lt", "value": "5"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "3"}, {"key": "key", "operator": "lt", "value": "5"}
+        )
         assert passed is True
 
     def test_lt_fails(self):
-        passed, msg, pass_msg = _evaluate({"key": "10"}, {"key": "key", "operator": "lt", "value": "5"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "10"}, {"key": "key", "operator": "lt", "value": "5"}
+        )
         assert passed is False
 
     def test_gt_non_numeric_fails(self):
@@ -242,11 +255,15 @@ class TestGtLtOperators:
 
 class TestGtLtBoundary:
     def test_gt_equal_values_fails(self):
-        passed, msg, pass_msg = _evaluate({"key": "5"}, {"key": "key", "operator": "gt", "value": "5"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "5"}, {"key": "key", "operator": "gt", "value": "5"}
+        )
         assert passed is False
 
     def test_lt_equal_values_fails(self):
-        passed, msg, pass_msg = _evaluate({"key": "5"}, {"key": "key", "operator": "lt", "value": "5"})
+        passed, msg, pass_msg = _evaluate(
+            {"key": "5"}, {"key": "key", "operator": "lt", "value": "5"}
+        )
         assert passed is False
 
     def test_gt_none_value_fails(self):
@@ -266,7 +283,11 @@ class TestInfoIfExistsOperator:
     def test_always_passes_with_value(self):
         passed, msg, pass_msg = _evaluate(
             {"key": "value"},
-            {"key": "key", "operator": "info_if_exists", "pass_message": "Found: ${key}"},
+            {
+                "key": "key",
+                "operator": "info_if_exists",
+                "pass_message": "Found: ${key}",
+            },
         )
         assert passed is True
         assert pass_msg == "Found: value"
@@ -305,7 +326,12 @@ class TestInIfExistsOperator:
     def test_key_absent_passes_silently(self):
         passed, msg, pass_msg = _evaluate(
             {},
-            {"key": "status", "operator": "in_if_exists", "value": ["ok"], "pass_message": "ok"},
+            {
+                "key": "status",
+                "operator": "in_if_exists",
+                "value": ["ok"],
+                "pass_message": "ok",
+            },
         )
         assert passed is True
         assert pass_msg is None

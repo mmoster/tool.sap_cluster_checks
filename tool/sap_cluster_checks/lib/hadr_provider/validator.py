@@ -69,9 +69,7 @@ class HadrValidator:
         execution_orders: Dict[str, str] = {}  # section_name -> execution_order
 
         for hook in expected.hooks:
-            _actual_name, section = self._ci_get(
-                actual.global_ini_sections, hook.section_name
-            )
+            _actual_name, section = self._ci_get(actual.global_ini_sections, hook.section_name)
 
             if section is None:
                 severity = "WARNING" if hook.is_optional else "CRITICAL"
@@ -108,8 +106,7 @@ class HadrValidator:
                         category="global_ini",
                         severity="WARNING",
                         what_is_wrong=(
-                            f"Duplicate execution_order '{eo}' in "
-                            f"[{section_name}] and [{seen[eo]}]"
+                            f"Duplicate execution_order '{eo}' in [{section_name}] and [{seen[eo]}]"
                         ),
                         expected_value="unique execution_order per hook",
                         actual_value=f"execution_order = {eo} (shared)",
@@ -210,9 +207,7 @@ class HadrValidator:
             chksrv_hook = next((h for h in expected.hooks if h.is_optional), None)
             if chksrv_hook and key.endswith("chksrv"):
                 # Only check this trace entry if the optional hook is present
-                _name, _sec = self._ci_get(
-                    actual.global_ini_sections, chksrv_hook.section_name
-                )
+                _name, _sec = self._ci_get(actual.global_ini_sections, chksrv_hook.section_name)
                 if _sec is None:
                     continue
 
@@ -333,9 +328,7 @@ class HadrValidator:
                 "ha_dr_provider_suschksrv",
             ]
             for legacy_name in legacy_sections:
-                actual_name, _sec = self._ci_get(
-                    actual.global_ini_sections, legacy_name
-                )
+                actual_name, _sec = self._ci_get(actual.global_ini_sections, legacy_name)
                 if actual_name is not None:
                     desc, cmd = generate_fix_for_wrong_arch_hooks(
                         expected.arch_type, legacy_name, actual.sid
@@ -364,9 +357,7 @@ class HadrValidator:
                 "ha_dr_provider_chksrv",
             ]
             for angi_name in angi_sections:
-                actual_name, _sec = self._ci_get(
-                    actual.global_ini_sections, angi_name
-                )
+                actual_name, _sec = self._ci_get(actual.global_ini_sections, angi_name)
                 if actual_name is not None:
                     desc, cmd = generate_fix_for_wrong_arch_hooks(
                         expected.arch_type, angi_name, actual.sid

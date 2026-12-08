@@ -6,6 +6,7 @@ from datetime import datetime
 
 from .config_extractor import ConfigExtractor
 
+
 def extract_cluster_config(check, cluster_name: str = None) -> dict:
     """
     Extract detailed cluster configuration using ConfigExtractor.
@@ -56,7 +57,9 @@ def extract_cluster_config(check, cluster_name: str = None) -> dict:
                     extracted = extractor.get_config()
                     # Write config YAML for reference
                     config_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    config_yaml = check.config_dir / f"{config_ts}_{cluster_name or 'cluster'}_config.yaml"
+                    config_yaml = (
+                        check.config_dir / f"{config_ts}_{cluster_name or 'cluster'}_config.yaml"
+                    )
                     try:
                         extractor.write_yaml(str(config_yaml))
                         check._debug_print(f"Config written to: {config_yaml}")
@@ -96,7 +99,9 @@ def extract_cluster_config(check, cluster_name: str = None) -> dict:
                 if extractor:
                     extracted = extractor.get_config()
                     config_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    config_yaml = check.config_dir / f"{config_ts}_{cluster_name or 'cluster'}_config.yaml"
+                    config_yaml = (
+                        check.config_dir / f"{config_ts}_{cluster_name or 'cluster'}_config.yaml"
+                    )
                     try:
                         extractor.write_yaml(str(config_yaml))
                         check._debug_print(f"Config written to: {config_yaml}")

@@ -41,15 +41,19 @@ from typing import List, Tuple
 
 # Shared ssh options: non-interactive, strict host-key verification
 SSH_BASE_OPTIONS = [
-    "-o", "BatchMode=yes",
-    "-o", "StrictHostKeyChecking=yes",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=yes",
 ]
 
 # Opt-in variant for first contact with unpinned hosts (trust on first
 # use); selected via set_trust_new_hosts(True).
 SSH_TRUST_NEW_OPTIONS = [
-    "-o", "BatchMode=yes",
-    "-o", "StrictHostKeyChecking=accept-new",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=accept-new",
 ]
 
 # Process-wide policy consulted by run_ssh/run_scp. Set once at startup
@@ -95,7 +99,8 @@ _recording_warned = False
 _SECRET_RE = re.compile(
     r"(?i)\b((?:[a-z_]*_)?(?:passwd|password|secret|token|api_?key"
     r"|access_?key|community)[a-z_]*)"
-    r"\s*[=:]\s*(\"[^\"]*\"|'[^']*'|\S+)")
+    r"\s*[=:]\s*(\"[^\"]*\"|'[^']*'|\S+)"
+)
 
 
 def set_recording_path(path) -> None:
@@ -127,17 +132,21 @@ def _record(record: dict) -> None:
     try:
         with _recording_lock:
             if not _recording_warned:
-                print(f"Recording SSH calls to {path} "
-                      "(secrets redacted, file mode 0600)", file=sys.stderr)
+                print(
+                    f"Recording SSH calls to {path} (secrets redacted, file mode 0600)",
+                    file=sys.stderr,
+                )
                 _recording_warned = True
             record = dict(record)
             for field in ("cmd", "output"):
                 if isinstance(record.get(field), str):
                     record[field] = _redact_secrets(record[field])
             # Restrictive create, no symlink following
-            fd = os.open(path,
-                         os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                         | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            fd = os.open(
+                path,
+                os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
             with os.fdopen(fd, "a") as f:
                 f.write(json.dumps(record) + "\n")
     except Exception:
@@ -166,10 +175,14 @@ def _validate_target(host: str, user: str) -> None:
             raise ValueError(f"Invalid {label}: {value!r} (whitespace/control characters)")
 
 
-def build_ssh_argv(host: str, remote_cmd: str, user: str = "root",
-                   connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
-                   trust_new_hosts: bool = False,
-                   extra_options: List[str] = None) -> List[str]:
+def build_ssh_argv(
+    host: str,
+    remote_cmd: str,
+    user: str = "root",
+    connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+    trust_new_hosts: bool = False,
+    extra_options: List[str] = None,
+) -> List[str]:
     """Build the ssh invocation as an argv list (pure, testable).
 
     remote_cmd is passed as a single argv element - ssh forwards it to the
@@ -187,7 +200,8 @@ def build_ssh_argv(host: str, remote_cmd: str, user: str = "root",
     argv = [
         "ssh",
         *options,
-        "-o", f"ConnectTimeout={connect_timeout}",
+        "-o",
+        f"ConnectTimeout={connect_timeout}",
     ]
     if extra_options:
         argv.extend(extra_options)
@@ -196,10 +210,14 @@ def build_ssh_argv(host: str, remote_cmd: str, user: str = "root",
     return argv
 
 
-def build_scp_argv(host: str, remote_path: str, local_path: str,
-                   user: str = "root",
-                   connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
-                   trust_new_hosts: bool = False) -> List[str]:
+def build_scp_argv(
+    host: str,
+    remote_path: str,
+    local_path: str,
+    user: str = "root",
+    connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+    trust_new_hosts: bool = False,
+) -> List[str]:
     """Build a remote-to-local scp invocation as an argv list (pure).
 
     There is no upload use case in this tool; only downloads are built.
@@ -210,7 +228,8 @@ def build_scp_argv(host: str, remote_path: str, local_path: str,
     return [
         "scp",
         *options,
-        "-o", f"ConnectTimeout={connect_timeout}",
+        "-o",
+        f"ConnectTimeout={connect_timeout}",
         f"{user}@{host}:{remote_path}" if user else f"{host}:{remote_path}",
         local_path,
     ]
@@ -227,8 +246,10 @@ def run_local(argv: List[str], timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, st
         result = subprocess.run(
             argv,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            universal_newlines=True, timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
         )
         return result.returncode == 0, result.stdout
     except subprocess.TimeoutExpired:
@@ -251,8 +272,10 @@ def run_local_shell(cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str
             cmd,
             shell=True,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            universal_newlines=True, timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
         )
         return result.returncode == 0, result.stdout
     except subprocess.TimeoutExpired:
@@ -261,73 +284,114 @@ def run_local_shell(cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str
         return False, str(exc)
 
 
-def run_ssh(host: str, remote_cmd: str, user: str = "root",
-            timeout: int = DEFAULT_TIMEOUT,
-            connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
-            extra_options: List[str] = None) -> Tuple[bool, str]:
+def run_ssh(
+    host: str,
+    remote_cmd: str,
+    user: str = "root",
+    timeout: int = DEFAULT_TIMEOUT,
+    connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+    extra_options: List[str] = None,
+) -> Tuple[bool, str]:
     """Run a command on a remote host via ssh (no local shell).
 
     remote_cmd is a remote-shell string (pipelines allowed); see the
     module docstring for why that is safe. The host-key policy is the
     module-wide setting (set_trust_new_hosts).
     """
-    argv = build_ssh_argv(host, remote_cmd, user, connect_timeout,
-                          trust_new_hosts=_TRUST_NEW_HOSTS,
-                          extra_options=extra_options)
+    argv = build_ssh_argv(
+        host,
+        remote_cmd,
+        user,
+        connect_timeout,
+        trust_new_hosts=_TRUST_NEW_HOSTS,
+        extra_options=extra_options,
+    )
     try:
         result = subprocess.run(
             argv,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            universal_newlines=True, timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
         )
         success, output = result.returncode == 0, result.stdout
     except subprocess.TimeoutExpired:
         success, output = False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
         success, output = False, str(exc)
-    _record({"kind": "ssh", "host": host, "cmd": remote_cmd, "user": user,
-             "success": success, "output": output})
+    _record(
+        {
+            "kind": "ssh",
+            "host": host,
+            "cmd": remote_cmd,
+            "user": user,
+            "success": success,
+            "output": output,
+        }
+    )
     return success, output
 
 
-def run_scp(host: str, remote_path: str, local_path: str, user: str = "root",
-            timeout: int = DEFAULT_SCP_TIMEOUT,
-            connect_timeout: int = DEFAULT_CONNECT_TIMEOUT) -> Tuple[bool, str]:
+def run_scp(
+    host: str,
+    remote_path: str,
+    local_path: str,
+    user: str = "root",
+    timeout: int = DEFAULT_SCP_TIMEOUT,
+    connect_timeout: int = DEFAULT_CONNECT_TIMEOUT,
+) -> Tuple[bool, str]:
     """Download a file from a remote host via scp (no local shell).
 
     Remote-to-local only. The host-key policy is the module-wide setting
     (set_trust_new_hosts), mirroring run_ssh.
     """
-    argv = build_scp_argv(host, remote_path, local_path, user, connect_timeout,
-                          trust_new_hosts=_TRUST_NEW_HOSTS)
+    argv = build_scp_argv(
+        host,
+        remote_path,
+        local_path,
+        user,
+        connect_timeout,
+        trust_new_hosts=_TRUST_NEW_HOSTS,
+    )
     try:
         result = subprocess.run(
             argv,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            universal_newlines=True, timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
         )
         success, output = result.returncode == 0, result.stdout
     except subprocess.TimeoutExpired:
         success, output = False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
         success, output = False, str(exc)
-    _record({"kind": "scp", "host": host, "remote_path": remote_path,
-             "user": user, "success": success, "output": output})
+    _record(
+        {
+            "kind": "scp",
+            "host": host,
+            "remote_path": remote_path,
+            "user": user,
+            "success": success,
+            "output": output,
+        }
+    )
     return success, output
 
 
-def run_ansible(host: str, remote_cmd: str,
-                timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
+def run_ansible(host: str, remote_cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
     """Run a command on a remote host via ansible (no local shell)."""
     argv = build_ansible_argv(host, remote_cmd)
     try:
         result = subprocess.run(
             argv,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            universal_newlines=True, timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
         )
         output = result.stdout
         # Strip the ansible shell-module banner before the '>>' marker

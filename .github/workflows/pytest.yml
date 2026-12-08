@@ -6,6 +6,10 @@ on:
     branches:
       - main
       - dev
+  push:
+    branches:
+      - main
+      - dev
 
   workflow_dispatch:
 
@@ -36,3 +40,31 @@ jobs:
 
       - name: Run unit tests
         run: python -m pytest tests/ -v
+
+  coverage:
+    runs-on: ubuntu-latest
+    name: pytest coverage (py3.14)
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        run: pip install pytest pytest-cov pyyaml fpdf2
+
+      - name: Run unit tests with coverage
+        run: >
+          python -m pytest tests/ -v
+          --cov=tool/sap_cluster_checks
+          --cov-report=term
+          --cov-report=xml:coverage.xml
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml

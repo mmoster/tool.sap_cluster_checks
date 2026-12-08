@@ -1,8 +1,5 @@
 """Tests for interactive tips/suggestion feature."""
 
-import pytest
-from pathlib import Path
-
 from tool.sap_cluster_checks.lib.interactive import _show_suggest_tips, _SUGGEST_INPUTS
 
 
@@ -41,10 +38,14 @@ class TestShowSuggestTips:
         import yaml
 
         status_file = tmp_path / "last_run_status.yaml"
-        status_file.write_text(yaml.dump({
-            "steps": {"access": "passed", "config": "passed"},
-            "failed_steps": [],
-        }))
+        status_file.write_text(
+            yaml.dump(
+                {
+                    "steps": {"access": "passed", "config": "passed"},
+                    "failed_steps": [],
+                }
+            )
+        )
         config_path = tmp_path / "cluster_access_config.yaml"
         _show_suggest_tips(config_path)
         out = capsys.readouterr().out
@@ -56,10 +57,14 @@ class TestShowSuggestTips:
         import yaml
 
         status_file = tmp_path / "last_run_status.yaml"
-        status_file.write_text(yaml.dump({
-            "steps": {"access": "passed", "config": "failed"},
-            "failed_steps": ["config"],
-        }))
+        status_file.write_text(
+            yaml.dump(
+                {
+                    "steps": {"access": "passed", "config": "failed"},
+                    "failed_steps": ["config"],
+                }
+            )
+        )
         config_path = tmp_path / "cluster_access_config.yaml"
         _show_suggest_tips(config_path)
         out = capsys.readouterr().out
@@ -72,10 +77,14 @@ class TestShowSuggestTips:
         import yaml
 
         status_file = tmp_path / "last_run_status.yaml"
-        status_file.write_text(yaml.dump({
-            "steps": {"config": "failed", "pacemaker": "failed"},
-            "failed_steps": ["config", "pacemaker"],
-        }))
+        status_file.write_text(
+            yaml.dump(
+                {
+                    "steps": {"config": "failed", "pacemaker": "failed"},
+                    "failed_steps": ["config", "pacemaker"],
+                }
+            )
+        )
         config_path = tmp_path / "cluster_access_config.yaml"
         _show_suggest_tips(config_path)
         out = capsys.readouterr().out

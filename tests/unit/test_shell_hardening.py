@@ -24,6 +24,7 @@ class _FakeResult:
 
 # --- cib_parser._run_pcs: argv list, no shell ---
 
+
 def test_cib_parser_run_pcs_builds_argv_list(tmp_path, monkeypatch):
     # cib path with shell metacharacters (as a malicious sosreport name
     # could produce) must land as ONE argv element, never a shell string
@@ -49,6 +50,7 @@ def test_cib_parser_run_pcs_builds_argv_list(tmp_path, monkeypatch):
 
 # --- config_extractor.from_cib_file: argv list, no shell ---
 
+
 def test_config_extractor_from_cib_file_argv(tmp_path, monkeypatch):
     cib = tmp_path / "cib;rm -rf" / "cib.xml"
     cib.parent.mkdir()
@@ -68,6 +70,7 @@ def test_config_extractor_from_cib_file_argv(tmp_path, monkeypatch):
 
 
 # --- config_extractor ssh paths: through the unified executor ---
+
 
 def test_config_extractor_from_running_cluster_uses_executor(monkeypatch):
     captured = {}
@@ -90,8 +93,7 @@ def test_config_extractor_from_ssh_offline_quotes_remote_path(monkeypatch):
         return True, "Cluster Name: t"
 
     monkeypatch.setattr(executor_mod, "run_ssh", fake_run_ssh)
-    extractor = ConfigExtractor.from_ssh_offline(
-        "hana-03", cib_path="/var/tmp/my cib.xml")
+    extractor = ConfigExtractor.from_ssh_offline("hana-03", cib_path="/var/tmp/my cib.xml")
     assert extractor is not None
     assert captured["host"] == "hana-03"
     # The remote path is quoted inside the remote command string
@@ -100,6 +102,7 @@ def test_config_extractor_from_ssh_offline_quotes_remote_path(monkeypatch):
 
 
 # --- engine._run_sos_cmd: {file} substitution is quoted ---
+
 
 def test_engine_sos_cmd_quotes_substituted_path(tmp_path, monkeypatch):
     base = tmp_path / "sos report node1"

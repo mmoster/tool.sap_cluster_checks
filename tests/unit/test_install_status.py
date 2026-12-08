@@ -20,9 +20,7 @@ def _parse_node_status(output):
             match = re.search(rf"{category}:[ \t]*(.+?)(?:\n|$)", output)
             if match:
                 status[key] = [
-                    n.strip()
-                    for n in match.group(1).split()
-                    if n.strip() and ":" not in n
+                    n.strip() for n in match.group(1).split() if n.strip() and ":" not in n
                 ]
     status["cluster_online"] = (
         bool(status["cluster_nodes"])
@@ -43,33 +41,21 @@ class TestNodeStatusParsing:
         assert result["standby_nodes"] == []
 
     def test_standby_node_bracket_format(self):
-        output = (
-            "Pacemaker Nodes:\n"
-            " Online: [ node1 node2 ]\n"
-            " Standby: [ node3 ]\n"
-        )
+        output = "Pacemaker Nodes:\n Online: [ node1 node2 ]\n Standby: [ node3 ]\n"
         result = _parse_node_status(output)
         assert result["cluster_online"] is False
         assert result["cluster_nodes"] == ["node1", "node2"]
         assert result["standby_nodes"] == ["node3"]
 
     def test_standby_node_space_format(self):
-        output = (
-            "Pacemaker Nodes:\n"
-            " Online: node1 node2 node3\n"
-            " Standby: node4 node5\n"
-        )
+        output = "Pacemaker Nodes:\n Online: node1 node2 node3\n Standby: node4 node5\n"
         result = _parse_node_status(output)
         assert result["cluster_online"] is False
         assert result["cluster_nodes"] == ["node1", "node2", "node3"]
         assert result["standby_nodes"] == ["node4", "node5"]
 
     def test_offline_node(self):
-        output = (
-            "Pacemaker Nodes:\n"
-            " Online: [ node1 ]\n"
-            " Offline: [ node2 ]\n"
-        )
+        output = "Pacemaker Nodes:\n Online: [ node1 ]\n Offline: [ node2 ]\n"
         result = _parse_node_status(output)
         assert result["cluster_online"] is False
         assert result["offline_nodes"] == ["node2"]
@@ -99,7 +85,13 @@ class TestNodeStatusParsing:
         )
         result = _parse_node_status(output)
         assert result["cluster_online"] is True
-        assert result["cluster_nodes"] == ["dc1hana1", "dc1hana2", "dc2hana1", "dc2hana2", "dc3mm"]
+        assert result["cluster_nodes"] == [
+            "dc1hana1",
+            "dc1hana2",
+            "dc2hana1",
+            "dc2hana2",
+            "dc3mm",
+        ]
         assert result["standby_nodes"] == []
         assert result["offline_nodes"] == []
 
@@ -118,8 +110,7 @@ def _parse_rpm_output(output):
         lines = output.strip().splitlines()
         for pkg in required_packages:
             installed = any(
-                line.startswith(f"{pkg}-") and "is not installed" not in line
-                for line in lines
+                line.startswith(f"{pkg}-") and "is not installed" not in line for line in lines
             )
             if not installed:
                 missing_packages.append(pkg)
@@ -134,7 +125,10 @@ def _parse_rpm_output(output):
         packages_installed = False
         missing_packages = required_packages + ["sap-hana-ha"]
 
-    return {"packages_installed": packages_installed, "missing_packages": missing_packages}
+    return {
+        "packages_installed": packages_installed,
+        "missing_packages": missing_packages,
+    }
 
 
 class TestPackageDetection:

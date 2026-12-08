@@ -1,6 +1,11 @@
 """Tests for RulesEngine.get_summary() and get_data_source_info()."""
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine, CheckResult, CheckStatus, Severity
+from tool.sap_cluster_checks.rules.engine import (
+    RulesEngine,
+    CheckResult,
+    CheckStatus,
+    Severity,
+)
 
 
 class TestGetSummary:
@@ -122,7 +127,11 @@ class TestGetDataSourceInfo:
 
     def test_mixed_methods_uses_most_common(self):
         engine = RulesEngine()
-        engine._access_methods_used = {"node1": "ssh", "node2": "ssh", "node3": "sosreport"}
+        engine._access_methods_used = {
+            "node1": "ssh",
+            "node2": "ssh",
+            "node3": "sosreport",
+        }
         info = engine.get_data_source_info()
         assert info["primary_method"] == "ssh"
 

@@ -173,8 +173,7 @@ def test_run_scp_respects_module_policy(monkeypatch):
 
 
 def test_build_ssh_argv_extra_options():
-    argv = build_ssh_argv("n", "sos report --batch",
-                          extra_options=["-o", "ServerAliveInterval=30"])
+    argv = build_ssh_argv("n", "sos report --batch", extra_options=["-o", "ServerAliveInterval=30"])
     assert "ServerAliveInterval=30" in argv
     assert "StrictHostKeyChecking=yes" in argv
     assert "BatchMode=yes" in argv
@@ -186,18 +185,31 @@ def test_build_ssh_argv_extra_options():
 # --- turn into ssh options (leading dash) or break the argv list
 
 
-@pytest.mark.parametrize("bad_host", [
-    "-oProxyCommand=evil", "-L2022:attacker:22", "host with space",
-    "host\nnewline", "", "   ",
-])
+@pytest.mark.parametrize(
+    "bad_host",
+    [
+        "-oProxyCommand=evil",
+        "-L2022:attacker:22",
+        "host with space",
+        "host\nnewline",
+        "",
+        "   ",
+    ],
+)
 def test_build_ssh_argv_rejects_bad_hosts(bad_host):
     with pytest.raises(ValueError, match="[Hh]ost"):
         build_ssh_argv(bad_host, "true")
 
 
-@pytest.mark.parametrize("bad_user", [
-    "-o", "user name", "user\n", "  ",
-])
+@pytest.mark.parametrize(
+    "bad_user",
+    [
+        "-o",
+        "user name",
+        "user\n",
+        "  ",
+    ],
+)
 def test_build_ssh_argv_rejects_bad_users(bad_user):
     with pytest.raises(ValueError, match="[Uu]ser"):
         build_ssh_argv("hana-03", "true", user=bad_user)

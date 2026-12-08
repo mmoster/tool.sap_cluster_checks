@@ -276,9 +276,7 @@ class CIBParser:
                     ]
                 ):
                     if current_resource not in result["sap_hana"]:
-                        result["sap_hana"][current_resource] = {
-                            "_agent_type": current_agent_type
-                        }
+                        result["sap_hana"][current_resource] = {"_agent_type": current_agent_type}
 
                     # Parse key=value
                     if "=" in line:
@@ -333,9 +331,7 @@ class CIBParser:
         # 1. SAPHanaTopology (required)
         # 2. SAPHanaController OR SAPHana (required)
         # resource-discovery=never is optional but recommended
-        mm_constraints = (
-            {}
-        )  # node -> {'topology': bool, 'controller': bool, 'resource_discovery': bool}
+        mm_constraints = {}  # node -> {'topology': bool, 'controller': bool, 'resource_discovery': bool}
 
         for line in output.split("\n"):
             line_stripped = line.strip()

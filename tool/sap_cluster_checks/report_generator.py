@@ -5,8 +5,12 @@ Following Red Hat Documentation Style Guidelines
 
 import re
 import sys
+from datetime import datetime
+from typing import Dict, List
 
 import yaml as _yaml_module
+
+from .lib.installation import get_redhat_doc_urls
 
 
 def _yaml_safe_load(stream):
@@ -35,10 +39,7 @@ def parse_pcmk_host_map(host_map):
             node, target = entry.split(":", 1)
             pairs.append((node.strip(), target.strip()))
     return pairs
-from datetime import datetime
-from typing import Dict, List
 
-from .lib.installation import get_redhat_doc_urls
 
 # fpdf2 is optional - PDF generation will be skipped if not available
 FPDF_AVAILABLE = False
@@ -217,7 +218,12 @@ class HealthCheckPDF(FPDF):
             self.cell(0, 7, str(value), new_x="LMARGIN", new_y="NEXT")
 
     def check_result_row(
-        self, check_id: str, description: str, status: str, message: str = "", node: str = ""
+        self,
+        check_id: str,
+        description: str,
+        status: str,
+        message: str = "",
+        node: str = "",
     ):
         """Draw a check result row"""
         # Estimate row height to avoid orphaned badges across page breaks:
@@ -467,7 +473,10 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
     # Determine overall status considering both checks and installation
     hana_resource_state = cluster_info.get("hana_resource_state")
     resources_not_managed = hana_resource_state in (
-        "stopped", "disabled", "unmanaged", "maintenance",
+        "stopped",
+        "disabled",
+        "unmanaged",
+        "maintenance",
     )
 
     status_descriptions = {
@@ -503,7 +512,13 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
     pdf.ln(6)
     pdf.set_font("Helvetica", "I", 9)
     pdf.set_text_color(*PdfColors.GRAY)
-    pdf.cell(0, 5, status_descriptions.get(overall_status, ""), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(
+        0,
+        5,
+        status_descriptions.get(overall_status, ""),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
     pdf.set_text_color(*PdfColors.BLACK)
     pdf.ln(4)
 
@@ -639,7 +654,10 @@ def _render_hana_not_managed_warning(pdf, cluster_info):
     """Render the HANA-resource-not-managed warning box."""
     hana_resource_state = cluster_info.get("hana_resource_state")
     if not hana_resource_state or hana_resource_state not in (
-        "stopped", "disabled", "unmanaged", "maintenance",
+        "stopped",
+        "disabled",
+        "unmanaged",
+        "maintenance",
     ):
         return
 
@@ -677,9 +695,7 @@ def _render_hana_not_managed_warning(pdf, cluster_info):
     elif hana_resource_state == "unmanaged":
         warning_text += "To restore management: pcs resource manage <resource_name>"
     elif hana_resource_state == "maintenance":
-        warning_text += (
-            "To exit maintenance: pcs resource meta <resource_name> maintenance=false"
-        )
+        warning_text += "To exit maintenance: pcs resource meta <resource_name> maintenance=false"
 
     pdf.set_fill_color(255, 243, 205)
     pdf.set_draw_color(255, 193, 7)
@@ -954,16 +970,28 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
             if stonith_params and stonith_params.get("pcmk_host_map"):
                 pdf.ln(3)
                 pdf.set_font("Helvetica", "B", 9)
-                pdf.cell(0, 5, "STONITH Host Mapping (pcmk_host_map):", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+                pdf.cell(
+                    0,
+                    5,
+                    "STONITH Host Mapping (pcmk_host_map):",
+                    new_x=XPos.LMARGIN,
+                    new_y=YPos.NEXT,
+                )
                 pdf.ln(1)
                 pdf.set_fill_color(240, 240, 240)
                 pdf.set_font("Helvetica", "B", 8)
                 pdf.cell(60, 5, "Cluster Node", border=1, fill=True)
-                pdf.cell(80, 5, "STONITH Target", border=1, fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+                pdf.cell(
+                    80,
+                    5,
+                    "STONITH Target",
+                    border=1,
+                    fill=True,
+                    new_x=XPos.LMARGIN,
+                    new_y=YPos.NEXT,
+                )
                 pdf.set_font("Helvetica", "", 8)
-                for node, target in parse_pcmk_host_map(
-                    stonith_params.get("pcmk_host_map", "")
-                ):
+                for node, target in parse_pcmk_host_map(stonith_params.get("pcmk_host_map", "")):
                     pdf.cell(60, 5, node, border=1)
                     pdf.cell(80, 5, target, border=1, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
@@ -1004,9 +1032,7 @@ def _render_hana_db_status(pdf, cluster_info):
         db_status_info["Managed by Cluster"] = f"Yes (resource {resource_state})"
     else:
         reason = (
-            f"resource {resource_state}"
-            if resource_state != "unknown"
-            else "cluster not running"
+            f"resource {resource_state}" if resource_state != "unknown" else "cluster not running"
         )
         db_status_info["Managed by Cluster"] = f"No ({reason})"
 
@@ -1035,7 +1061,13 @@ def _render_hana_db_status(pdf, cluster_info):
         if not hana_managed:
             pdf.set_font("Helvetica", "B", 8)
             pdf.set_text_color(133, 100, 4)
-            pdf.cell(0, 4, "Note: HANA is NOT managed by Pacemaker", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.cell(
+                0,
+                4,
+                "Note: HANA is NOT managed by Pacemaker",
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
 
         pdf.set_text_color(*PdfColors.BLACK)
         pdf.ln(2)
@@ -1104,7 +1136,13 @@ def _render_configured_resources(pdf, cluster_info):
         if len(resources.get("list", [])) > 20:
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_x(10)
-            pdf.cell(0, 4, f"  ... and {len(resources['list']) - 20} more resources", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.cell(
+                0,
+                4,
+                f"  ... and {len(resources['list']) - 20} more resources",
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
         pdf.ln(3)
 
     sap_hana = resource_config.get("sap_hana", {})
@@ -1131,7 +1169,13 @@ def _render_configured_resources(pdf, cluster_info):
         if len(resource_discovery) > 15:
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_x(10)
-            pdf.cell(0, 4, f"  ... and {len(resource_discovery) - 15} more", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.cell(
+                0,
+                4,
+                f"  ... and {len(resource_discovery) - 15} more",
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
         pdf.ln(3)
 
     location = constraints.get("location", [])
@@ -1147,18 +1191,18 @@ def _render_configured_resources(pdf, cluster_info):
                 pdf.multi_cell(0, 3.5, loc)
                 shown += 1
         if (
-            len(
-                [
-                    ln
-                    for ln in location
-                    if ln.startswith("resource") or ln.startswith("Resource")
-                ]
-            )
+            len([ln for ln in location if ln.startswith("resource") or ln.startswith("Resource")])
             > 20
         ):
             pdf.set_font("Helvetica", "I", 8)
             pdf.set_x(10)
-            pdf.cell(0, 4, "  ... more constraints in full output", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.cell(
+                0,
+                4,
+                "  ... more constraints in full output",
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
         pdf.ln(3)
 
     colocation = constraints.get("colocation", [])
@@ -1218,7 +1262,13 @@ def _render_check_results(pdf, results, cluster_running, verbose):
             pdf.set_xy(15, y_note + 2)
             pdf.set_font("Helvetica", "B", 9)
             pdf.set_text_color(133, 100, 4)
-            pdf.cell(0, 5, "Cluster Not Running - Some checks cannot retrieve live data", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.cell(
+                0,
+                5,
+                "Cluster Not Running - Some checks cannot retrieve live data",
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+            )
             pdf.set_xy(15, y_note + 8)
             pdf.set_font("Helvetica", "", 8)
             pdf.multi_cell(
@@ -1392,13 +1442,11 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
     # CHK_NODE_STATUS warning + CHK_PROMOTED_ROLES/CHK_SITE_ROLES failure
     # together mean "standby caused the missing failover target".
     has_standby = any(
-        c.get("check_id") == "CHK_NODE_STATUS"
-        and "standby" in (c.get("message") or "").lower()
+        c.get("check_id") == "CHK_NODE_STATUS" and "standby" in (c.get("message") or "").lower()
         for c in all_failed
     )
     has_no_failover = any(
-        c.get("check_id") in ["CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"]
-        for c in all_failed
+        c.get("check_id") in ["CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"] for c in all_failed
     )
 
     if has_no_failover:
@@ -1416,10 +1464,8 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
                     "# Diagnose: check node and replication status\n"
                     "pcs status nodes\n"
                     "SAPHanaSR-showAttr",
-                    "# Remediate: bring the standby node back online\n"
-                    "pcs node unstandby <node>",
-                    "# After remediation, re-check:\n"
-                    "# ./sap_cluster_checks.py -D",
+                    "# Remediate: bring the standby node back online\npcs node unstandby <node>",
+                    "# After remediation, re-check:\n# ./sap_cluster_checks.py -D",
                 ],
             )
         else:
@@ -1434,10 +1480,8 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
                     "# Diagnose: check node and replication status\n"
                     "pcs status nodes\n"
                     "SAPHanaSR-showAttr",
-                    "# Remediate (if node is in standby):\n"
-                    "# pcs node unstandby <node>",
-                    "# After remediation, re-check:\n"
-                    "# ./sap_cluster_checks.py -D",
+                    "# Remediate (if node is in standby):\n# pcs node unstandby <node>",
+                    "# After remediation, re-check:\n# ./sap_cluster_checks.py -D",
                 ],
             )
         priority += 1
@@ -1456,17 +1500,14 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
             "redundancy." + standby_detail,
             [
                 "# Diagnose: check node status\npcs status nodes",
-                "# Remediate (if node is in standby):\n"
-                "# pcs node unstandby <node>",
-                "# After remediation, re-check:\n"
-                "# ./sap_cluster_checks.py -D",
+                "# Remediate (if node is in standby):\n# pcs node unstandby <node>",
+                "# After remediation, re-check:\n# ./sap_cluster_checks.py -D",
             ],
         )
         priority += 1
 
     if any(
-        c.get("check_id") == "CHK_RESOURCE_STATUS"
-        and "still running" in c.get("message", "")
+        c.get("check_id") == "CHK_RESOURCE_STATUS" and "still running" in c.get("message", "")
         for c in all_failed
     ):
         pdf.recommendation_box(
@@ -1480,10 +1521,8 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
                 "# Diagnose: check node status and HANA processes\n"
                 "pcs status nodes\n"
                 "su - <sid>adm -c 'sapcontrol -nr <inst> -function GetProcessList'",
-                "# Option 1: Bring node back online\n"
-                "pcs node unstandby <node>",
-                "# Option 2: Stop HANA on the standby node\n"
-                "su - <sid>adm -c 'HDB stop'",
+                "# Option 1: Bring node back online\npcs node unstandby <node>",
+                "# Option 2: Stop HANA on the standby node\nsu - <sid>adm -c 'HDB stop'",
             ],
         )
         priority += 1
@@ -1506,9 +1545,15 @@ def _render_best_practices(pdf):
     pdf.chapter_title("Best Practices Checklist")
 
     best_practices = [
-        ("STONITH/Fencing enabled", "Ensures data integrity during split-brain scenarios"),
+        (
+            "STONITH/Fencing enabled",
+            "Ensures data integrity during split-brain scenarios",
+        ),
         ("Two-node quorum configured", "Proper quorum settings for 2-node clusters"),
-        ("HANA System Replication active", "Synchronous or memory-sync replication mode"),
+        (
+            "HANA System Replication active",
+            "Synchronous or memory-sync replication mode",
+        ),
         ("HA/DR hooks configured", "SAPHanaSR hooks for cluster awareness"),
         ("Resource timeouts set", "Appropriate timeouts for SAP HANA operations"),
         ("Monitoring enabled", "Integration with monitoring systems"),
@@ -1540,7 +1585,10 @@ def _render_documentation_references(pdf, cluster_info):
     doc_urls = get_redhat_doc_urls(rhel_major)
 
     references = [
-        ("SAP HANA Administration Guide", "https://help.sap.com/docs/SAP_HANA_PLATFORM"),
+        (
+            "SAP HANA Administration Guide",
+            "https://help.sap.com/docs/SAP_HANA_PLATFORM",
+        ),
         (
             "SAP HANA System Replication",
             "https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56",
@@ -1606,8 +1654,9 @@ def generate_health_check_report(  # pylint: disable=redefined-outer-name
     return output_path
 
 
-def generate_report_from_yaml(yaml_path: str, output_path: str = None,
-                              verbose: bool = False) -> str:
+def generate_report_from_yaml(
+    yaml_path: str, output_path: str = None, verbose: bool = False
+) -> str:
     """Render the PDF report from a saved analysis YAML.
 
     The single YAML-to-PDF path: the check flow writes the YAML first
@@ -1627,8 +1676,12 @@ def generate_report_from_yaml(yaml_path: str, output_path: str = None,
     cluster_info = data  # everything else IS the cluster info
 
     return generate_health_check_report(
-        results, summary, cluster_info, output_path,
-        install_status, verbose=verbose,
+        results,
+        summary,
+        cluster_info,
+        output_path,
+        install_status,
+        verbose=verbose,
     )
 
 
@@ -1706,7 +1759,9 @@ Examples:
     parser.add_argument("yaml_report", nargs="?", help="YAML report file to convert to PDF")
     parser.add_argument("-o", "--output", help="Output PDF path")
     parser.add_argument(
-        "--cluster", default="Test Cluster", help="Cluster name (for legacy YAML or demo)"
+        "--cluster",
+        default="Test Cluster",
+        help="Cluster name (for legacy YAML or demo)",
     )
     parser.add_argument(
         "--nodes",
@@ -1764,7 +1819,13 @@ Examples:
                 "node": "node1",
             },
         ]
-        summary = {"total": 3, "passed": 1, "failed": 2, "critical_count": 0, "warning_count": 1}
+        summary = {
+            "total": 3,
+            "passed": 1,
+            "failed": 2,
+            "critical_count": 0,
+            "warning_count": 1,
+        }
         cluster_info = {
             "cluster_name": args.cluster,
             "nodes": args.nodes,

@@ -1,6 +1,11 @@
 """Tests for RulesEngine._validate_clone_max()."""
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine, RuleDefinition, CheckStatus, Severity
+from tool.sap_cluster_checks.rules.engine import (
+    RulesEngine,
+    RuleDefinition,
+    CheckStatus,
+    Severity,
+)
 
 
 def _parsed(**overrides):
@@ -37,10 +42,12 @@ class TestValidConfig:
         assert "valid" in result.message.lower()
 
     def test_scale_up_valid(self):
-        result = _validate(_parsed(
-            controller_clone_max="2",
-            topology_clone_max="2",
-        ))
+        result = _validate(
+            _parsed(
+                controller_clone_max="2",
+                topology_clone_max="2",
+            )
+        )
         assert result.status == CheckStatus.PASSED
 
 
@@ -85,35 +92,41 @@ class TestCloneMaxMismatch:
 
 class TestNoCloneConfig:
     def test_no_clone_config_passes_with_info(self):
-        result = _validate(_parsed(
-            controller_clone_max=None,
-            topology_clone_max=None,
-            controller_clone_node_max=None,
-            topology_clone_node_max=None,
-            controller_interleave=None,
-            topology_interleave=None,
-            controller_promotable=None,
-        ))
+        result = _validate(
+            _parsed(
+                controller_clone_max=None,
+                topology_clone_max=None,
+                controller_clone_node_max=None,
+                topology_clone_node_max=None,
+                controller_interleave=None,
+                topology_interleave=None,
+                controller_promotable=None,
+            )
+        )
         assert result.status == CheckStatus.PASSED
         assert result.severity == Severity.INFO
         assert "not available" in result.message.lower()
 
     def test_partial_clone_config(self):
         """Only controller config present, topology missing."""
-        result = _validate(_parsed(
-            topology_clone_max=None,
-            topology_clone_node_max=None,
-            topology_interleave=None,
-        ))
+        result = _validate(
+            _parsed(
+                topology_clone_max=None,
+                topology_clone_node_max=None,
+                topology_interleave=None,
+            )
+        )
         assert result.status in (CheckStatus.PASSED, CheckStatus.FAILED)
 
 
 class TestEmptyStringValues:
     def test_empty_clone_max_treated_as_missing(self):
-        result = _validate(_parsed(
-            controller_clone_max="",
-            topology_clone_max="",
-        ))
+        result = _validate(
+            _parsed(
+                controller_clone_max="",
+                topology_clone_max="",
+            )
+        )
         # Empty strings should be handled gracefully
         assert result.status in (CheckStatus.PASSED, CheckStatus.FAILED)
 
@@ -125,11 +138,13 @@ class TestEmptyStringValues:
 
 class TestMultipleIssues:
     def test_multiple_issues_combined(self):
-        result = _validate(_parsed(
-            topology_clone_max="6",
-            controller_clone_node_max="2",
-            controller_interleave="false",
-        ))
+        result = _validate(
+            _parsed(
+                topology_clone_max="6",
+                controller_clone_node_max="2",
+                controller_interleave="false",
+            )
+        )
         assert result.status == CheckStatus.FAILED
         assert "clone-node-max=2" in result.message
         assert "interleave=false" in result.message
