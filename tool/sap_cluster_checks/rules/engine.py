@@ -23,6 +23,8 @@ from ..lib.compat import dataclass
 
 from .. import executor
 
+from .operators import evaluate_expectation
+
 
 class Severity(Enum):
     """Check severity levels."""
@@ -1469,82 +1471,10 @@ class RulesEngine:
 
         Returns: (passed, fail_message, pass_message)
 
-        Special operators:
-        - info_if_exists: Always passes, but shows pass_message if key exists (informational)
+        Delegates to rules.operators.evaluate_expectation; kept as a
+        method because the unit tests pin the engine-level API.
         """
-        key = expectation.get("key")
-        operator = expectation.get("operator")
-        expected = expectation.get("value")
-        message = expectation.get("message", f"Check failed for {key}")
-        pass_message = expectation.get(
-            "pass_message"
-        )  # Optional message shown when expectation passes
-
-        actual = parsed.get(key)
-
-        # Support template variables: ${key} is replaced with parsed[key]
-        def replace_var(match):
-            var_name = match.group(1)
-            val = parsed.get(var_name)
-            if val is None:
-                return ""
-            return str(val)
-
-        if message and "${" in message:
-            message = re.sub(r"\$\{(\w+)\}", replace_var, message)
-        if pass_message and "${" in pass_message:
-            pass_message = re.sub(r"\$\{(\w+)\}", replace_var, pass_message)
-
-        # Handle info_if_exists: always passes, shows message if key exists
-        if operator == "info_if_exists":
-            if actual is not None and pass_message:
-                return True, message, pass_message
-            return True, message, None
-
-        # in_if_exists: like 'in', but silently passes when key is absent
-        if operator == "in_if_exists":
-            if actual is None:
-                return True, message, None
-            passed = actual in expected if isinstance(expected, list) else actual == expected
-            return passed, message, pass_message if passed else None
-
-        if operator == "exists":
-            # 'exists' checks if the key has a non-None value
-            # If value is specified as False, check that key does NOT exist
-            if expected is False:
-                passed = actual is None
-            else:
-                # Default: pass if actual exists (is not None)
-                passed = actual is not None
-        elif operator == "not_exists":
-            passed = actual is None
-        elif operator == "eq":
-            passed = actual == expected
-        elif operator == "ne":
-            passed = actual != expected
-        elif operator == "in":
-            passed = actual in expected if isinstance(expected, list) else actual == expected
-        elif operator == "not_in":
-            passed = actual not in expected if isinstance(expected, list) else actual != expected
-        elif operator == "contains":
-            passed = expected in actual if actual is not None else False
-        elif operator == "regex":
-            passed = bool(re.search(expected, actual)) if actual is not None else False
-        elif operator == "gt":
-            try:
-                passed = float(actual) > float(expected)
-            except (TypeError, ValueError):
-                passed = False
-        elif operator == "lt":
-            try:
-                passed = float(actual) < float(expected)
-            except (TypeError, ValueError):
-                passed = False
-        else:
-            passed = False
-            message = f"Unknown operator: {operator}"
-
-        return passed, message, pass_message if passed else None
+        return evaluate_expectation(parsed, expectation)
 
     def _check_command_available(self, cmd: str, node: str, method: str, user: str = None) -> tuple:
         """
