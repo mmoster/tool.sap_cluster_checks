@@ -71,7 +71,7 @@ This is useful when you don't remember where your SOSreports are stored or want 
 
 - **Multiple Access Methods**: Local execution, SSH, Ansible inventory, or SOSreport analysis
 - **Multithreaded Execution**: Parallel node connectivity checks and rule execution
-- **22 Built-in Health Checks**: Cluster configuration, Pacemaker/Corosync, and SAP-specific validations
+- **27 Built-in Health Checks**: Cluster configuration, Pacemaker/Corosync, and SAP-specific validations
 - **Smart Auto-Discovery**: Provide a single seed node - the tool discovers all cluster members automatically from Pacemaker configuration
 - **Cluster Status Detection**: Warns if cluster services are not running, falls back to static config
 - **Multi-Cluster Support**: Prompts for selection when multiple clusters are discovered
@@ -339,7 +339,7 @@ All 22 health checks are defined as YAML rule files - no Python code changes nee
 | Component | Requirement |
 | --- | --- |
 | Operating System | Red Hat Enterprise Linux for SAP Solutions 8.x, 9.x, and 10.x |
-| Python | 3.6 or higher (included in RHEL 8/9/10) |
+| Python | 3.9 or higher (system Python on RHEL 9/10; on RHEL 8 use `python39` from AppStream) |
 | PyYAML | `pip install pyyaml` or `dnf install python3-pyyaml` |
 | fpdf2 (optional) | For PDF report generation: `pip install fpdf2` |
 
@@ -357,7 +357,7 @@ This tool uses platform-specific commands and paths. The following matrix shows 
 | **Subscription** | Red Hat Subscription Manager (`subscription-manager`) | SUSEConnect, zypper |
 | **Package Manager** | `rpm`, `dnf`/`yum` | `zypper` |
 | **OS Detection** | `/etc/redhat-release` | `/etc/os-release` (generic), `/etc/SuSE-release` |
-| **Python** | 3.6+ (included in RHEL 8/9/10) | Python 2.x |
+| **Python** | 3.9+ (RHEL 9/10 system Python; RHEL 8 via `python39` AppStream) | Python 2.x, Python 3.6-3.8 |
 | **Access Methods** | Local, SSH, Ansible, SOSreport | - |
 
 > **Note:** Red Hat-specific dependencies include `pcs` (cluster CLI), `subscription-manager` (entitlement), `/etc/redhat-release` (version detection), and Red Hat-branded PDF report formatting. Contributions to support additional platforms are welcome.
