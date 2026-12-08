@@ -6,7 +6,14 @@ Everything the loop needs arrives in a MenuContext - this module never
 imports cli, and the PDF branches render from the saved report YAML
 (the single render path; the former in-memory reassembly could diverge
 from the file).
+
+Structure (humble-object): the pure decision/naming logic is in
+module-level functions (pdf_filename, first_cluster_name,
+resolve_suggestion_topic) that take explicit arguments and no I/O;
+run_menu_loop stays the thin shell that owns input()/print().
 """
+
+from __future__ import annotations
 
 import os
 import re
@@ -74,6 +81,54 @@ def show_interactive_menu(ctx):
         return "q"
 
 
+def pdf_filename(cluster_name: str, now: datetime = None) -> str:
+    """Pure: the timestamped report PDF filename for a cluster name.
+
+    Sanitizes the cluster name to filename-safe characters. Empty,
+    None, and the '(unknown)' placeholder all become 'unknown' - the
+    parentheses could never survive sanitization (pre-existing defect:
+    the old code produced ..._report__unknown__HHMM.pdf).
+    """
+    name = cluster_name if cluster_name and cluster_name != "(unknown)" else "unknown"
+    cluster_name_safe = re.sub(r"[^\w\-]", "_", name)
+    ts = now or datetime.now()
+    return f"{ts:%Y%m%d}_health_check_report_{cluster_name_safe}_{ts:%H%M}.pdf"
+
+
+def first_cluster_name(health_check) -> str:
+    """Pure: the first real cluster name from an access config."""
+    if health_check.access_config and health_check.access_config.clusters:
+        for cname in health_check.access_config.clusters.keys():
+            if cname != "(unknown)":
+                return cname
+    return "(unknown)"
+
+
+def resolve_suggestion_topic(topic: str):
+    """Pure: map a suggestion-menu input to topic names.
+
+    Returns a list of topic names to print, [] for 'back to menu',
+    or None for an unknown topic.
+    """
+    topic_map = {
+        "1": "install",
+        "2": "access",
+        "3": "config",
+        "4": "pacemaker",
+        "5": "sap",
+    }
+    all_topics = ["install", "access", "config", "pacemaker", "sap"]
+    if topic in topic_map:
+        return [topic_map[topic]]
+    if topic in all_topics:
+        return [topic]
+    if topic in ("a", "all"):
+        return all_topics
+    if topic in ("q", "back", ""):
+        return []
+    return None
+
+
 def _render_pdf_from_saved_yaml(ctx, pdf_file):
     """Render the PDF from the saved report YAML - the single path."""
     from ..report_generator import generate_report_from_yaml
@@ -91,19 +146,8 @@ def _render_pdf_from_saved_yaml(ctx, pdf_file):
 
 def _default_pdf_path(ctx):
     """Timestamped default PDF path named after the cluster."""
-    cluster_name = "(unknown)"
     hc = ctx.health_check
-    if hc.access_config and hc.access_config.clusters:
-        for cname in hc.access_config.clusters.keys():
-            if cname != "(unknown)":
-                cluster_name = cname
-                break
-    cluster_name_safe = re.sub(r"[^\w\-]", "_", cluster_name)
-    pdf_timestamp = datetime.now().strftime("%Y%m%d")
-    pdf_time = datetime.now().strftime("%H%M")
-    return hc.config_dir / (
-        f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}.pdf"
-    )
+    return hc.config_dir / pdf_filename(first_cluster_name(hc))
 
 
 def run_menu_loop(ctx) -> int:
@@ -208,27 +252,15 @@ def run_menu_loop(ctx) -> int:
             print("    [q] back      - Return to main menu")
             try:
                 topic = input("\n  Select topic: ").strip().lower()
-                topic_map = {
-                    "1": "install",
-                    "2": "access",
-                    "3": "config",
-                    "4": "pacemaker",
-                    "5": "sap",
-                }
                 from .installation import print_suggestions
 
                 rhel_major = ctx.health_check._get_rhel_major()  # pylint: disable=protected-access
-                if topic in topic_map:
-                    print_suggestions(topic_map[topic], rhel_major)
-                elif topic in ["install", "access", "config", "pacemaker", "sap"]:
-                    print_suggestions(topic, rhel_major)
-                elif topic in ("a", "all"):
-                    for t in ["install", "access", "config", "pacemaker", "sap"]:
-                        print_suggestions(t, rhel_major)
-                elif topic in ("q", "back", ""):
-                    pass  # Return to main menu
-                else:
+                topics = resolve_suggestion_topic(topic)
+                if topics is None:
                     print(f"  Unknown topic: {topic}")
+                else:
+                    for t in topics:
+                        print_suggestions(t, rhel_major)
             except (EOFError, KeyboardInterrupt):
                 pass
         elif choice in ("7", "d"):
