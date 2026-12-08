@@ -157,63 +157,69 @@ class HanaStatusMixin:
                 self._debug_print(f"hdbnsutil query failed on {node_name}")
 
     def _parse_sr_topology(self, output: str) -> dict:
-        """Parse hdbnsutil -sr_state output into structured topology data.
+        """Parse hdbnsutil -sr_state output (delegates to the pure function)."""
+        return parse_sr_topology(output)
 
-        Supports multi-target replication (e.g., DC1 -> DC2, DC1 -> DC3).
 
-        Returns dict with:
-            mapping: str       - e.g. "DC1 -> DC2, DC1 -> DC3"
-            sites: list[dict]  - [{name, role, op_mode, tier, hosts}, ...]
-        """
-        topology = {"mapping": None, "sites": []}
+def parse_sr_topology(output: str) -> dict:
+    """Pure: parse hdbnsutil -sr_state output into structured topology data.
 
-        # Extract all site mapping directions (multi-target has multiple lines)
-        # "Mapping: DC1 -> DC2"
-        mappings = re.findall(r"^Mapping:\s*(.+?)\s*$", output, re.MULTILINE)
-        if mappings:
-            topology["mapping"] = ", ".join(m.strip() for m in mappings)
+    Supports multi-target replication (e.g., DC1 -> DC2, DC1 -> DC3).
 
-        # Extract host-to-site mappings: "hostname -> [SiteName] hostname"
-        host_site_map = {}  # {site_name: [hostname, ...]}
-        for hm in re.finditer(r"(\S+)\s+->\s+\[(\S+)\]\s+(\S+)", output):
-            site_name = hm.group(2)
-            host = hm.group(3)
-            if site_name not in host_site_map:
-                host_site_map[site_name] = []
-            if host not in host_site_map[site_name]:
-                host_site_map[site_name].append(host)
+    Returns dict with:
+        mapping: str       - e.g. "DC1 -> DC2, DC1 -> DC3"
+        sites: list[dict]  - [{name, role, op_mode, tier, hosts}, ...]
+    or None when no sites could be parsed.
+    """
+    topology = {"mapping": None, "sites": []}
 
-        # Extract replication/operation modes per site
-        site_repl_mode = {}
-        site_op_mode = {}
-        for rm in re.finditer(r"Replication mode of (\S+):\s*(\S+)", output):
-            site_repl_mode[rm.group(1)] = rm.group(2)
-        for om in re.finditer(r"Operation mode of (\S+):\s*(\S+)", output):
-            site_op_mode[om.group(1)] = om.group(2)
+    # Extract all site mapping directions (multi-target has multiple lines)
+    # "Mapping: DC1 -> DC2"
+    mappings = re.findall(r"^Mapping:\s*(.+?)\s*$", output, re.MULTILINE)
+    if mappings:
+        topology["mapping"] = ", ".join(m.strip() for m in mappings)
 
-        # Extract tiers: "Tier of DC1: 1"
-        site_tiers = {}
-        for tm in re.finditer(r"Tier of (\S+):\s*(\d+)", output):
-            site_tiers[tm.group(1)] = int(tm.group(2))
+    # Extract host-to-site mappings: "hostname -> [SiteName] hostname"
+    host_site_map = {}  # {site_name: [hostname, ...]}
+    for hm in re.finditer(r"(\S+)\s+->\s+\[(\S+)\]\s+(\S+)", output):
+        site_name = hm.group(2)
+        host = hm.group(3)
+        if site_name not in host_site_map:
+            host_site_map[site_name] = []
+        if host not in host_site_map[site_name]:
+            host_site_map[site_name].append(host)
 
-        # Build sites list, ordered by tier (primary first)
-        for site_name in sorted(host_site_map, key=lambda s: site_tiers.get(s, 99)):
-            role = site_repl_mode.get(site_name, "unknown")
-            op_mode = site_op_mode.get(site_name, "")
-            tier = site_tiers.get(site_name)
-            hosts = host_site_map[site_name]
+    # Extract replication/operation modes per site
+    site_repl_mode = {}
+    site_op_mode = {}
+    for rm in re.finditer(r"Replication mode of (\S+):\s*(\S+)", output):
+        site_repl_mode[rm.group(1)] = rm.group(2)
+    for om in re.finditer(r"Operation mode of (\S+):\s*(\S+)", output):
+        site_op_mode[om.group(1)] = om.group(2)
 
-            topology["sites"].append(
-                {
-                    "name": site_name,
-                    "role": role,
-                    "op_mode": op_mode,
-                    "tier": tier,
-                    "hosts": hosts,
-                }
-            )
+    # Extract tiers: "Tier of DC1: 1"
+    site_tiers = {}
+    for tm in re.finditer(r"Tier of (\S+):\s*(\d+)", output):
+        site_tiers[tm.group(1)] = int(tm.group(2))
 
-        return topology if topology["sites"] else None
+    # Build sites list, ordered by tier (primary first)
+    for site_name in sorted(host_site_map, key=lambda s: site_tiers.get(s, 99)):
+        role = site_repl_mode.get(site_name, "unknown")
+        op_mode = site_op_mode.get(site_name, "")
+        tier = site_tiers.get(site_name)
+        hosts = host_site_map[site_name]
+
+        topology["sites"].append(
+            {
+                "name": site_name,
+                "role": role,
+                "op_mode": op_mode,
+                "tier": tier,
+                "hosts": hosts,
+            }
+        )
+
+    return topology if topology["sites"] else None
 
     def _add_maintenance_sr_result(self, node_name: str):
         """Add a CHK_HANA_SR_STATUS check result for maintenance (not-managed) scenarios."""
