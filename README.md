@@ -413,7 +413,7 @@ Access methods:
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, test requirements, and pull request workflow.
 
 ## Contributors
 - [Markus Moster](https://github.com/mmoster) (Author)
