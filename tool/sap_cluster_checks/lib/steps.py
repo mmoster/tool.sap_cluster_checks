@@ -24,6 +24,7 @@ These names are public and stable; keep them underscore-free.
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+import logging
 import os
 import re
 import sys
@@ -40,6 +41,8 @@ from ..rules.engine import (
 )
 from .compat import asdict
 from .utils import Spinner
+
+logger = logging.getLogger(__name__)
 
 # Essential cluster commands - if these are missing, installation is needed
 ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
@@ -184,7 +187,7 @@ def run_step(check, step_name: str) -> bool:
     """
     step = check.dispatch.get_step(step_name)
     if not step:
-        print(f"[SKIP] No dispatch entry for step '{step_name}'")
+        logger.info("No dispatch entry for step '%s' - step skipped", step_name)
         return True
 
     step_number = step.step_number

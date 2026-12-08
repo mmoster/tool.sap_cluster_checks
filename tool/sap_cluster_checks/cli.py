@@ -71,6 +71,8 @@ from .lib.install_status import InstallStatusMixin
 from .lib.install_guide import InstallGuideMixin
 from .lib.hana_status import HanaStatusMixin
 
+logger = logging.getLogger(__name__)
+
 SCRIPT_DIR = Path(__file__).parent.resolve()
 DEFAULT_OUTPUT_DIR = Path.cwd() / "results"
 ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
@@ -185,10 +187,14 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         )
 
     def _debug_print(self, message: str):
-        """Print debug message if debug mode is enabled."""
-        if self.debug:
-            timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-            print(f"  [DEBUG {timestamp}] {message}")
+        """Log a debug message (shown with -vv/--debug; legacy name kept).
+
+        Routes through the logging module so debug output lands on
+        stderr with timestamps and never pollutes the stdout report
+        flow. The 51 call sites across cli/cluster_config/hana_status/
+        steps need no changes.
+        """
+        logger.debug(message)
 
     def _get_rhel_major(self) -> int:
         """Get RHEL major version from discovered cluster config, default 9."""
@@ -860,7 +866,8 @@ Examples:
     logging.basicConfig(
         level=log_level,
         stream=sys.stderr,
-        format="%(levelname)s %(name)s: %(message)s",
+        format="%(asctime)s.%(msecs)03d %(levelname)s %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
     )
 
     # --report: render the PDF from a saved analysis YAML and exit
