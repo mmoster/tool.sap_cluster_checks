@@ -1,2 +1,0 @@
-# Hosts für Discovery-Test
-hana04
