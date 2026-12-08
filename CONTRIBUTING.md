@@ -1,0 +1,96 @@
+# Contributing to sap-cluster-checks
+
+Thanks for your interest in improving **sap-cluster-checks**, the read-only
+health check tool for SAP Pacemaker clusters (live and offline SOSreport
+analysis). Contributions of all kinds are welcome: code, tests,
+documentation, bug reports, and feature requests.
+
+This project follows the [SAP LinuxLab developer guidelines].
+In short:
+
+- **Do** keep it simple, follow the existing coding style, write tests for
+  new functionality, and squash your commits.
+- **Don't** commit directly to `main`, merge your own pull requests, or
+  submit code that has not been reviewed and understood by a human.
+
+## Reporting issues
+
+- **Bugs and feature requests:** open a [GitHub issue]. Include the tool
+  version (`sap-hc --version`), the operating system and cluster topology,
+  and the YAML report (redact hostnames/IPs if required).
+- **Questions and discussion:** use [GitHub Discussions].
+
+## Development setup
+
+```bash
+git clone https://github.com/mmoster/tool.sap_cluster_checks.git
+cd tool.sap_cluster_checks
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .[test]
+```
+
+Requirements: Python >= 3.9. The only runtime dependency is PyYAML;
+`fpdf2` is optional (PDF reports) via `pip install -e .[pdf]`.
+
+## Running the tests
+
+The test suite must pass before a pull request can be merged:
+
+```bash
+pytest              # full suite
+pytest tests/unit   # unit tests only
+ruff check .        # lint
+```
+
+New health checks and bug fixes require test coverage. Unit tests replay
+captured cluster outputs (SSH fixtures / SOSreport corpora), so no live
+cluster is needed to run the suite.
+
+## Adding or changing health checks
+
+Health checks are declarative rule files under
+`tool/sap_cluster_checks/rules/health_checks/` with a three-layer schema
+(source → parser → validation). See
+[docs/EXTENDING_HEALTH_CHECKS.md](docs/EXTENDING_HEALTH_CHECKS.md) for the
+full guide, including how to register a new check in
+`rules/check_dispatch.yaml`.
+
+## Pull request workflow
+
+1. Fork or branch from the **`dev`** branch.
+2. Make your changes, keeping commits squashed and messages meaningful.
+3. Ensure `pytest` and `ruff check .` pass locally (CI runs Python 3.9-3.14).
+4. Open a pull request **against `dev`**, not `main`.
+5. Wait for a code review from another maintainer - do not merge your own
+   pull request. Maintainers merge `dev` into `main` for releases.
+
+## Code style and pre-commit
+
+The project uses `ruff` for linting (configuration in `pyproject.toml`).
+Using [pre-commit] is recommended to avoid linting and codespell errors
+before pushing:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+## Human review policy
+
+AI-assisted development is welcome, but every contribution must be
+reviewed, understood, and owned by a human maintainer before it is merged
+(see the [SAP LinuxLab submission criteria]). Unreviewed generated code
+will not be accepted.
+
+## Supported platforms
+
+This tool targets **Red Hat Enterprise Linux for SAP Solutions 8.x, 9.x,
+and 10.x** (see the [README disclaimer](README.md#disclaimer)).
+SLES for SAP Applications is currently not supported; contributions toward
+additional platforms are welcome, but discuss them in an issue first.
+
+[SAP LinuxLab developer guidelines]: https://sap-linuxlab.github.io/contribute/developer_guidelines/
+[SAP LinuxLab submission criteria]: https://sap-linuxlab.github.io/contribute/submit_new_repository/
+[GitHub issue]: https://github.com/mmoster/tool.sap_cluster_checks/issues
+[GitHub Discussions]: https://github.com/mmoster/tool.sap_cluster_checks/discussions
+[pre-commit]: https://pre-commit.com/
