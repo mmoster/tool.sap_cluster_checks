@@ -25,7 +25,9 @@ class HanaStatusMixin:
 
         Results are stored in self._hana_db_status for report generation.
         """
-        from ..rules.engine import CheckStatus  # lazy import to avoid circular dependency
+        from ..rules.engine import (
+            CheckStatus,
+        )  # lazy import to avoid circular dependency
 
         cluster_running = True
         if self.access_config and hasattr(self.access_config, "clusters"):
@@ -34,7 +36,10 @@ class HanaStatusMixin:
                     cluster_running = False
                     break
 
-        hana_resource_active = self._hana_resource_state in ("running", "partially_running")
+        hana_resource_active = self._hana_resource_state in (
+            "running",
+            "partially_running",
+        )
 
         # Determine HANA managed state:
         # Managed = cluster is running AND resource is started/running
@@ -135,10 +140,8 @@ class HanaStatusMixin:
             sr_cmd = f"su - {sidadm} -c 'hdbnsutil -sr_state' 2>/dev/null"
             self._debug_print(f"Running: {sr_cmd} on {node_name}")
 
-            success, output = (
-                self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                    sr_cmd, node_name, method, user
-                )
+            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                sr_cmd, node_name, method, user
             )
 
             if success and output and output.strip():
@@ -270,10 +273,8 @@ class HanaStatusMixin:
             )
             self._debug_print(f"Reading global.ini from {node_name}")
 
-            success, output = (
-                self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                    ini_cmd, node_name, method, user
-                )
+            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                ini_cmd, node_name, method, user
             )
 
             if success and output:
@@ -337,10 +338,8 @@ class HanaStatusMixin:
                 sr_cmd = f"su - {sidadm} -c 'hdbnsutil -sr_stateConfiguration' 2>/dev/null"
                 self._debug_print(f"Running: {sr_cmd} on {node_name}")
 
-                success, output = (
-                    self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                        sr_cmd, node_name, method, user
-                    )
+                success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                    sr_cmd, node_name, method, user
                 )
 
                 if success and output and output.strip() and "not found" not in output.lower():
@@ -353,10 +352,8 @@ class HanaStatusMixin:
             sr_cmd = "SAPHanaSR-stateConfiguration 2>/dev/null"
             self._debug_print(f"Trying: {sr_cmd} on {node_name}")
 
-            success, output = (
-                self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                    sr_cmd, node_name, method, user
-                )
+            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                sr_cmd, node_name, method, user
             )
 
             if success and output and output.strip() and "not found" not in output.lower():
@@ -369,10 +366,8 @@ class HanaStatusMixin:
             sr_cmd = "SAPHanaSR-showAttr 2>/dev/null"
             self._debug_print(f"Trying: {sr_cmd} on {node_name}")
 
-            success, output = (
-                self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                    sr_cmd, node_name, method, user
-                )
+            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                sr_cmd, node_name, method, user
             )
 
             if success and output and output.strip() and "not found" not in output.lower():
@@ -386,10 +381,8 @@ class HanaStatusMixin:
             sr_cmd = "crm_mon -A1 2>/dev/null | grep -iE 'hana|srmode|sync|site|sra|srah|lss|srr'"
             self._debug_print(f"Legacy fallback: crm_mon -A1 on {node_name}")
 
-            success, output = (
-                self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                    sr_cmd, node_name, method, user
-                )
+            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                sr_cmd, node_name, method, user
             )
 
             if success and output and output.strip():

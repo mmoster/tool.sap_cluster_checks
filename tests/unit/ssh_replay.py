@@ -25,7 +25,9 @@ def load_corpus(path) -> dict:
             if record.get("kind") != "ssh":
                 continue
             corpus[(record["host"], record["cmd"])] = (
-                record["success"], record["output"])
+                record["success"],
+                record["output"],
+            )
     return corpus
 
 
@@ -38,8 +40,14 @@ def make_replayer(corpus: dict):
     """
     seen = set()
 
-    def replay_run_ssh(host, remote_cmd, user="root", timeout=None,
-                       connect_timeout=None, extra_options=None):
+    def replay_run_ssh(
+        host,
+        remote_cmd,
+        user="root",
+        timeout=None,
+        connect_timeout=None,
+        extra_options=None,
+    ):
         key = (host, remote_cmd)
         if key not in corpus:
             raise AssertionError(

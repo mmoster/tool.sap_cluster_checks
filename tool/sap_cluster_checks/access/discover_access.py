@@ -339,9 +339,7 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                                 ssh_user = node_info.get("ssh_user") or "root"
 
                                 def _run(cmd, target=hostname, user=ssh_user):
-                                    ok, out = executor.run_ssh(
-                                        target, cmd, user=user, timeout=15
-                                    )
+                                    ok, out = executor.run_ssh(target, cmd, user=user, timeout=15)
                                     return out if ok else ""
 
                                 hw = collect_via_ssh(_run)
@@ -662,16 +660,28 @@ def main():
     )
     parser.add_argument("--hosts-file", "-H", help="File containing list of hosts (one per line)")
     parser.add_argument(
-        "--sosreport-dir", "-s", help="Directory containing SOSreport archives/directories"
+        "--sosreport-dir",
+        "-s",
+        help="Directory containing SOSreport archives/directories",
     )
     parser.add_argument(
-        "--force", "-f", action="store_true", help="Force rediscovery (ignore existing config)"
+        "--force",
+        "-f",
+        action="store_true",
+        help="Force rediscovery (ignore existing config)",
     )
     parser.add_argument(
-        "--workers", "-w", type=int, default=10, help="Number of parallel workers (default: 10)"
+        "--workers",
+        "-w",
+        type=int,
+        default=10,
+        help="Number of parallel workers (default: 10)",
     )
     parser.add_argument(
-        "--show-config", "-S", action="store_true", help="Display current configuration and exit"
+        "--show-config",
+        "-S",
+        action="store_true",
+        help="Display current configuration and exit",
     )
     parser.add_argument(
         "--delete-config",

@@ -7,8 +7,11 @@ This module contains helper functions for:
 - Software update checking
 """
 
+import itertools
 import os
 import subprocess
+import sys
+import threading
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -230,11 +233,6 @@ def check_for_updates(script_dir: Path = None):
                 print("  To update, run: git pull")
     except Exception:
         pass  # Silently ignore any errors in update check
-
-
-import itertools
-import sys
-import threading
 
 
 class Spinner:

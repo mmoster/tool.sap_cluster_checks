@@ -11,7 +11,10 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 def _make_parser(cib_path="/tmp/test/cib.xml", pcs_available=True):
     """Create a CIBParser with mocked shutil.which."""
-    with patch("tool.sap_cluster_checks.lib.cib_parser.shutil.which", return_value="/usr/sbin/pcs" if pcs_available else None):
+    with patch(
+        "tool.sap_cluster_checks.lib.cib_parser.shutil.which",
+        return_value="/usr/sbin/pcs" if pcs_available else None,
+    ):
         return CIBParser(cib_path)
 
 
@@ -170,7 +173,9 @@ class TestGetResourceConfig:
         assert result["success"] is True
         assert len(result["sap_hana"]) >= 1
         # Verify extracted HANA config contains expected attributes
-        hana_config = result["sap_hana"][0] if isinstance(result["sap_hana"], list) else result["sap_hana"]
+        hana_config = (
+            result["sap_hana"][0] if isinstance(result["sap_hana"], list) else result["sap_hana"]
+        )
         assert "SAPHanaController" in str(hana_config)
 
 
@@ -241,11 +246,7 @@ class TestGetProperties:
     @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_skips_lines_without_both_colon_and_equals(self, mock_exists, mock_run):
         # Lines with only ':' or only '=' are skipped
-        output = (
-            "Cluster Properties:\n"
-            " stonith-enabled: true\n"
-            " cluster-name=mycluster\n"
-        )
+        output = "Cluster Properties:\n stonith-enabled: true\n cluster-name=mycluster\n"
         mock_run.return_value = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
@@ -283,7 +284,9 @@ class TestGetStonith:
 
     @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
     @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
-    def test_stonith_enabled_stays_none_when_property_format_has_extra_text(self, mock_exists, mock_run):
+    def test_stonith_enabled_stays_none_when_property_format_has_extra_text(
+        self, mock_exists, mock_run
+    ):
         """Stonith-enabled detection requires exact 'true'/'false' value.
 
         When the property value contains extra text (e.g. parenthetical defaults),

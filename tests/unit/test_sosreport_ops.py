@@ -1,8 +1,7 @@
 """Tests for sosreport_ops default paths and output message consistency."""
 
-import os
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from tool.sap_cluster_checks.access.sosreport_ops import (
     create_and_fetch_sosreports,
@@ -56,12 +55,10 @@ class TestFetchSosreportsDefaultPath:
 
         # The function reads the config and then tries to find nodes -
         # with empty config it will return early
-        result = fetch_sosreports(config_path=config_path, nodes=["testnode"])
+        fetch_sosreports(config_path=config_path, nodes=["testnode"])
 
         expected_dir = tmp_path / "results" / "sosreports"
-        assert expected_dir.exists(), (
-            f"Expected sosreport dir at {expected_dir}"
-        )
+        assert expected_dir.exists(), f"Expected sosreport dir at {expected_dir}"
 
     @patch(f"{MODULE}.yaml.safe_load", return_value={})
     def test_explicit_output_dir_overrides_default(self, mock_yaml, tmp_path):
@@ -71,13 +68,9 @@ class TestFetchSosreportsDefaultPath:
         config_path.write_text("{}")
 
         custom_dir = str(tmp_path / "custom_sos")
-        result = fetch_sosreports(
-            config_path=config_path, nodes=["testnode"], output_dir=custom_dir
-        )
+        fetch_sosreports(config_path=config_path, nodes=["testnode"], output_dir=custom_dir)
 
-        assert Path(custom_dir).exists(), (
-            f"Expected custom sosreport dir at {custom_dir}"
-        )
+        assert Path(custom_dir).exists(), f"Expected custom sosreport dir at {custom_dir}"
 
 
 class TestOutputMessageConsistency:

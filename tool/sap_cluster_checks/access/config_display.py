@@ -63,7 +63,10 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
 
                 if clusters:
                     print(f"\nAvailable clusters: {', '.join(clusters.keys())}")
-                    print(f"Available nodes: {', '.join(list(all_nodes.keys())[:10])}", end="")
+                    print(
+                        f"Available nodes: {', '.join(list(all_nodes.keys())[:10])}",
+                        end="",
+                    )
                     if len(all_nodes) > 10:
                         print(f" ... and {len(all_nodes) - 10} more")
                     else:
@@ -400,7 +403,10 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
                 print(f"    ... and {len(accessible) - 10} more")
 
         if no_access:
-            print(f"\n  No access ({len(no_access)}): {', '.join(sorted(no_access)[:5])}", end="")
+            print(
+                f"\n  No access ({len(no_access)}): {', '.join(sorted(no_access)[:5])}",
+                end="",
+            )
             if len(no_access) > 5:
                 print(f" ... and {len(no_access) - 5} more")
             else:

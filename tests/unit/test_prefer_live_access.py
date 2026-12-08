@@ -57,10 +57,7 @@ def test_cluster_health_check_stores_force_offline(tmp_path):
     from tool.sap_cluster_checks.cli import ClusterHealthCheck
 
     assert ClusterHealthCheck(config_dir=str(tmp_path)).force_offline is False
-    assert (
-        ClusterHealthCheck(config_dir=str(tmp_path), force_offline=True).force_offline
-        is True
-    )
+    assert ClusterHealthCheck(config_dir=str(tmp_path), force_offline=True).force_offline is True
 
 
 def test_step_access_discovery_passes_force_offline(tmp_path, monkeypatch, capsys):
@@ -87,6 +84,7 @@ def test_step_access_discovery_passes_force_offline(tmp_path, monkeypatch, capsy
 
     monkeypatch.setattr(steps_mod, "AccessDiscovery", FakeDiscovery)
     from tool.sap_cluster_checks.cli import ClusterHealthCheck
+
     hc = ClusterHealthCheck(config_dir=str(tmp_path), force_offline=True)
     with capsys.disabled():
         assert hc.step_access_discovery() is True

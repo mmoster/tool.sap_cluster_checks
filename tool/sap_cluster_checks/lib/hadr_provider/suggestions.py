@@ -120,8 +120,7 @@ def generate_fix_for_missing_provider_file(
         pkg = "resource-agents-sap-hana"
 
     desc = (
-        f"Provider file {path} not found. "
-        f"The {pkg} package may not be installed or is incomplete."
+        f"Provider file {path} not found. The {pkg} package may not be installed or is incomplete."
     )
     cmd = (
         f"# Install the resource agent package:\n"
@@ -228,5 +227,3 @@ def generate_migration_hint() -> Tuple[str, str]:
 # ---------------------------------------------------------------------------
 # message formatter
 # ---------------------------------------------------------------------------
-
-

@@ -1,15 +1,18 @@
 """Tests for standby node handling: severity adjustment, report context, engine skip."""
 
-import pytest
-
 from tool.sap_cluster_checks.rules.engine import (
-    CheckResult, CheckStatus, RuleDefinition, RulesEngine, Severity,
+    CheckResult,
+    CheckStatus,
+    RuleDefinition,
+    RulesEngine,
+    Severity,
 )
 
 
 # ---------------------------------------------------------------------------
 # Helpers -- build a minimal ClusterHealthCheck with only the fields needed
 # ---------------------------------------------------------------------------
+
 
 class _FakeHealthCheck:
     """Minimal stand-in for ClusterHealthCheck with standby-related methods."""
@@ -25,6 +28,7 @@ class _FakeHealthCheck:
 
     # Import the real method so we test the actual implementation
     from tool.sap_cluster_checks.cli import ClusterHealthCheck as _CHC
+
     _adjust_severity_for_standby = _CHC._adjust_severity_for_standby
 
 
@@ -32,11 +36,13 @@ class _FakeHealthCheck:
 # _adjust_severity_for_standby
 # ---------------------------------------------------------------------------
 
+
 class TestAdjustSeverityForStandby:
     """Test severity downgrade when standby nodes explain the failure."""
 
-    def _make_result(self, check_id, message, status=CheckStatus.FAILED,
-                     severity=Severity.CRITICAL):
+    def _make_result(
+        self, check_id, message, status=CheckStatus.FAILED, severity=Severity.CRITICAL
+    ):
         return CheckResult(
             check_id=check_id,
             description=f"desc for {check_id}",
@@ -164,11 +170,11 @@ class TestAdjustSeverityForStandby:
 # Report recommendations context (unit-testable logic)
 # ---------------------------------------------------------------------------
 
+
 class TestReportRecommendationContext:
     """Test that report recommendation logic correctly detects standby context."""
 
-    def _make_check_dict(self, check_id, message, severity="CRITICAL",
-                         status="FAILED"):
+    def _make_check_dict(self, check_id, message, severity="CRITICAL", status="FAILED"):
         return {
             "check_id": check_id,
             "message": message,
@@ -186,8 +192,7 @@ class TestReportRecommendationContext:
             ),
         ]
         has_standby = any(
-            c.get("check_id") == "CHK_NODE_STATUS"
-            and "standby" in (c.get("message") or "").lower()
+            c.get("check_id") == "CHK_NODE_STATUS" and "standby" in (c.get("message") or "").lower()
             for c in checks
         )
         assert has_standby is True
@@ -202,8 +207,7 @@ class TestReportRecommendationContext:
             ),
         ]
         has_standby = any(
-            c.get("check_id") == "CHK_NODE_STATUS"
-            and "standby" in (c.get("message") or "").lower()
+            c.get("check_id") == "CHK_NODE_STATUS" and "standby" in (c.get("message") or "").lower()
             for c in checks
         )
         assert has_standby is False
@@ -218,8 +222,7 @@ class TestReportRecommendationContext:
             ),
         ]
         has_no_failover = any(
-            c.get("check_id") in ["CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"]
-            for c in checks
+            c.get("check_id") in ["CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"] for c in checks
         )
         assert has_no_failover is True
 
@@ -238,13 +241,11 @@ class TestReportRecommendationContext:
             ),
         ]
         has_standby = any(
-            c.get("check_id") == "CHK_NODE_STATUS"
-            and "standby" in (c.get("message") or "").lower()
+            c.get("check_id") == "CHK_NODE_STATUS" and "standby" in (c.get("message") or "").lower()
             for c in all_failed
         )
         has_no_failover = any(
-            c.get("check_id") in ["CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"]
-            for c in all_failed
+            c.get("check_id") in ["CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"] for c in all_failed
         )
         assert has_standby is True
         assert has_no_failover is True
@@ -253,6 +254,7 @@ class TestReportRecommendationContext:
 # ---------------------------------------------------------------------------
 # Engine-level standby node skipping (skip_standby flag)
 # ---------------------------------------------------------------------------
+
 
 class TestEngineStandbySkip:
     """Test that the engine skips standby nodes for checks with skip_standby=True."""

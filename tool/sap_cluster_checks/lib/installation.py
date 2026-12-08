@@ -272,19 +272,19 @@ DOCUMENTATION
     https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56/330e5550b09d4f0f8b6cceb14a1f956d.html
 
   Red Hat HA Clusters:
-    {urls['ha_clusters']}
+    {urls["ha_clusters"]}
 
   Red Hat SAP HANA HA:
-    {urls['sap_solutions']}
+    {urls["sap_solutions"]}
 
   Red Hat SAP HANA Scale-Up HA:
-    {urls['sap_scale_up']}
+    {urls["sap_scale_up"]}
 
   Red Hat SAP HANA Scale-Out HA:
-    {urls['sap_scale_out']}
+    {urls["sap_scale_out"]}
 
   Red Hat SAP HANA Multitarget DR:
-    {urls['sap_multitarget_dr']}
+    {urls["sap_multitarget_dr"]}
 
   Pacemaker Documentation:
     https://clusterlabs.org/pacemaker/doc/

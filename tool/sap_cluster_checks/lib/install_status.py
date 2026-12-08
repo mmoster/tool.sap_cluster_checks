@@ -123,8 +123,7 @@ class InstallStatusMixin:
                 def _pkg_installed(pkg):
                     """Match 'pkg-version' (installed-rpms) or 'pkg version' (sysinfo.txt)."""
                     return any(
-                        line.startswith(f"{pkg}-") or line.startswith(f"{pkg} ")
-                        for line in lines
+                        line.startswith(f"{pkg}-") or line.startswith(f"{pkg} ") for line in lines
                     )
 
                 missing = []
@@ -159,13 +158,13 @@ class InstallStatusMixin:
                     match = re.search(r"Online:\s*\[\s*(.*?)\s*\]", content)
                     if match:
                         status["cluster_nodes"] = [
-                            n for n in match.group(1).split()
-                            if n and not re.match(r"\(\d+\)", n)
+                            n for n in match.group(1).split() if n and not re.match(r"\(\d+\)", n)
                         ]
                     standby_match = re.search(r"Standby:\s*\[\s*(.*?)\s*\]", content)
                     if standby_match:
                         status["standby_nodes"] = [
-                            n for n in standby_match.group(1).split()
+                            n
+                            for n in standby_match.group(1).split()
                             if n and not re.match(r"\(\d+\)", n)
                         ]
 
@@ -353,8 +352,7 @@ class InstallStatusMixin:
                 # Package is installed if any line starts with the package name
                 # (rpm -q outputs "pkg-version" or "package pkg is not installed")
                 installed = any(
-                    line.startswith(f"{pkg}-") and "is not installed" not in line
-                    for line in lines
+                    line.startswith(f"{pkg}-") and "is not installed" not in line for line in lines
                 )
                 if not installed:
                     status["missing_packages"].append(pkg)
@@ -475,7 +473,10 @@ class InstallStatusMixin:
 
         # Check if cib.xml exists (cluster configuration exists - even if not running)
         success, output = self._execute_check_cmd(
-            "test -f /var/lib/pacemaker/cib/cib.xml && echo 'exists'", node, method, user
+            "test -f /var/lib/pacemaker/cib/cib.xml && echo 'exists'",
+            node,
+            method,
+            user,
         )
         status["cib_exists"] = success and "exists" in output
 
@@ -526,8 +527,7 @@ class InstallStatusMixin:
                 match = re.search(rf"{category}:\s*\[\s*(.*?)\s*\]", output)
                 if match:
                     status[key] = [
-                        n for n in match.group(1).split()
-                        if n and not re.match(r"\(\d+\)", n)
+                        n for n in match.group(1).split() if n and not re.match(r"\(\d+\)", n)
                     ]
                 else:
                     # [ \t]* instead of \s* to avoid crossing newlines into
@@ -535,9 +535,7 @@ class InstallStatusMixin:
                     match = re.search(rf"{category}:[ \t]*(.+?)(?:\n|$)", output)
                     if match:
                         status[key] = [
-                            n.strip()
-                            for n in match.group(1).split()
-                            if n.strip() and ":" not in n
+                            n.strip() for n in match.group(1).split() if n.strip() and ":" not in n
                         ]
             status["cluster_online"] = (
                 bool(status["cluster_nodes"])

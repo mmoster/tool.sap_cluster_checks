@@ -35,8 +35,18 @@ def extract_site_names(sites_output: str, sid: str = "") -> List[str]:
     """
     sites = []
     for s in sites_output.split():
-        if s and s not in ["", "-", "true", "false", "PREFER", "SITE",
-                           "TAKEOVER", "ScaleUp", "ScaleOut", sid]:
+        if s and s not in [
+            "",
+            "-",
+            "true",
+            "false",
+            "PREFER",
+            "SITE",
+            "TAKEOVER",
+            "ScaleUp",
+            "ScaleOut",
+            sid,
+        ]:
             if "value=" in s:
                 s = s.split("value=")[-1].strip()
             if s and len(s) <= 20 and not s.isdigit():
@@ -308,11 +318,7 @@ class SSHDiscoveryMixin:
                                 hana_info["instance_number"] = value
 
                         # Extract IP from VIP resources
-                        if (
-                            key == "ip"
-                            and vip_resources
-                            and vip_resources[-1]["ip"] is None
-                        ):
+                        if key == "ip" and vip_resources and vip_resources[-1]["ip"] is None:
                             vip_resources[-1]["ip"] = value
 
             # Assign VIP info from collected resources
@@ -478,9 +484,7 @@ class SSHDiscoveryMixin:
             hw_nodes = cluster_nodes if cluster_nodes else [host]
             node_hardware = {}
             for hw_node in hw_nodes:
-                hardware = collect_via_ssh(
-                    lambda cmd, target=hw_node: run_ssh_cmd(cmd, target)
-                )
+                hardware = collect_via_ssh(lambda cmd, target=hw_node: run_ssh_cmd(cmd, target))
                 if hardware:
                     node_hardware[hw_node] = hardware
             if node_hardware:
@@ -548,7 +552,11 @@ class SSHDiscoveryMixin:
         if pacemaker_active and corosync_active:
             return (True, True, "Cluster services running")
         if not pacemaker_active and not corosync_active:
-            return (False, False, "Cluster is NOT running (pacemaker and corosync are stopped)")
+            return (
+                False,
+                False,
+                "Cluster is NOT running (pacemaker and corosync are stopped)",
+            )
         if not pacemaker_active:
             return (False, corosync_active, "Pacemaker is NOT running")
         return (pacemaker_active, False, "Corosync is NOT running")
@@ -634,9 +642,7 @@ class SSHDiscoveryMixin:
         for cmd in name_commands:
             try:
                 # Hardcoded trusted discovery pipelines
-                success, output = executor.run_local_shell(
-                    cmd, timeout=self.SSH_TIMEOUT
-                )
+                success, output = executor.run_local_shell(cmd, timeout=self.SSH_TIMEOUT)
                 if success and output.strip():
                     name = output.strip()
                     if name and name != "(null)":
@@ -657,9 +663,7 @@ class SSHDiscoveryMixin:
         for cmd in discovery_commands:
             try:
                 # Hardcoded trusted discovery pipelines
-                success, output = executor.run_local_shell(
-                    cmd, timeout=self.SSH_TIMEOUT
-                )
+                success, output = executor.run_local_shell(cmd, timeout=self.SSH_TIMEOUT)
                 if success and output.strip():
                     nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
                     if nodes:
@@ -960,9 +964,7 @@ class SSHDiscoveryMixin:
                 if success and "ok" in output:
                     return True, try_user
                 if self.debug:
-                    print(
-                        f"    [DEBUG] SSH {try_user}@{hostname} failed: {output.strip()[:60]}"
-                    )
+                    print(f"    [DEBUG] SSH {try_user}@{hostname} failed: {output.strip()[:60]}")
             except Exception as e:
                 if self.debug:
                     print(f"    [DEBUG] SSH {try_user}@{hostname} error: {e}")

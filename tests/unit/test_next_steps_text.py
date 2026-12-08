@@ -8,9 +8,8 @@ finding: string content must never be dedented with the code). These
 pins freeze the text verbatim before and after the extraction.
 """
 
-from types import SimpleNamespace
-
 from tool.sap_cluster_checks.cli import ClusterHealthCheck
+from tool.sap_cluster_checks.rules.engine import CheckStatus, Severity
 
 
 def _check_with(results):
@@ -21,9 +20,6 @@ def _check_with(results):
     check._hana_resource_state = "unknown"
     check._hana_installed = True
     return check
-
-
-from tool.sap_cluster_checks.rules.engine import CheckStatus, Severity
 
 
 class _R:
@@ -39,14 +35,10 @@ class _R:
 def test_access_failed_hints(tmp_path, capsys):
     _check_with([])._print_next_steps({})
     out = capsys.readouterr().out
-    assert (
-        "    ./sap_cluster_checks.py --debug hana01    # Debug with specific node"
-        in out
-    ), "4-space indented command lines inside literals must survive verbatim"
-    assert (
-        "    ./sap_cluster_checks.py -s /path/to/sos   # Use SOSreports instead"
-        in out
+    assert "    ./sap_cluster_checks.py --debug hana01    # Debug with specific node" in out, (
+        "4-space indented command lines inside literals must survive verbatim"
     )
+    assert "    ./sap_cluster_checks.py -s /path/to/sos   # Use SOSreports instead" in out
 
 
 def test_common_commands(tmp_path, capsys):

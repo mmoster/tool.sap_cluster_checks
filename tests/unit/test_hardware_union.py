@@ -33,8 +33,11 @@ def test_extract_config_unions_live_and_archive_hardware(tmp_path, monkeypatch):
     access = SimpleNamespace(
         nodes={
             "hana-03": {"preferred_method": "sosreport", "sosreport_path": "/sos/03"},
-            "hana-04": {"preferred_method": "ssh", "ssh_user": "root",
-                        "sosreport_path": "/sos/04"},
+            "hana-04": {
+                "preferred_method": "ssh",
+                "ssh_user": "root",
+                "sosreport_path": "/sos/04",
+            },
         },
         clusters={"hana2": {"node_hardware": live_hw}},
     )
@@ -46,9 +49,7 @@ def test_extract_config_unions_live_and_archive_hardware(tmp_path, monkeypatch):
 
     # stub the config extraction to return nothing (hardware union is
     # independent of the pcs extraction)
-    monkeypatch.setattr(
-        cli.ConfigExtractor, "from_sosreport", lambda *a, **k: None
-    )
+    monkeypatch.setattr(cli.ConfigExtractor, "from_sosreport", lambda *a, **k: None)
 
     # stub the archive hardware collection with the archive data
     monkeypatch.setattr(

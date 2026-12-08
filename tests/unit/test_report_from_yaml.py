@@ -29,10 +29,18 @@ def test_from_yaml_carries_all_cluster_fields(monkeypatch):
     """
     captured = {}
 
-    def fake_generate(results, summary, cluster_info, output_path=None,
-                      install_status=None, verbose=False):
+    def fake_generate(
+        results,
+        summary,
+        cluster_info,
+        output_path=None,
+        install_status=None,
+        verbose=False,
+    ):
         captured.update(
-            results=results, summary=summary, cluster_info=cluster_info,
+            results=results,
+            summary=summary,
+            cluster_info=cluster_info,
             install_status=install_status,
         )
         return output_path or "/tmp/out.pdf"

@@ -108,15 +108,24 @@ overall host status: ok
 
 # ── CHK_HANA_VERSION tests ───────────────────────────────────────────
 
+
 class TestHanaVersion:
     PARSER = {
         "type": "regex",
         "multiline": True,
         "search_patterns": [
-            {"name": "hana_version", "regex": r"version:\s+(\d+\.\d+\.\d+\.\d+)", "group": 1},
+            {
+                "name": "hana_version",
+                "regex": r"version:\s+(\d+\.\d+\.\d+\.\d+)",
+                "group": 1,
+            },
             {"name": "hana_branch", "regex": r"branch:\s+(\S+)", "group": 1},
             {"name": "hana_sp", "regex": r"hana2sp(\d+)", "group": 1},
-            {"name": "hana_compile_date", "regex": r"compile date:\s+(\d{4}-\d{2}-\d{2})", "group": 1},
+            {
+                "name": "hana_compile_date",
+                "regex": r"compile date:\s+(\d{4}-\d{2}-\d{2})",
+                "group": 1,
+            },
             {"name": "not_hana_node", "regex": r"(NOT_HANA_NODE)", "group": 1},
         ],
     }
@@ -147,14 +156,27 @@ HDB version info:
 
 # ── CHK_HANA_PROCESS_STATUS tests ────────────────────────────────────
 
+
 class TestHanaProcessStatus:
     PARSER = {
         "type": "regex",
         "multiline": True,
         "search_patterns": [
-            {"name": "getprocesslist", "regex": r"GetProcessList\s+(OK|FAIL)", "group": 1},
-            {"name": "process_problem", "regex": r"(hdb\w+),\s*[^,]+,\s*(YELLOW|RED|GRAY)", "group": 0},
-            {"name": "process_green", "regex": r"(hdb\w+),\s*[^,]+,\s*GREEN", "group": 0},
+            {
+                "name": "getprocesslist",
+                "regex": r"GetProcessList\s+(OK|FAIL)",
+                "group": 1,
+            },
+            {
+                "name": "process_problem",
+                "regex": r"(hdb\w+),\s*[^,]+,\s*(YELLOW|RED|GRAY)",
+                "group": 0,
+            },
+            {
+                "name": "process_green",
+                "regex": r"(hdb\w+),\s*[^,]+,\s*GREEN",
+                "group": 0,
+            },
             {"name": "process_summary", "regex": r"PROCESS_SUMMARY=(.*)", "group": 1},
             {"name": "not_hana_node", "regex": r"(NOT_HANA_NODE)", "group": 1},
         ],
@@ -186,19 +208,52 @@ class TestHanaProcessStatus:
 
 # ── CHK_HANA_SR_DETAIL tests ─────────────────────────────────────────
 
+
 class TestHanaSrDetail:
     PARSER = {
         "type": "regex",
         "multiline": True,
         "search_patterns": [
-            {"name": "replication_mode", "regex": r"ReplicationMode\s+:\s+(\w+)", "group": 1},
-            {"name": "operation_mode", "regex": r"OperationMode\s+:\s+(\w+)", "group": 1},
-            {"name": "replication_status", "regex": r"ReplicationStatus\s+:\s+(\S+)", "group": 1},
-            {"name": "replay_backlog_us", "regex": r"replayBacklog\s+:\s+(\d+)\s+microseconds", "group": 1},
-            {"name": "replay_backlog_bytes", "regex": r"replayBacklogSize\s+:\s+(\d+)\s+bytes", "group": 1},
-            {"name": "ssl_active", "regex": r"SSLActive\s+:\s+(true|false)", "group": 1},
-            {"name": "full_sync", "regex": r"enable_full_sync\s*=\s*(true|false)", "group": 1},
-            {"name": "logshipping_timeout", "regex": r"logshipping_timeout\s*=\s*(\S+)", "group": 1},
+            {
+                "name": "replication_mode",
+                "regex": r"ReplicationMode\s+:\s+(\w+)",
+                "group": 1,
+            },
+            {
+                "name": "operation_mode",
+                "regex": r"OperationMode\s+:\s+(\w+)",
+                "group": 1,
+            },
+            {
+                "name": "replication_status",
+                "regex": r"ReplicationStatus\s+:\s+(\S+)",
+                "group": 1,
+            },
+            {
+                "name": "replay_backlog_us",
+                "regex": r"replayBacklog\s+:\s+(\d+)\s+microseconds",
+                "group": 1,
+            },
+            {
+                "name": "replay_backlog_bytes",
+                "regex": r"replayBacklogSize\s+:\s+(\d+)\s+bytes",
+                "group": 1,
+            },
+            {
+                "name": "ssl_active",
+                "regex": r"SSLActive\s+:\s+(true|false)",
+                "group": 1,
+            },
+            {
+                "name": "full_sync",
+                "regex": r"enable_full_sync\s*=\s*(true|false)",
+                "group": 1,
+            },
+            {
+                "name": "logshipping_timeout",
+                "regex": r"logshipping_timeout\s*=\s*(\S+)",
+                "group": 1,
+            },
             {"name": "not_hana_node", "regex": r"(NOT_HANA_NODE)", "group": 1},
         ],
     }
@@ -234,15 +289,32 @@ class TestHanaSrDetail:
 
 # ── CHK_HANA_LANDSCAPE tests ─────────────────────────────────────────
 
+
 class TestHanaLandscape:
     PARSER = {
         "type": "regex",
         "multiline": True,
         "search_patterns": [
-            {"name": "landscape_host", "regex": r"^\|\s+(\S+)\s+\|\s+(yes|no)\s+\|\s+(\w+)\s+\|", "group": 1},
-            {"name": "host_status", "regex": r"^\|\s+\S+\s+\|\s+(?:yes|no)\s+\|\s+(\w+)\s+\|", "group": 1},
-            {"name": "second_host", "regex": r"^\|\s+\S+\s+\|\s+(?:yes|no)\s+\|[^\n]+\n\|\s+(\S+)\s+\|\s+(?:yes|no)\s+\|", "group": 1},
-            {"name": "overall_status", "regex": r"overall host status:\s+(\w+)", "group": 1},
+            {
+                "name": "landscape_host",
+                "regex": r"^\|\s+(\S+)\s+\|\s+(yes|no)\s+\|\s+(\w+)\s+\|",
+                "group": 1,
+            },
+            {
+                "name": "host_status",
+                "regex": r"^\|\s+\S+\s+\|\s+(?:yes|no)\s+\|\s+(\w+)\s+\|",
+                "group": 1,
+            },
+            {
+                "name": "second_host",
+                "regex": r"^\|\s+\S+\s+\|\s+(?:yes|no)\s+\|[^\n]+\n\|\s+(\S+)\s+\|\s+(?:yes|no)\s+\|",
+                "group": 1,
+            },
+            {
+                "name": "overall_status",
+                "regex": r"overall host status:\s+(\w+)",
+                "group": 1,
+            },
             {"name": "hana_host_count", "regex": r"HANA_HOST_COUNT=(\d+)", "group": 1},
             {"name": "hana_topology", "regex": r"HANA_TOPOLOGY=(\S+)", "group": 1},
             {"name": "not_hana_node", "regex": r"(NOT_HANA_NODE)", "group": 1},
@@ -281,7 +353,9 @@ class TestHanaLandscape:
         assert result["landscape_host"] is None
 
     def test_host_error_status(self):
-        error_landscape = LANDSCAPE_SCALE_UP.replace("| ok     |", "| error  |").replace("overall host status: ok", "overall host status: error")
+        error_landscape = LANDSCAPE_SCALE_UP.replace("| ok     |", "| error  |").replace(
+            "overall host status: ok", "overall host status: error"
+        )
         result = _parse(error_landscape, self.PARSER)
         assert result["host_status"] == "error"
         assert result["overall_status"] == "error"
@@ -305,7 +379,9 @@ class TestHanaLandscape:
 
     def test_validation_error_status_fails(self):
         engine = RulesEngine()
-        error_landscape = LANDSCAPE_SCALE_UP.replace("| ok     |", "| error  |").replace("overall host status: ok", "overall host status: error")
+        error_landscape = LANDSCAPE_SCALE_UP.replace("| ok     |", "| error  |").replace(
+            "overall host status: ok", "overall host status: error"
+        )
         parsed = _parse(error_landscape, self.PARSER)
         passed, msg, pass_msg = engine._evaluate_expectation(parsed, self.STATUS_EXPECTATION)
         assert passed is False
@@ -364,8 +440,16 @@ class TestAlertFencing:
         "type": "regex",
         "multiline": True,
         "search_patterns": [
-            {"name": "alert_config", "regex": "(Alerts:|alert|SAPHanaSR-alert)", "group": 0},
-            {"name": "fence_config", "regex": "(stonith|fence_|fencing-topology|Started)", "group": 0},
+            {
+                "name": "alert_config",
+                "regex": "(Alerts:|alert|SAPHanaSR-alert)",
+                "group": 0,
+            },
+            {
+                "name": "fence_config",
+                "regex": "(stonith|fence_|fencing-topology|Started)",
+                "group": 0,
+            },
             {"name": "no_alerts", "regex": "NO_ALERTS", "group": 0},
         ],
     }
@@ -459,7 +543,11 @@ class TestNodeStatusStandby:
             {"name": "offline_nodes", "regex": "(OFFLINE|Offline:.*\\S)", "group": 0},
             {"name": "standby_nodes", "regex": "(standby|Standby:.*\\S)", "group": 0},
             {"name": "online_nodes", "regex": "(Online|online)", "group": 0},
-            {"name": "standby_node_list", "regex": "STANDBY_NODE_LIST=(.*)", "group": 1},
+            {
+                "name": "standby_node_list",
+                "regex": "STANDBY_NODE_LIST=(.*)",
+                "group": 1,
+            },
         ],
     }
 

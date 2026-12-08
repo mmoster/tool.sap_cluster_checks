@@ -6,7 +6,6 @@ the archive is authoritative; the filename is only a fallback (node
 name = segment between 'sosreport-' and the numeric case ID).
 """
 
-import os
 from types import SimpleNamespace
 
 from tool.sap_cluster_checks.access.sosreport_discovery import (

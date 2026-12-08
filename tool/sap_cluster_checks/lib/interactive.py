@@ -489,7 +489,10 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
     # Always offer the option to fetch SOSreports from a cluster
     if seed_hosts:
         options.append(
-            ("f", f"Fetch SOSreports from cluster (using {seed_hosts[0]} to discover all nodes)")
+            (
+                "f",
+                f"Fetch SOSreports from cluster (using {seed_hosts[0]} to discover all nodes)",
+            )
         )
     else:
         options.append(("f", "Fetch SOSreports from cluster (enter one node to discover all)"))
@@ -610,7 +613,11 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
                 ).strip()
             if host:
                 output_dir = scan_dir if scan_dir != "." else None
-                return {"action": "fetch_sosreports", "seed_node": host, "output_dir": output_dir}
+                return {
+                    "action": "fetch_sosreports",
+                    "seed_node": host,
+                    "output_dir": output_dir,
+                }
         except (EOFError, KeyboardInterrupt):
             pass
         return None

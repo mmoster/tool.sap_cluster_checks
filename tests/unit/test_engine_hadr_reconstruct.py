@@ -58,13 +58,16 @@ class TestReconstructHadrFromExtras:
         packages = "resource-agents-sap-hana-0.162.3-1.el9.noarch\n"
         rhel = "Red Hat Enterprise Linux release 9.4 (Plow)\n"
 
-        _create_extras_files(extras_dir, {
-            "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": global_ini,
-            "cat_.etc.sudoers.d.20-saphana_.etc.sudoers.d.*sap*_.etc.sudoers.d.*hana*": sudoers,
-            "ls_.usr.share.sap-hana-ha.HanaSR.py_.usr.share.SAPHanaSR.SAPHanaSR.py": provider_ls,
-            "rpm_-q_sap-hana-ha_resource-agents-sap-hana_resource-agents-sap-hana-scaleout": packages,
-            "cat_.etc.redhat-release": rhel,
-        })
+        _create_extras_files(
+            extras_dir,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": global_ini,
+                "cat_.etc.sudoers.d.20-saphana_.etc.sudoers.d.*sap*_.etc.sudoers.d.*hana*": sudoers,
+                "ls_.usr.share.sap-hana-ha.HanaSR.py_.usr.share.SAPHanaSR.SAPHanaSR.py": provider_ls,
+                "rpm_-q_sap-hana-ha_resource-agents-sap-hana_resource-agents-sap-hana-scaleout": packages,
+                "cat_.etc.redhat-release": rhel,
+            },
+        )
 
         engine = self._make_engine(tmp_path)
         result = engine._reconstruct_hadr_from_extras("node1")
@@ -87,10 +90,13 @@ class TestReconstructHadrFromExtras:
         sos_dir = tmp_path / "sosreport-node1-12345"
         extras_dir = sos_dir / "sos_commands" / "sos_extras" / "sap_hana_ha"
 
-        _create_extras_files(extras_dir, {
-            "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
-            "cat_.etc.redhat-release": "Red Hat Enterprise Linux release 9.4\n",
-        })
+        _create_extras_files(
+            extras_dir,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
+                "cat_.etc.redhat-release": "Red Hat Enterprise Linux release 9.4\n",
+            },
+        )
 
         engine = self._make_engine(tmp_path)
         result = engine._reconstruct_hadr_from_extras("node1")
@@ -130,10 +136,13 @@ class TestReconstructHadrFromExtras:
         sos_dir = tmp_path / "sosreport-node1-12345"
         extras_dir = sos_dir / "sos_commands" / "sos_extras" / "sap_hana_ha"
 
-        _create_extras_files(extras_dir, {
-            "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nfirst = yes\n",
-            "cat_.usr.sap.S4D.SYS.global.hdb.custom.config.global.ini": "[trace]\nsecond = yes\n",
-        })
+        _create_extras_files(
+            extras_dir,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nfirst = yes\n",
+                "cat_.usr.sap.S4D.SYS.global.hdb.custom.config.global.ini": "[trace]\nsecond = yes\n",
+            },
+        )
 
         engine = self._make_engine(tmp_path)
         result = engine._reconstruct_hadr_from_extras("node1")
@@ -152,9 +161,12 @@ class TestReconstructWithSosreportDirectory:
         extras_dir = sos_dir / "sos_commands" / "sos_extras" / "sap_hana_ha"
         (sos_dir / "etc").mkdir(parents=True)
 
-        _create_extras_files(extras_dir, {
-            "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\ntest = ok\n",
-        })
+        _create_extras_files(
+            extras_dir,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\ntest = ok\n",
+            },
+        )
 
         engine = RulesEngine(
             access_config={

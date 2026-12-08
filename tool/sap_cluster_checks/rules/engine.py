@@ -300,7 +300,10 @@ class RulesEngine:
     CIB_PATH = "/var/lib/pacemaker/cib/cib.xml"
 
     def __init__(
-        self, rules_path: str = None, access_config: dict = None, strict_mode: bool = False
+        self,
+        rules_path: str = None,
+        access_config: dict = None,
+        strict_mode: bool = False,
     ):
         self.rules_path = Path(rules_path) if rules_path else Path(self.DEFAULT_RULES_PATH)
         self.access_config = access_config or {}
@@ -311,9 +314,9 @@ class RulesEngine:
         self._cluster_running: Dict[str, bool] = {}
         self._cib_available: Dict[str, bool] = {}
         # Track data source information
-        self._access_methods_used: Dict[str, str] = (
-            {}
-        )  # node -> method (ssh, sosreport, local, ansible)
+        self._access_methods_used: Dict[
+            str, str
+        ] = {}  # node -> method (ssh, sosreport, local, ansible)
         self._used_cib_xml: bool = False  # True if sos_cmd with cib.xml was used
         # Nodes that mixed live and archive data for different checks
         self._mixed_fallback_nodes: set = set()
@@ -350,15 +353,11 @@ class RulesEngine:
         """
         with self._methods_lock:
             current = self._access_methods_used.get(node)
-            if current is None or self._METHOD_PRIORITY.get(
-                method, 0
-            ) >= self._METHOD_PRIORITY.get(current, 0):
-                self._access_methods_used[node] = method
-            if (
-                current is not None
-                and current != method
-                and "sosreport" in (current, method)
+            if current is None or self._METHOD_PRIORITY.get(method, 0) >= self._METHOD_PRIORITY.get(
+                current, 0
             ):
+                self._access_methods_used[node] = method
+            if current is not None and current != method and "sosreport" in (current, method):
                 self._mixed_fallback_nodes.add(node)
 
     def get_hana_resource_state(self) -> str:
@@ -389,11 +388,13 @@ class RulesEngine:
         skipped = sum(1 for r in self.results if r.status == CheckStatus.SKIPPED)
         errors = sum(1 for r in self.results if r.status == CheckStatus.ERROR)
         critical_failures = [
-            r for r in self.results
+            r
+            for r in self.results
             if r.status == CheckStatus.FAILED and r.severity == Severity.CRITICAL
         ]
         warnings = [
-            r for r in self.results
+            r
+            for r in self.results
             if r.status == CheckStatus.FAILED and r.severity in (Severity.WARNING, Severity.INFO)
         ]
         return {
@@ -584,14 +585,21 @@ class RulesEngine:
         Only transforms commands that can work with -f flag.
         """
         # Commands that support -f flag for offline queries
-        pcs_offline_cmds = ["pcs property", "pcs resource", "pcs stonith", "pcs constraint"]
+        pcs_offline_cmds = [
+            "pcs property",
+            "pcs resource",
+            "pcs stonith",
+            "pcs constraint",
+        ]
 
         for pcs_cmd in pcs_offline_cmds:
             if pcs_cmd in cmd:
                 # Insert -f cib.xml after 'pcs'
                 # Handle: pcs property -> pcs -f /path/cib.xml property
                 # Also handle: pcs resource config -> pcs -f /path/cib.xml resource config
-                transformed = cmd.replace(pcs_cmd, f"pcs -f {self.CIB_PATH} {pcs_cmd.split()[1]}", 1)
+                transformed = cmd.replace(
+                    pcs_cmd, f"pcs -f {self.CIB_PATH} {pcs_cmd.split()[1]}", 1
+                )
                 return transformed
 
         return None  # Command cannot be transformed
@@ -1285,9 +1293,7 @@ class RulesEngine:
         """
         nodes = self.access_config.get("nodes", {})
         node_info = nodes.get(node, {})
-        sos_base = node_info.get("sosreport_path") or self.access_config.get(
-            "sosreport_directory"
-        )
+        sos_base = node_info.get("sosreport_path") or self.access_config.get("sosreport_directory")
         if not sos_base:
             return None
 
@@ -1665,9 +1671,7 @@ class RulesEngine:
         # If sos_path failed/missing, try sos_cmd (pcs -f cib.xml fallback)
         if not success or (success and output.strip().startswith("Error:")):
             if sos_cmd and sos_cmd_file:
-                cmd_success, cmd_output = self._run_sos_cmd(
-                    sos_cmd, sos_cmd_file, node, sos_base
-                )
+                cmd_success, cmd_output = self._run_sos_cmd(sos_cmd, sos_cmd_file, node, sos_base)
                 if cmd_success and cmd_output.strip():
                     success, output = cmd_success, cmd_output
                     # Only mark as used_cib_xml if a sos_path was defined but
@@ -1708,7 +1712,12 @@ class RulesEngine:
         return None
 
     def _run_check_on_node(  # pylint: disable=unknown-option-value,too-many-positional-arguments
-        self, rule: RuleDefinition, node: str, method: str, user: str = None, sos_base: str = None
+        self,
+        rule: RuleDefinition,
+        node: str,
+        method: str,
+        user: str = None,
+        sos_base: str = None,
     ) -> CheckResult:
         """Run a single check on a specific node.
 
@@ -1726,7 +1735,12 @@ class RulesEngine:
         return result
 
     def _run_check_on_node_impl(  # pylint: disable=unknown-option-value,too-many-positional-arguments
-        self, rule: RuleDefinition, node: str, method: str, user: str = None, sos_base: str = None
+        self,
+        rule: RuleDefinition,
+        node: str,
+        method: str,
+        user: str = None,
+        sos_base: str = None,
     ) -> CheckResult:
         """Run a single check on a specific node."""
         source_defs = rule.source_definitions
@@ -1793,7 +1807,7 @@ class RulesEngine:
                     description=rule.description,
                     status=CheckStatus.SKIPPED,
                     severity=Severity.INFO,
-                    message=f"Data not available in SOSreport",
+                    message="Data not available in SOSreport",
                     node=node,
                 )
             else:
@@ -2129,9 +2143,7 @@ class RulesEngine:
                 missing_packages = []  # Package exists on some nodes but not others
                 version_diffs = []  # Same package, different versions
                 critical_mismatches = []  # Non-SAP-HANA package mismatches (always report)
-                sap_hana_mismatches = (
-                    []
-                )  # SAP HANA package mismatches (may be expected on majority maker)
+                sap_hana_mismatches = []  # SAP HANA package mismatches (may be expected on majority maker)
 
                 for m in mismatches:
                     key = m["key"]
@@ -2230,4 +2242,3 @@ class RulesEngine:
                     )
 
         return results
-
