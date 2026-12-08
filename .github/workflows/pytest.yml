@@ -15,7 +15,10 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not ubuntu-latest (26.04): actions/setup-python has no
+    # Python 3.9 builds for the 26.04 runner generation, and 3.9 stays in
+    # the matrix because RHEL 8 (python39 AppStream) is a supported platform.
+    runs-on: ubuntu-24.04
     name: pytest (py${{ matrix.python }})
     strategy:
       fail-fast: false
