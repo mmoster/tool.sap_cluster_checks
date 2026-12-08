@@ -137,6 +137,11 @@ class SOSReportDiscoveryMixin:
                 if not hostname:
                     match = re.match(r"^sosreport-(.+?)-\d{5,}-", item)
                     hostname = match.group(1) if match else None
+                if not hostname:
+                    # sos 4.x + --label naming has no 5-digit case ID and
+                    # cannot split host from label in the filename; the
+                    # crm_report collector config names the collecting node
+                    hostname = self._hostname_from_crm_report(item_path)
                 if hostname:
                     sosreports[hostname] = item_path
                     print(f"  Found: {hostname} -> {item}")
@@ -159,6 +164,30 @@ class SOSReportDiscoveryMixin:
             self._check_sosreport_extended_data(sosreports)
 
         return sosreports
+
+    @staticmethod
+    def _hostname_from_crm_report(item_path: str):
+        """Extract the collecting node from a crm_report 'collector' file.
+
+        sos 4.x archives collected with a minimal plugin set lack
+        etc/hostname (no host plugin), and a --label in the run makes the
+        filename ambiguous. The crm_report collector config records
+        REPORT_TARGET/REPORT_MASTER - the node the report was collected
+        on. Returns None when no collector file exists.
+        """
+        for collector in sorted(
+            Path(item_path).glob("sos_commands/pacemaker/crm_report*/collector")
+        ):
+            try:
+                content = collector.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            match = re.search(r'REPORT_TARGET="([^"]+)"', content) or re.search(
+                r'REPORT_MASTER="([^"]+)"', content
+            )
+            if match:
+                return match.group(1).split(".")[0]
+        return None
 
     def _check_sosreport_extended_data(self, sosreports: Dict[str, str]) -> None:
         """
