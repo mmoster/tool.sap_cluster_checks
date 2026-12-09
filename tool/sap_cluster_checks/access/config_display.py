@@ -78,12 +78,12 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
                     print("  ./sap_cluster_checks.py hana01")
                 return False
 
-    print("\n" + "=" * 60)
+    print("\n" + "=" * 63)
     if cluster_name:
         print(f" SAP Cluster Health Check - Cluster: {cluster_name}")
     else:
         print(" SAP Cluster Health Check - Configuration")
-    print("=" * 60)
+    print("=" * 63)
     print(f"Config file: {config_path}")
 
     # Show clusters (filtered if cluster_name specified)
