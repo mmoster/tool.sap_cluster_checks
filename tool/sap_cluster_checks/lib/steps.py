@@ -467,7 +467,11 @@ def post_pacemaker_phase1(check, results: list):
     for r in results:
         if r.check_id in ("CHK_MAJORITY_MAKER", "CHK_CLUSTER_TYPE") and r.details:
             parsed = r.details.get("parsed", {})
-            mm_node = parsed.get("majority_maker_node")
+            # Live runs carry the explicit marker; SOSreport analysis
+            # falls back to the first SAPHana avoid constraint
+            mm_node = parsed.get("majority_maker_node") or parsed.get(
+                "majority_maker_constraint_node"
+            )
             if mm_node and mm_node not in check.majority_makers:
                 check.majority_makers.append(mm_node)
                 check._debug_print(f"Majority maker detected ({r.check_id}): {mm_node}")

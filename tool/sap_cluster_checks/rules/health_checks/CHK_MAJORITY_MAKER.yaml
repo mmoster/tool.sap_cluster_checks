@@ -50,10 +50,18 @@ parser:
   multiline: true
   search_patterns:
     - name: majority_maker_node
-      # live_cmd: "majority_maker_node=<hostname>"; SOSreport pcs_config: "avoids node '<hostname>'"
-      regex: "(?:majority_maker_node=(\\S+)|avoids node '([^']+)')"
+      # live_cmd echoes "majority_maker_node=<hostname>" - a single value.
+      # Never find_all: the live output also dumps the raw location
+      # constraints below the marker, and joining them produced
+      # malformed multi-node strings ("ndc1hana03, ndc2hana03").
+      regex: "majority_maker_node=(\\S+)"
       group: 1
-      find_all: true
+    - name: majority_maker_constraint_node
+      # SOSreport pcs_config has no marker line; the first SAPHana avoid
+      # constraint identifies the excluded node. Non-SAPHana avoids
+      # (e.g. VIP constraints against removed nodes) must not match.
+      regex: "'[^']*SAPHana[^']*'[^\\n]*avoids node '([^']+)'"
+      group: 1
     - name: detection_method
       regex: "detection_method=(\\S+)"
       group: 1
