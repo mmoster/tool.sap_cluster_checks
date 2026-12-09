@@ -1552,12 +1552,20 @@ class RulesEngine:
                     node=node,
                 )
             else:
+                detail = (
+                    output[:500].strip()
+                    if output and output.strip()
+                    else (
+                        "command produced no output (service down or command "
+                        "unavailable on this node)"
+                    )
+                )
                 return CheckResult(
                     check_id=rule.check_id,
                     description=rule.description,
                     status=CheckStatus.ERROR,
                     severity=Severity[rule.severity],
-                    message=f"Failed to get data: {output[:500]}",
+                    message=f"Failed to get data: {detail}",
                     node=node,
                 )
 
