@@ -50,8 +50,12 @@ source_definitions:
     fi
     echo "=== SR_TOPOLOGY_ATTR ===";
     # CIB attribute set by the SAPHanaTopology RA - independent of node
-    # states (standby/secondary down does not affect it)
+    # states (standby/secondary down does not affect it).
+    # SAPHanaSR-showAttr is not available on all configurations (package-
+    # dependent); the live CIB file is the fallback. Best effort only -
+    # neither source being present just yields "none".
     SR_TOPOLOGY=$(SAPHanaSR-showAttr 2>/dev/null | awk '$1 == "global" {print $NF}' | head -1);
+    [ -z "$SR_TOPOLOGY" ] && SR_TOPOLOGY=$(grep -oP 'name="hana_\w+_glob_topology" value="\K\w+"' /var/lib/pacemaker/cib/cib.xml 2>/dev/null | head -1);
     if [ -n "$SR_TOPOLOGY" ]; then
       echo "sr_topology_attr=$SR_TOPOLOGY";
     else
