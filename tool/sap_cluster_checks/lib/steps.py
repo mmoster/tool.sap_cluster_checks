@@ -1189,9 +1189,29 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                 "unmanaged",
                 "maintenance",
             )
+            # Cluster-wide maintenance mode (finding 7): the check result
+            # exists now that CHK_MAINTENANCE_MODE is dispatched - show a
+            # dedicated box instead of the plain HEALTHY one
+            cluster_maintenance = any(
+                r.check_id == "CHK_MAINTENANCE_MODE"
+                and r.status == CheckStatus.FAILED
+                and r.node
+                and "(cluster)" in str(r.node)
+                for r in check.check_results
+            )
             print()
             print("=" * 63)
-            if resources_not_managed:
+            if cluster_maintenance:
+                print("  ╔═══════════════════════════════════════════════════════╗")
+                print("  ║                                                       ║")
+                print("  ║      ⚠  CLUSTER IN MAINTENANCE MODE  ⚠               ║")
+                print("  ║                                                       ║")
+                print("  ║     Cluster-wide maintenance mode is ACTIVE.          ║")
+                print("  ║     Automatic recovery is disabled; results may       ║")
+                print("  ║     not reflect the operational state.                ║")
+                print("  ║                                                       ║")
+                print("  ╚═══════════════════════════════════════════════════════╝")
+            elif resources_not_managed:
                 state_descriptions = {
                     "maintenance": "is in maintenance mode",
                     "unmanaged": "is in unmanaged state",

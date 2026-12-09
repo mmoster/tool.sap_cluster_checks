@@ -24,9 +24,8 @@ README_FILE = REPO_ROOT / "README.md"
 # Extend this list ONLY with a comment explaining why the check is not
 # dispatched (see the known follow-ups in the project memory).
 KNOWN_UNDISPATCHED = {
-    # Pre-existing TSC orphans from before the consolidation; not wired
+    # Pre-existing TSC orphan from before the consolidation; not wired
     # into the dispatch manifest yet.
-    "CHK_MAINTENANCE_MODE",
     "CHK_SBD_WATCHDOG",
 }
 
