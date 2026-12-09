@@ -942,6 +942,46 @@ def step_generate_report(check) -> bool:
     return True
 
 
+INSTALL_STEP_KEYS = [
+    ("subscription", "subscription_registered"),
+    ("repos", "repos_enabled"),
+    ("packages", "packages_installed"),
+    ("pcsd", "pcsd_running"),
+    ("cluster", "cluster_configured"),
+    ("stonith", "stonith_configured"),
+    ("hana_resources", "hana_resources"),
+]
+
+
+def evaluate_install_steps(install_status: dict) -> tuple:
+    """Pure: evaluate the 7 installation steps from a status dict.
+
+    Distinguishes three states per step (finding 19): True (done),
+    False (definitively missing), None (could not be determined - e.g.
+    the single-node status probe returned early). Unknown steps are
+    NOT reported as missing; the old code counted them as missing and
+    claimed 'Installation incomplete (0/7) ... Missing: subscription,
+    repos, packages, ...' while -i showed everything OK.
+
+    Returns (steps_done, missing_steps, unknown_count).
+    """
+    steps_done = 0
+    missing_steps = []
+    unknown_count = 0
+    for label, key in INSTALL_STEP_KEYS:
+        value = install_status.get(key)
+        if value:
+            steps_done += 1
+        elif value is False:
+            if key == "stonith_configured" and install_status.get("stonith_disabled"):
+                missing_steps.append("stonith (device disabled!)")
+            else:
+                missing_steps.append(label)
+        else:
+            unknown_count += 1
+    return steps_done, missing_steps, unknown_count
+
+
 def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = None) -> int:
     """
     Run all health checks in sequence.
@@ -1372,43 +1412,13 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
     steps_done = 0
     steps_total = 7
     missing_steps = []
+    unknown_steps = 0
     install_status = {}
     if not needs_install:
         try:
             install_status = check.check_install_status()
-            steps_done = sum(
-                1
-                for v in [
-                    install_status.get("subscription_registered"),
-                    install_status.get("repos_enabled"),
-                    install_status.get("packages_installed"),
-                    install_status.get("pcsd_running"),
-                    install_status.get("cluster_configured"),
-                    install_status.get("stonith_configured"),
-                    install_status.get("hana_resources"),
-                ]
-                if v
-            )
-            install_complete = steps_done >= steps_total
-
-            # Build list of missing steps
-            if not install_status.get("subscription_registered"):
-                missing_steps.append("subscription")
-            if not install_status.get("repos_enabled"):
-                missing_steps.append("repos")
-            if not install_status.get("packages_installed"):
-                missing_steps.append("packages")
-            if not install_status.get("pcsd_running"):
-                missing_steps.append("pcsd")
-            if not install_status.get("cluster_configured"):
-                missing_steps.append("cluster")
-            if not install_status.get("stonith_configured"):
-                if install_status.get("stonith_disabled"):
-                    missing_steps.append("stonith (device disabled!)")
-                else:
-                    missing_steps.append("stonith")
-            if not install_status.get("hana_resources"):
-                missing_steps.append("hana_resources")
+            steps_done, missing_steps, unknown_steps = evaluate_install_steps(install_status)
+            install_complete = steps_done >= steps_total and not unknown_steps
         except Exception:
             pass
 
@@ -1420,6 +1430,8 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             )
             if missing_steps:
                 print(f"          Missing: {', '.join(missing_steps)}")
+            if unknown_steps:
+                print(f"          ({unknown_steps} step(s) could not be determined)")
             print("          Run ./sap_cluster_checks.py -i to see remaining steps.")
         else:
             print("\n[WARNING] Some health checks FAILED. Review report for details.")
@@ -1430,6 +1442,8 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         )
         if missing_steps:
             print(f"             Missing: {', '.join(missing_steps)}")
+        if unknown_steps:
+            print(f"             ({unknown_steps} step(s) could not be determined)")
         print("             Run ./sap_cluster_checks.py -i to see remaining steps.")
         return 2
     if has_skipped:
