@@ -15,7 +15,7 @@ enabled: true
 source_definitions:
   live_cmd: |
     echo "=== NODES ===" && crm_node -l 2>/dev/null | wc -l && crm_node -l 2>/dev/null;
-    echo "=== HANA_RESOURCES ===" && pcs resource show 2>/dev/null | grep -E 'SAPHana|SAPHanaController|SAPHanaTopology' || crm_mon -1 2>/dev/null | grep -E 'SAPHana|SAPHanaController' || cat /var/lib/pacemaker/cib/cib.xml 2>/dev/null | grep -oE 'SAPHana[^"]*' | head -1;
+    echo "=== HANA_RESOURCES ===" && pcs resource status 2>/dev/null | grep -E 'SAPHana|SAPHanaController|SAPHanaTopology' || pcs resource show 2>/dev/null | grep -E 'SAPHana|SAPHanaController|SAPHanaTopology' || crm_mon -1 -A -n -r 2>/dev/null | grep -E 'SAPHana|SAPHanaController' || cat /var/lib/pacemaker/cib/cib.xml 2>/dev/null | grep -oE 'SAPHana[^"]*' | head -1;
     echo "=== CLONE_MAX ===" && (pcs resource config 2>/dev/null | grep -B10 -A10 'SAPHanaController\|type=SAPHana[^A-Za-z]\|SAPHana_' | grep -E 'clone-max' | head -1 || cat /var/lib/pacemaker/cib/cib.xml 2>/dev/null | grep -oE 'clone-max.*value="[0-9]+"' | grep -oE '[0-9]+' | head -1 | sed 's/^/clone-max=/') || echo "clone-max=2";
     echo "=== MAJORITY_MAKER ===";
     # Detect majority maker by: 1) name pattern, 2) resource pattern constraint, 3) per-resource constraints
@@ -155,10 +155,18 @@ parser:
       regex: "(qdevice|Qdevice)"
       group: 0
     - name: majority_maker_node
-      # live_cmd: "majority_maker_node=<hostname>"; SOSreport pcs_config: "avoids node '<hostname>'"
-      regex: "(?:majority_maker_node=(\\S+)|avoids node '([^']+)')"
+      # live_cmd echoes "majority_maker_node=<hostname> (by ...)" - a single
+      # value. Never find_all: the live output also dumps the raw location
+      # constraints below the marker, and joining them produced malformed
+      # multi-node strings ("ndc1hana03, ndc2hana03").
+      regex: "majority_maker_node=(\\S+)"
       group: 1
-      find_all: true
+    - name: majority_maker_constraint_node
+      # SOSreport pcs_config has no marker line; the first SAPHana avoid
+      # constraint identifies the excluded node. Non-SAPHana avoids
+      # (e.g. VIP constraints against removed nodes) must not match.
+      regex: "'[^']*SAPHana[^']*'[^\\n]*avoids node '([^']+)'"
+      group: 1
     # Parse hdbnsutil -sr_state output for host count per site
     # site_<NAME>_hosts=<count> from HOSTS_PER_SITE section
     - name: site_hosts_count
