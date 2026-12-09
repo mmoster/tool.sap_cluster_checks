@@ -107,3 +107,44 @@ class TestOutputMessageConsistency:
             "Found '(s)' suffix in output messages - use plural 'sosreports' instead:\n"
             + "\n".join(violations)
         )
+
+
+class TestSelectSosreportNodes:
+    """Node exclusion for sosreport collection (finding 22)."""
+
+    NODES = ["dc1hana01", "dc1hana02", "dc3mm", "dc2hana01"]
+
+    def _select(self, monkeypatch, answer):
+        import builtins
+        from tool.sap_cluster_checks.access.sosreport_ops import _select_sosreport_nodes
+
+        monkeypatch.setattr(builtins, "input", lambda *a, **k: answer)
+        return _select_sosreport_nodes(list(self.NODES))
+
+    def test_empty_input_keeps_all(self, monkeypatch, capsys):
+        assert self._select(monkeypatch, "") == self.NODES
+
+    def test_all_keeps_every_node(self, monkeypatch, capsys):
+        assert self._select(monkeypatch, "all") == self.NODES
+
+    def test_exclude_majority_maker_by_number(self, monkeypatch, capsys):
+        selected = self._select(monkeypatch, "3")
+        assert selected == ["dc1hana01", "dc1hana02", "dc2hana01"]
+
+    def test_exclude_multiple(self, monkeypatch, capsys):
+        selected = self._select(monkeypatch, "2, 4")
+        assert selected == ["dc1hana01", "dc3mm"]
+
+    def test_invalid_numbers_keep_all(self, monkeypatch, capsys):
+        assert self._select(monkeypatch, "9 x") == self.NODES
+
+    def test_eof_keeps_all(self, monkeypatch, capsys):
+        import builtins
+
+        def eof(*a, **k):
+            raise EOFError()
+
+        monkeypatch.setattr(builtins, "input", eof)
+        from tool.sap_cluster_checks.access.sosreport_ops import _select_sosreport_nodes
+
+        assert _select_sosreport_nodes(list(self.NODES)) == self.NODES
