@@ -105,9 +105,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         """
         Main discovery routine - discovers all access methods using multithreading.
         """
-        print("=" * 60)
+        print("=" * 63)
         print("SAP Pacemaker Cluster - Access Discovery")
-        print("=" * 60)
+        print("=" * 63)
 
         # Handle local mode - running on the cluster node itself
         if self.local_mode:
@@ -128,9 +128,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
 
                 if len(clusters) > 1:
                     # Multiple clusters detected - prompt for selection
-                    print("\n" + "=" * 60)
+                    print("\n" + "=" * 63)
                     print(" Multiple clusters detected in SOSreports")
-                    print("=" * 60)
+                    print("=" * 63)
                     # Default to the cluster containing CLI-specified nodes
                     default_cluster = None
                     if self.hosts_file and os.path.exists(self.hosts_file):
@@ -525,9 +525,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                     clusters_for_selection[cname] = {"nodes": nodes_dict}
 
             if len(clusters_for_selection) > 1:
-                print("\n" + "=" * 60)
+                print("\n" + "=" * 63)
                 print(" Multiple clusters discovered from hosts")
-                print("=" * 60)
+                print("=" * 63)
                 # Default to the cluster containing CLI-specified nodes
                 default_cluster = None
                 if file_hosts:
@@ -621,9 +621,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
 
     def _print_summary(self):
         """Print discovery summary."""
-        print("\n" + "=" * 60)
+        print("\n" + "=" * 63)
         print("Discovery Summary")
-        print("=" * 60)
+        print("=" * 63)
 
         total = len(self.config.nodes)
         local_count = sum(
@@ -715,9 +715,9 @@ def main():
     try:
         discovery.discover_all()
         # Show the saved config at the end
-        print("\n" + "-" * 60)
+        print("\n" + "-" * 63)
         print("Saved Configuration:")
-        print("-" * 60)
+        print("-" * 63)
         show_config(config_path)
     except KeyboardInterrupt:
         print("\nDiscovery interrupted. Saving partial results...")
