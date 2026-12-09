@@ -77,7 +77,9 @@ def show_interactive_menu(ctx):
         else:
             print("\n  No response, exiting.")
         return "q"
-    except (EOFError, KeyboardInterrupt):
+    except (EOFError, KeyboardInterrupt, ValueError, OSError):
+        # ValueError/OSError covers io.UnsupportedOperation: pytest and
+        # pipelines replace stdin with pseudofiles select() cannot handle
         return "q"
 
 
