@@ -441,9 +441,11 @@ CLUSTER_NAME=$({sudo_prefix}crm_attribute -G -n cluster-name -q 2>/dev/null)
 echo "CLUSTER_NAME=$CLUSTER_NAME"
 
 # Get cluster nodes (try multiple methods)
+# crm_node -l lists ALL members (online + standby); the pcs 'Online:'
+# line alone skips standby nodes, which then got no sosreport (finding 21)
 NODES=""
-NODES=$({sudo_prefix}pcs status nodes 2>/dev/null | grep -oP 'Online:\\s*\\K.*' | tr -d '[]' | tr ' ' '\\n' | grep -v '^$' | sort -u | tr '\\n' ' ')
-[ -z "$NODES" ] && NODES=$({sudo_prefix}crm_node -l 2>/dev/null | awk '{{print $2}}' | sort -u | tr '\\n' ' ')
+NODES=$({sudo_prefix}crm_node -l 2>/dev/null | awk '{{print $2}}' | sort -u | tr '\\n' ' ')
+[ -z "$NODES" ] && NODES=$({sudo_prefix}pcs status nodes 2>/dev/null | grep -oP '(Online|Standby):\\s*\\K.*' | tr -d '[]' | tr ' ' '\\n' | grep -v '^$' | sort -u | tr '\\n' ' ')
 [ -z "$NODES" ] && NODES=$(grep -oP 'ring0_addr:\\s*\\K\\S+' /etc/corosync/corosync.conf 2>/dev/null | tr '\\n' ' ')
 [ -z "$NODES" ] && NODES=$(grep -oP 'name:\\s*\\K\\S+' /etc/corosync/corosync.conf 2>/dev/null | grep -v '^$' | tr '\\n' ' ')
 echo "CLUSTER_NODES=$NODES"
@@ -482,6 +484,41 @@ echo "CLUSTER_NODES=$NODES"
         result["error"] = f"Discovery error: {str(e)}"
 
     return result
+
+
+def _select_sosreport_nodes(nodes: list) -> list:
+    """Interactively let the user exclude nodes from sosreport collection.
+
+    Prints a numbered node list; the answer is a comma/space-separated
+    list of numbers to EXCLUDE (e.g. '3' to skip the majority maker).
+    Empty input or 'all' keeps every node. EOF/invalid input keeps all.
+    """
+    print("\n  Nodes for SOSreport collection:")
+    for i, node in enumerate(nodes, 1):
+        print(f"    [{i}] {node}")
+    try:
+        answer = (
+            input(
+                "  Enter numbers to EXCLUDE (comma/space-separated), "
+                "Enter or 'all' to collect from every node: "
+            )
+            .strip()
+            .lower()
+        )
+    except (EOFError, KeyboardInterrupt):
+        return nodes
+    if not answer or answer in ("all", "a"):
+        return nodes
+    exclude = set()
+    for part in answer.replace(",", " ").split():
+        if part.isdigit() and 1 <= int(part) <= len(nodes):
+            exclude.add(int(part))
+    if not exclude:
+        print("  [INFO] No valid node numbers given - collecting from all nodes.")
+        return nodes
+    selected = [n for i, n in enumerate(nodes, 1) if i not in exclude]
+    print(f"  Excluding: {', '.join(nodes[i - 1] for i in sorted(exclude))}")
+    return selected
 
 
 def create_and_fetch_sosreports(
@@ -562,6 +599,14 @@ def create_and_fetch_sosreports(
     if not reachable_nodes:
         print("\n[ERROR] No reachable nodes found. Cannot proceed.")
         return []
+
+    # Node selection (finding 22): SOSreports are large; allow excluding
+    # nodes (e.g. the majority maker) before collecting
+    if interactive and len(reachable_nodes) > 1:
+        reachable_nodes = _select_sosreport_nodes(reachable_nodes)
+        if not reachable_nodes:
+            print("  No nodes selected. Aborting.")
+            return []
 
     print()
 
