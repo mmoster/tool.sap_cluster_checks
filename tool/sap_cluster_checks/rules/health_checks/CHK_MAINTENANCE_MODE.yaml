@@ -17,7 +17,15 @@ source_definitions:
     crm_mon -1 2>/dev/null | grep -i 'maintenance' || echo "no_node_maintenance"
     echo "=== CRM_MON ==="
     crm_mon -1 2>/dev/null | head -5
-  sos_path: "sos_commands/pacemaker/crm_mon_-1"
+  # SOSreport fallback: read the properties and node states from the CIB
+  # (the crm_mon file name varies between sos versions; the cib.xml from
+  # crm_report is stable)
+  sos_cmd: |
+    echo "=== MAINTENANCE ===";
+    pcs -f {file} property config 2>/dev/null | grep -i 'maintenance-mode' || echo "maintenance-mode=false";
+    echo "=== NODE_MAINTENANCE ===";
+    pcs -f {file} status nodes 2>/dev/null | grep -i maintenance || echo "no_node_maintenance";
+  sos_cmd_file: "sos_commands/pacemaker/crm_report/*/cib.xml"
 
 parser:
   type: regex
@@ -27,7 +35,9 @@ parser:
       regex: "maintenance-mode\\s*[=:]\\s*(true)"
       group: 1
     - name: node_maintenance
-      regex: "(maintenance)"
+      # crm_mon node line shape only - must not match the '=== MAINTENANCE ==='
+      # section header or the maintenance-mode property line
+      regex: "Node\\s+\\S+[^\\n]*maintenance"
       group: 0
     - name: no_node_maintenance
       regex: "no_node_maintenance"

@@ -38,6 +38,7 @@ steps:
           - check_id: CHK_SETUP_VALIDATION
           - check_id: CHK_CLONE_CONFIG
           - check_id: CHK_QUORUM_CONFIG
+          - check_id: CHK_MAINTENANCE_MODE
 
   pacemaker:
     name: "Pacemaker/Corosync"
