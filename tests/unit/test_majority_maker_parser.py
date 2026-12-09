@@ -136,3 +136,30 @@ def test_cluster_type_detects_resources_with_stopped_clones():
         "stopped SAPHanaTopology clones must count as HANA resources"
     )
     assert parsed.get("clone_max") == "4"
+
+
+# glob_topology CIB attribute (finding 23): the SAPHanaTopology RA sets
+# hana_<sid>_glob_topology=ScaleOut in the CIB - independent of node
+# states, so it corrects the landscape when all secondaries are in
+# standby and hdbnsutil under-reports the topology.
+CT_WITH_GLOB_TOPOLOGY = """=== NODES ===
+5
+=== HANA_RESOURCES ===
+=== CLONE_MAX ===
+=== MAJORITY_MAKER ===
+none
+=== SR_TOPOLOGY_ATTR ===
+sr_topology_attr=ScaleOut
+=== HDBNSUTIL_SR_STATE ===
+no_sidadm_user
+"""
+
+
+def test_glob_topology_attr_resolves_unknown_landscape():
+    parsed = _parse("CHK_CLUSTER_TYPE.yaml", CT_WITH_GLOB_TOPOLOGY)
+    assert parsed.get("sr_topology_attr") == "ScaleOut"
+
+
+def test_glob_topology_marker_absent_parses_none():
+    parsed = _parse("CHK_CLUSTER_TYPE.yaml", LIVE_RESTRUCTURED)
+    assert parsed.get("sr_topology_attr") is None

@@ -48,6 +48,15 @@ source_definitions:
     else
       echo "none";
     fi
+    echo "=== SR_TOPOLOGY_ATTR ===";
+    # CIB attribute set by the SAPHanaTopology RA - independent of node
+    # states (standby/secondary down does not affect it)
+    SR_TOPOLOGY=$(SAPHanaSR-showAttr 2>/dev/null | awk '$1 == "global" {print $NF}' | head -1);
+    if [ -n "$SR_TOPOLOGY" ]; then
+      echo "sr_topology_attr=$SR_TOPOLOGY";
+    else
+      echo "none";
+    fi
     echo "=== HDBNSUTIL_SR_STATE ===";
     # Get HANA sidadm user - derive from /usr/sap/*/HDB* directory (most reliable)
     # This correctly handles multi-SID setups where DB SID differs from app SID
@@ -120,6 +129,9 @@ source_definitions:
       done;
     fi;
     if [ -n "$MM" ]; then echo "majority_maker_node=$MM (by constraint)"; else echo "none"; fi
+    echo "=== SR_TOPOLOGY_ATTR ===";
+    SR_TOPOLOGY=$(grep -oP 'name="hana_\w+_glob_topology" value="\K\w+"' {file} 2>/dev/null | head -1);
+    if [ -n "$SR_TOPOLOGY" ]; then echo "sr_topology_attr=$SR_TOPOLOGY"; else echo "none"; fi
   sos_cmd_file: "sos_commands/pacemaker/crm_report/*/cib.xml"
 
 parser:
@@ -160,6 +172,12 @@ parser:
       # constraints below the marker, and joining them produced malformed
       # multi-node strings ("ndc1hana03, ndc2hana03").
       regex: "majority_maker_node=(\\S+)"
+      group: 1
+    - name: sr_topology_attr
+      # hana_<sid>_glob_topology CIB attribute (SAPHanaTopology RA):
+      # "ScaleOut" for scale-out clusters. Independent of node states -
+      # standby or stopped secondaries do not affect it.
+      regex: "sr_topology_attr=(\\S+)"
       group: 1
     - name: majority_maker_constraint_node
       # SOSreport pcs_config has no marker line; the first SAPHana avoid
