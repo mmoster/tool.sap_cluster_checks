@@ -47,7 +47,7 @@ def show_interactive_menu(ctx):
     print("\n" + "=" * 63)
     print(" What would you like to do next?")
     print("=" * 63)
-    print("  [1] Show installation status (-i)  [default]")
+    print("  [1] Show installation status (-i)")
     print("  [2] Rerun health check")
     print("  [3] Run on different hosts")
     print("  [4] Show configuration")
@@ -58,15 +58,14 @@ def show_interactive_menu(ctx):
     print("  [6] Show suggestions")
     print("  [7] Reset configuration (delete cached discovery)")
     if ctx.generate_pdf:
-        print("  [q] Save PDF and quit")
-    else:
-        print("  [q] Quit")
+        print("  [p] Save PDF and quit")
+    print("  [q] Quit  [default]")
     print("-" * 63)
     try:
         import select as _select
         import sys
 
-        sys.stdout.write("  Enter choice [1-7/q] (auto-quit in 20s): ")
+        sys.stdout.write("  Enter choice [1-7/p/q] (auto-quit in 20s): ")
         sys.stdout.flush()
         ready, _wlist, _xlist = _select.select([sys.stdin], [], [], 20)
         if ready:
@@ -74,8 +73,8 @@ def show_interactive_menu(ctx):
             return normalize_menu_line(sys.stdin.readline())
         if ctx.generate_pdf:
             print("\n  No response, saving PDF and exiting.")
-        else:
-            print("\n  No response, exiting.")
+            return "p"
+        print("\n  No response, exiting.")
         return "q"
     except (EOFError, KeyboardInterrupt, ValueError, OSError):
         # ValueError/OSError covers io.UnsupportedOperation: pytest and
@@ -134,14 +133,16 @@ def resolve_suggestion_topic(topic: str):
 def normalize_menu_line(line: str) -> str:
     """Pure: map a raw menu input line to a menu choice.
 
-    '' (readline at EOF: closed stdin, non-interactive pipeline) quits
-    instead of defaulting - otherwise the menu loop would spin forever.
-    A blank line (user pressed Enter) keeps the '1' default.
+    '' (readline at EOF: closed stdin, non-interactive pipeline) and a
+    blank line (user pressed Enter) both quit - the default action is
+    'q', consistent with the 20s auto-quit. Defaulting Enter to the
+    installation status (finding 28) made impatient Enter-presses
+    re-run option 1 repeatedly.
     """
     if not line:
         return "q"
     choice = line.strip().lower()
-    return choice if choice else "1"
+    return choice if choice else "q"
 
 
 def _render_pdf_from_saved_yaml(ctx, pdf_file):
@@ -302,8 +303,8 @@ def run_menu_loop(ctx) -> int:
                     print("\n  Cancelled.")
             else:
                 print("  No configuration file found.")
-        elif choice in ("q", "quit", "exit"):
-            # Save PDF before quitting (if available)
+        elif choice in ("p", "pdf"):
+            # Save PDF and quit (finding 29: separated from plain quit)
             if ctx.generate_pdf and ctx.health_check.check_results:
                 try:
                     pdf_file = _default_pdf_path(ctx)
@@ -313,6 +314,10 @@ def run_menu_loop(ctx) -> int:
                         ctx.open_pdf(pdf_file)
                 except Exception as e:
                     print(f"\n  [WARN] Could not save PDF: {e}")
+            print("  Goodbye!")
+            break
+        elif choice in ("q", "quit", "exit"):
+            # Plain quit without saving the PDF (finding 29)
             print("  Goodbye!")
             break
         else:

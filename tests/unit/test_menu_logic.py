@@ -94,9 +94,12 @@ class TestNormalizeMenuLine:
         """Closed stdin (pipelines, CI) must quit, not spin on option 1."""
         assert normalize_menu_line("") == "q"
 
-    def test_blank_line_keeps_default(self):
-        assert normalize_menu_line("\n") == "1"
+    def test_blank_line_quits(self):
+        """Enter defaults to quit (finding 28): impatient Enter presses
+        must not re-run the installation status in a loop."""
+        assert normalize_menu_line("\n") == "q"
 
     def test_choice_is_stripped_and_lowered(self):
         assert normalize_menu_line("  Q \n") == "q"
         assert normalize_menu_line("3\n") == "3"
+        assert normalize_menu_line(" P \n") == "p"
