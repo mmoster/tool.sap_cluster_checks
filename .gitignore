@@ -39,6 +39,10 @@ docs/BLOG_HOWTO.md
 docs/inject_into_template.py
 docs/generate_training_pptx.js
 
+# Build artifacts (wheels/sdist attach to GitHub Releases, never git)
+dist/
+build/
+
 # Personal lab data (hostnames, IPs, cluster configs - not for the public repo)
 tests/hana04_discovery/
 

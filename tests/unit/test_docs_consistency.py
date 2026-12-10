@@ -66,6 +66,29 @@ def test_readme_check_count_matches_dispatch():
     )
 
 
+def test_readme_has_no_stale_numeric_check_mentions():
+    """The one pinned count is line 74's 'N Built-in Health Checks'.
+
+    Every other 'N health checks' wording in the README drifts silently
+    (22 survived two count bumps). Numeric mentions elsewhere are
+    forbidden; use 'all (built-in) health checks' instead.
+    """
+    import re as _re
+
+    text = README_FILE.read_text()
+    pattern = _re.compile(r"\b(\d{1,2})\s+(?:built-in\s+)?health\s+checks?\b", _re.IGNORECASE)
+    numeric = [(m.start(), m.group(0)) for m in pattern.finditer(text)]
+    pinned = _re.search(r"\*\*(\d+)\s+Built-in Health Checks\*\*", text)
+    assert pinned, "the pinned '**N Built-in Health Checks**' feature line went missing"
+    for pos, phrase in numeric:
+        line = text.count("\n", 0, pos) + 1
+        if line != text.count("\n", 0, pinned.start()) + 1:
+            raise AssertionError(
+                f"README line {line} hard-codes a check count: {phrase!r}. "
+                f"Use non-numeric wording or update the pinned feature line."
+            )
+
+
 def test_every_dispatched_check_has_a_rule_file():
     dispatched = _dispatched_check_ids()
     on_disk = _rule_file_ids()
