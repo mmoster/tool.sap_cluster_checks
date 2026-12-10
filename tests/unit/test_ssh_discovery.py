@@ -11,9 +11,9 @@ pcs-resource-config parse inside discover_hana_info.
 import subprocess
 import types
 
-import tool.sap_cluster_checks.access.ssh_discovery as ssh_mod
-import tool.sap_cluster_checks.lib.cib_parser as _cib_parser_mod  # noqa: F401 (see below)
-from tool.sap_cluster_checks.access.discover_access import AccessDiscovery
+import sap_cluster_checks.access.ssh_discovery as ssh_mod
+import sap_cluster_checks.lib.cib_parser as _cib_parser_mod  # noqa: F401 (see below)
+from sap_cluster_checks.access.discover_access import AccessDiscovery
 
 
 def _discovery(tmp_path, **kwargs):

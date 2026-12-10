@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.lib.menu import (
+from sap_cluster_checks.lib.menu import (
     MenuContext,
     first_cluster_name,
     normalize_menu_line,

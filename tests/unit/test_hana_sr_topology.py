@@ -4,7 +4,7 @@ Fixtures are real captured 'hdbnsutil -sr_state' output from the ndc
 RHEL 10 scale-out cluster (three nodes per site, DC1 -> DC2).
 """
 
-from tool.sap_cluster_checks.lib.hana_status import parse_sr_topology
+from sap_cluster_checks.lib.hana_status import parse_sr_topology
 
 # Captured from ndc1hana01 during the Stage 8 consolidation validation
 # (consolidation_proofs/stage8-ndc-scaleout.yaml, hana_db_status.sr_info)

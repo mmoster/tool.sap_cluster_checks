@@ -8,7 +8,7 @@ name = segment between 'sosreport-' and the numeric case ID).
 
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.access.sosreport_discovery import (
+from sap_cluster_checks.access.sosreport_discovery import (
     SOSReportDiscoveryMixin,
 )
 

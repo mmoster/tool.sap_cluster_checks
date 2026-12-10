@@ -8,8 +8,8 @@ finding: string content must never be dedented with the code). These
 pins freeze the text verbatim before and after the extraction.
 """
 
-from tool.sap_cluster_checks.cli import ClusterHealthCheck
-from tool.sap_cluster_checks.rules.engine import CheckStatus, Severity
+from sap_cluster_checks.cli import ClusterHealthCheck
+from sap_cluster_checks.rules.engine import CheckStatus, Severity
 
 
 def _check_with(results):

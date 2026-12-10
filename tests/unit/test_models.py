@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 
-from tool.sap_cluster_checks.access.models import NodeAccess, AccessConfig
+from sap_cluster_checks.access.models import NodeAccess, AccessConfig
 
 
 class TestNodeAccess:

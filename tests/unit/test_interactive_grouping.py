@@ -5,7 +5,7 @@ nested helper and inline logic inside the 290-line interactive_startup;
 they are now module-level and testable without a terminal.
 """
 
-from tool.sap_cluster_checks.lib.interactive import (
+from sap_cluster_checks.lib.interactive import (
     get_cluster_name_from_sosreport,
     group_nodes_by_cluster,
 )

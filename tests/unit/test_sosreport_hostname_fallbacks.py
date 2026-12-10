@@ -10,7 +10,7 @@ fallback in that case - found against a real RHEL 9.6 scale-out archive.
 
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.access.sosreport_discovery import (
+from sap_cluster_checks.access.sosreport_discovery import (
     SOSReportDiscoveryMixin,
 )
 

@@ -11,14 +11,10 @@ from pathlib import Path
 
 import yaml
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine
+from sap_cluster_checks.rules.engine import RulesEngine
 
 RULES_DIR = (
-    Path(__file__).resolve().parent.parent.parent
-    / "tool"
-    / "sap_cluster_checks"
-    / "rules"
-    / "health_checks"
+    Path(__file__).resolve().parent.parent.parent / "sap_cluster_checks" / "rules" / "health_checks"
 )
 
 

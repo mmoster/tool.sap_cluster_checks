@@ -1,6 +1,6 @@
 """Tests for standby node handling: severity adjustment, report context, engine skip."""
 
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     CheckResult,
     CheckStatus,
     RuleDefinition,
@@ -27,7 +27,7 @@ class _FakeHealthCheck:
             print(msg)
 
     # Import the real method so we test the actual implementation
-    from tool.sap_cluster_checks.cli import ClusterHealthCheck as _CHC
+    from sap_cluster_checks.cli import ClusterHealthCheck as _CHC
 
     adjust_severity_for_standby = _CHC.adjust_severity_for_standby
 

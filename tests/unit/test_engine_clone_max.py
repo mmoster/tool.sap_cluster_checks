@@ -1,6 +1,6 @@
 """Tests for RulesEngine._validate_clone_max()."""
 
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     RulesEngine,
     RuleDefinition,
     CheckStatus,

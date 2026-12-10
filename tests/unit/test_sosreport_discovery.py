@@ -11,10 +11,10 @@ import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 
-import tool.sap_cluster_checks.access.archive_safety as safety_mod
-import tool.sap_cluster_checks.access.sosreport_discovery as disc_mod
-import tool.sap_cluster_checks.lib.cib_parser as cib_parser_mod
-from tool.sap_cluster_checks.access.sosreport_discovery import SOSReportDiscoveryMixin
+import sap_cluster_checks.access.archive_safety as safety_mod
+import sap_cluster_checks.access.sosreport_discovery as disc_mod
+import sap_cluster_checks.lib.cib_parser as cib_parser_mod
+from sap_cluster_checks.access.sosreport_discovery import SOSReportDiscoveryMixin
 
 
 class _Discovery(SOSReportDiscoveryMixin):

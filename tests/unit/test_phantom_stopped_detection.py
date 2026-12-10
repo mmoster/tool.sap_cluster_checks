@@ -9,8 +9,8 @@ injects a synthetic WARNING on CHK_RESOURCE_STATUS.
 
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.lib.steps import detect_phantom_stopped_resources
-from tool.sap_cluster_checks.rules.engine import CheckStatus, Severity
+from sap_cluster_checks.lib.steps import detect_phantom_stopped_resources
+from sap_cluster_checks.rules.engine import CheckStatus, Severity
 
 
 def _result(node, hana_running, check_id="CHK_HANA_INSTALLED"):

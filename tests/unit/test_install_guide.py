@@ -8,7 +8,7 @@ the print rendering is pinned with capsys over a minimal host object
 
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.lib.install_guide import (
+from sap_cluster_checks.lib.install_guide import (
     InstallGuideMixin,
     determine_needed_steps,
     select_check_target,

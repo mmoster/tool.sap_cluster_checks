@@ -8,7 +8,7 @@ compatible with the existing HADR hooks parser.
 import textwrap
 from pathlib import Path
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine
+from sap_cluster_checks.rules.engine import RulesEngine
 
 
 def _create_extras_files(extras_dir: Path, files: dict):
@@ -85,7 +85,7 @@ class TestReconstructHadrFromExtras:
 
     def test_has_required_data_after_reconstruction(self, tmp_path):
         """Reconstructed output must pass has_required_data()."""
-        from tool.sap_cluster_checks.lib.hadr_provider import has_required_data
+        from sap_cluster_checks.lib.hadr_provider import has_required_data
 
         sos_dir = tmp_path / "sosreport-node1-12345"
         extras_dir = sos_dir / "sos_commands" / "sos_extras" / "sap_hana_ha"

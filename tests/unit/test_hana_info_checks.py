@@ -1,6 +1,6 @@
 """Tests for HANA information checks: version, process status, SR detail, landscape."""
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine
+from sap_cluster_checks.rules.engine import RulesEngine
 
 
 def _parse(output, parser_config):

@@ -21,11 +21,7 @@ from pathlib import Path
 import yaml
 
 RULES_DIR = (
-    Path(__file__).resolve().parent.parent.parent
-    / "tool"
-    / "sap_cluster_checks"
-    / "rules"
-    / "health_checks"
+    Path(__file__).resolve().parent.parent.parent / "sap_cluster_checks" / "rules" / "health_checks"
 )
 
 # Live CHK_MAJORITY_MAKER output shape: marker echo, then the raw
@@ -70,7 +66,7 @@ def _parser_config(rule_file):
 
 
 def _parse(rule_file, output):
-    from tool.sap_cluster_checks.rules.engine import RulesEngine
+    from sap_cluster_checks.rules.engine import RulesEngine
 
     return RulesEngine()._parse_output(output, _parser_config(rule_file))
 

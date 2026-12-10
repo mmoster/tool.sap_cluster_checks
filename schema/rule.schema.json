@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/mmoster/tool.sap_cluster_checks/schema/rule.schema.json",
   "title": "Health check rule definition",
-  "description": "Schema for tool/sap_cluster_checks/rules/health_checks/CHK_*.yaml files. A rule has three layers: source_definitions (how to collect the data), parser (how to extract values from raw output), and validation_logic (pass/fail expectations). Editor integration: map this schema to rules/health_checks/*.yaml (e.g. VS Code yaml.schemas setting; see CONTRIBUTING.md).",
+  "description": "Schema for sap_cluster_checks/rules/health_checks/CHK_*.yaml files. A rule has three layers: source_definitions (how to collect the data), parser (how to extract values from raw output), and validation_logic (pass/fail expectations). Editor integration: map this schema to rules/health_checks/*.yaml (e.g. VS Code yaml.schemas setting; see CONTRIBUTING.md).",
   "type": "object",
   "additionalProperties": false,
   "required": [

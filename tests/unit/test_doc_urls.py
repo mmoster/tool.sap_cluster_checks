@@ -6,7 +6,7 @@ these tests pin the version-dependent slugs offline. Network reachability
 is deliberately NOT tested.
 """
 
-from tool.sap_cluster_checks.lib.installation import get_redhat_doc_urls
+from sap_cluster_checks.lib.installation import get_redhat_doc_urls
 
 EXPECTED_KEYS = {
     "ha_clusters",

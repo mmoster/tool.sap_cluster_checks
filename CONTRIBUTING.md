@@ -24,7 +24,7 @@ In short:
 
 ```bash
 git clone https://github.com/mmoster/tool.sap_cluster_checks.git
-cd tool.sap_cluster_checks
+cd sap_cluster_checks
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .[test]
 ```
@@ -49,7 +49,7 @@ cluster is needed to run the suite.
 ## Adding or changing health checks
 
 Health checks are declarative rule files under
-`tool/sap_cluster_checks/rules/health_checks/` with a three-layer schema
+`sap_cluster_checks/rules/health_checks/` with a three-layer schema
 (source → parser → validation). See
 [docs/EXTENDING_HEALTH_CHECKS.md](docs/EXTENDING_HEALTH_CHECKS.md) for the
 full guide, including how to register a new check in
@@ -64,7 +64,7 @@ server. To get live validation in VS Code:
 // .vscode/settings.json
 {
   "yaml.schemas": {
-    "schema/rule.schema.json": "tool/sap_cluster_checks/rules/health_checks/*.yaml"
+    "schema/rule.schema.json": "sap_cluster_checks/rules/health_checks/*.yaml"
   }
 }
 ```

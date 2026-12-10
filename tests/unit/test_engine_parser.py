@@ -1,6 +1,6 @@
 """Tests for RulesEngine._parse_output()."""
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine
+from sap_cluster_checks.rules.engine import RulesEngine
 
 
 def _parse(output, parser_config):

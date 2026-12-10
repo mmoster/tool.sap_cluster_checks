@@ -5,7 +5,7 @@ SOSreports; archives are the fallback for unreachable nodes.
 --offline forces archive-only analysis for historical SOSreports.
 """
 
-from tool.sap_cluster_checks.access.discover_access import AccessDiscovery
+from sap_cluster_checks.access.discover_access import AccessDiscovery
 
 
 def _discovery(tmp_path, **kwargs):
@@ -54,14 +54,14 @@ def test_check_node_access_force_offline_pins_sosreport(tmp_path, monkeypatch):
 
 
 def test_cluster_health_check_stores_force_offline(tmp_path):
-    from tool.sap_cluster_checks.cli import ClusterHealthCheck
+    from sap_cluster_checks.cli import ClusterHealthCheck
 
     assert ClusterHealthCheck(config_dir=str(tmp_path)).force_offline is False
     assert ClusterHealthCheck(config_dir=str(tmp_path), force_offline=True).force_offline is True
 
 
 def test_step_access_discovery_passes_force_offline(tmp_path, monkeypatch, capsys):
-    import tool.sap_cluster_checks.lib.steps as steps_mod
+    import sap_cluster_checks.lib.steps as steps_mod
 
     recorded = {}
 
@@ -83,7 +83,7 @@ def test_step_access_discovery_passes_force_offline(tmp_path, monkeypatch, capsy
             )()
 
     monkeypatch.setattr(steps_mod, "AccessDiscovery", FakeDiscovery)
-    from tool.sap_cluster_checks.cli import ClusterHealthCheck
+    from sap_cluster_checks.cli import ClusterHealthCheck
 
     hc = ClusterHealthCheck(config_dir=str(tmp_path), force_offline=True)
     with capsys.disabled():

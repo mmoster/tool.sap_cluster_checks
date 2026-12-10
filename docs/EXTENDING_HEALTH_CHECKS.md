@@ -243,7 +243,7 @@ To move a check to a different step, phase, or change its gate/topology filter, 
 2. If regex patterns changed: verify the regex matches expected output
 3. If scope changed: consider whether expectations still make sense for the new scope
 4. If `live_cmd` changed: test on a live system or verify against SOSreport data
-5. Run the test suite: `cd tool.sap_cluster_checks && python -m pytest tests/ -v`
+5. Run the test suite: `cd sap_cluster_checks && python -m pytest tests/ -v`
 
 ---
 

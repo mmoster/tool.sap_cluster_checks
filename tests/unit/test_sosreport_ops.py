@@ -3,13 +3,13 @@
 from pathlib import Path
 from unittest.mock import patch
 
-import tool.sap_cluster_checks.access.sosreport_ops as ops_mod
-from tool.sap_cluster_checks.access.sosreport_ops import (
+import sap_cluster_checks.access.sosreport_ops as ops_mod
+from sap_cluster_checks.access.sosreport_ops import (
     create_and_fetch_sosreports,
     fetch_sosreports,
 )
 
-MODULE = "tool.sap_cluster_checks.access.sosreport_ops"
+MODULE = "sap_cluster_checks.access.sosreport_ops"
 
 
 class TestCreateAndFetchDefaultPath:
@@ -83,7 +83,7 @@ class TestOutputMessageConsistency:
 
     def _get_source_files(self):
         """Return all Python source files in the access/ and lib/ directories."""
-        base = Path(__file__).parent.parent.parent / "tool" / "sap_cluster_checks"
+        base = Path(__file__).parent.parent.parent / "sap_cluster_checks"
         source_dirs = [base / "access", base / "lib"]
         files = []
         for d in source_dirs:
@@ -117,7 +117,7 @@ class TestSelectSosreportNodes:
 
     def _select(self, monkeypatch, answer):
         import builtins
-        from tool.sap_cluster_checks.access.sosreport_ops import _select_sosreport_nodes
+        from sap_cluster_checks.access.sosreport_ops import _select_sosreport_nodes
 
         monkeypatch.setattr(builtins, "input", lambda *a, **k: answer)
         return _select_sosreport_nodes(list(self.NODES))
@@ -146,7 +146,7 @@ class TestSelectSosreportNodes:
             raise EOFError()
 
         monkeypatch.setattr(builtins, "input", eof)
-        from tool.sap_cluster_checks.access.sosreport_ops import _select_sosreport_nodes
+        from sap_cluster_checks.access.sosreport_ops import _select_sosreport_nodes
 
         assert _select_sosreport_nodes(list(self.NODES)) == self.NODES
 
@@ -196,7 +196,7 @@ def test_check_sosreports_on_nodes(tmp_path, monkeypatch):
             ("hana-04 ls -t", (True, "")),  # reachable but no sosreport
         ],
     )
-    from tool.sap_cluster_checks.access.sosreport_ops import check_sosreports_on_nodes
+    from sap_cluster_checks.access.sosreport_ops import check_sosreports_on_nodes
 
     result = check_sosreports_on_nodes(["hana-03", "hana-04"], "root")
     assert result == {"hana-03": "/var/tmp/sosreport-hana-03.tar.xz", "hana-04": None}
@@ -221,14 +221,14 @@ def test_create_sosreports_extracts_archive_path(tmp_path, monkeypatch):
             )
         ],
     )
-    from tool.sap_cluster_checks.access.sosreport_ops import create_sosreports
+    from sap_cluster_checks.access.sosreport_ops import create_sosreports
 
     result = create_sosreports(["hana-03"], cluster_name="s4h cluster!")
     assert result["hana-03"] == (True, "Created: /var/tmp/sosreport-hana-03-2026-12-10.tar.xz")
 
 
 def test_create_sosreports_success_without_path_and_failure(tmp_path, monkeypatch):
-    from tool.sap_cluster_checks.access.sosreport_ops import create_sosreports
+    from sap_cluster_checks.access.sosreport_ops import create_sosreports
 
     _fake_run_ssh(monkeypatch, [("sos report", (True, "no archive line here"))])
     result = create_sosreports(["hana-03"], cluster_name="cl")
@@ -260,14 +260,14 @@ def test_create_sosreports_discovers_cluster_name_for_label(tmp_path, monkeypatc
         return (True, "/var/tmp/sosreport-n1.tar.xz")
 
     monkeypatch.setattr(ops_mod.executor, "run_ssh", fake_run_ssh)
-    from tool.sap_cluster_checks.access.sosreport_ops import create_sosreports
+    from sap_cluster_checks.access.sosreport_ops import create_sosreports
 
     create_sosreports(["n1"])
     assert "--label=R9_Sout" in seen["cmd"]
 
 
 def test_check_sos_sap_extensions_all_states(tmp_path, monkeypatch):
-    from tool.sap_cluster_checks.access.sosreport_ops import check_sos_sap_extensions
+    from sap_cluster_checks.access.sosreport_ops import check_sos_sap_extensions
 
     _fake_run_ssh(
         monkeypatch,
@@ -304,7 +304,7 @@ def test_check_sos_sap_extensions_all_states(tmp_path, monkeypatch):
 
 
 def test_configure_sos_sap_extensions_outcomes(tmp_path, monkeypatch):
-    from tool.sap_cluster_checks.access.sosreport_ops import configure_sos_sap_extensions
+    from sap_cluster_checks.access.sosreport_ops import configure_sos_sap_extensions
 
     sent = {}
 
@@ -351,7 +351,7 @@ def test_configure_sos_sap_extensions_outcomes(tmp_path, monkeypatch):
 
 
 def test_remove_sos_sap_extensions_outcomes(tmp_path, monkeypatch):
-    from tool.sap_cluster_checks.access.sosreport_ops import remove_sos_sap_extensions
+    from sap_cluster_checks.access.sosreport_ops import remove_sos_sap_extensions
 
     _fake_run_ssh(monkeypatch, [("EXTRAS_REMOVED", (True, "EXTRAS_REMOVED\nSOS_CONF_RESTORED\n"))])
     ok, msg = remove_sos_sap_extensions("hana-03")
@@ -374,7 +374,7 @@ def test_remove_sos_sap_extensions_outcomes(tmp_path, monkeypatch):
 
 
 def test_discover_cluster_from_node_states(tmp_path, monkeypatch):
-    from tool.sap_cluster_checks.access.sosreport_ops import discover_cluster_from_node
+    from sap_cluster_checks.access.sosreport_ops import discover_cluster_from_node
 
     # Happy path: running cluster, name and nodes parsed from markers
     _fake_run_ssh(
@@ -651,7 +651,7 @@ def test_fetch_sosreports_single_seed_node_discovery_fails(tmp_path, monkeypatch
 
 
 def test_fetch_sosreports_error_paths(tmp_path, monkeypatch):
-    from tool.sap_cluster_checks.access.sosreport_ops import fetch_sosreports
+    from sap_cluster_checks.access.sosreport_ops import fetch_sosreports
 
     # Neither cluster nor nodes
     assert fetch_sosreports(config_path=tmp_path / "c.yaml", interactive=False) == []

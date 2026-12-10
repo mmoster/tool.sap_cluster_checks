@@ -1,11 +1,11 @@
 """Tests for engine dataclasses (CheckResult, RuleDefinition, Dispatch*)."""
 
-from tool.sap_cluster_checks.rules.dispatch import (
+from sap_cluster_checks.rules.dispatch import (
     DispatchCheckEntry,
     DispatchPhase,
     DispatchStep,
 )
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     CheckResult,
     CheckStatus,
     Severity,

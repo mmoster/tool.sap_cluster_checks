@@ -1,6 +1,6 @@
 """Tests for RulesEngine.get_summary() and get_data_source_info()."""
 
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     RulesEngine,
     CheckResult,
     CheckStatus,

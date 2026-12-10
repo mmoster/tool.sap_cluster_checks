@@ -17,7 +17,7 @@ This tool is designed for **SAP Basis administrators, Linux system administrator
 ```bash
 # Clone and run locally
 git clone https://github.com/mmoster/tool.sap_cluster_checks.git
-cd tool.sap_cluster_checks
+cd sap_cluster_checks
 ./sap_cluster_checks.py --local
 ```
 
@@ -91,7 +91,7 @@ sudo yum install git    # RHEL 7
 
 # Clone and run
 git clone https://github.com/mmoster/tool.sap_cluster_checks.git
-cd tool.sap_cluster_checks
+cd sap_cluster_checks
 ./sap_cluster_checks.py --local
 ```
 
@@ -100,7 +100,7 @@ cd tool.sap_cluster_checks
 ```bash
 # Download and extract
 curl -L https://github.com/mmoster/tool.sap_cluster_checks/archive/refs/heads/main.tar.gz | tar xz
-cd tool.sap_cluster_checks-main
+cd sap_cluster_checks-main
 ./sap_cluster_checks.py --local
 ```
 
@@ -343,7 +343,7 @@ See [docs/test_sequence.md](docs/test_sequence.md) for the full execution order 
 
 ## PDF Color Scheme
 
-The PDF report defaults to **Red Hat brand colors**. To use a **corporate-neutral blue/gray palette** instead, edit `tool/sap_cluster_checks/report_generator.py` and change the `PdfColors` alias:
+The PDF report defaults to **Red Hat brand colors**. To use a **corporate-neutral blue/gray palette** instead, edit `sap_cluster_checks/report_generator.py` and change the `PdfColors` alias:
 
 ```python
 # Default (Red Hat branding):

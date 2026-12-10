@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from tool.sap_cluster_checks.lib.cib_parser import CIBParser
+from sap_cluster_checks.lib.cib_parser import CIBParser
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -12,7 +12,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def _make_parser(cib_path="/tmp/test/cib.xml", pcs_available=True):
     """Create a CIBParser with mocked shutil.which."""
     with patch(
-        "tool.sap_cluster_checks.lib.cib_parser.shutil.which",
+        "sap_cluster_checks.lib.cib_parser.shutil.which",
         return_value="/usr/sbin/pcs" if pcs_available else None,
     ):
         return CIBParser(cib_path)
@@ -98,8 +98,8 @@ class TestRunPcs:
         assert success is False
         assert "not found" in output
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_caching(self, mock_exists, mock_run):
         mock_run.return_value = _mock_run("cached output")
         parser = _make_parser(pcs_available=True)
@@ -116,8 +116,8 @@ class TestRunPcs:
         assert output2 == "cached output"
         assert mock_run.call_count == 1  # still 1
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_timeout_handling(self, mock_exists, mock_run):
         mock_run.side_effect = subprocess.TimeoutExpired(cmd="pcs", timeout=30)
         parser = _make_parser(pcs_available=True)
@@ -127,8 +127,8 @@ class TestRunPcs:
 
 
 class TestGetResources:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_resource_list(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_resource_output.txt").read_text()
         mock_run.return_value = _mock_run(fixture_output)
@@ -141,8 +141,8 @@ class TestGetResources:
         assert "SAPHanaTopology" in resources_text
         assert "SAPHanaController" in resources_text
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_error_returns_failure(self, mock_exists, mock_run):
         mock_run.return_value = _mock_run("Error: something failed", returncode=1)
         parser = _make_parser(pcs_available=True)
@@ -152,8 +152,8 @@ class TestGetResources:
 
 
 class TestGetResourceConfig:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_extracts_sap_hana_config(self, mock_exists, mock_run):
         config_output = """Clone: SAPHanaController_S4D_HDB00-clone
   Resource: SAPHanaController_S4D_HDB00 (class=ocf provider=heartbeat type=SAPHanaController)
@@ -180,8 +180,8 @@ class TestGetResourceConfig:
 
 
 class TestGetConstraints:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_constraint_sections(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_constraint_output.txt").read_text()
         mock_run.return_value = _mock_run(fixture_output)
@@ -197,8 +197,8 @@ class TestGetConstraints:
         assert "majority1" in location_text
         assert "SAPHanaTopology" in location_text
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_detects_majority_maker(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_constraint_output.txt").read_text()
         mock_run.return_value = _mock_run(fixture_output)
@@ -210,8 +210,8 @@ class TestGetConstraints:
         assert result["majority_maker_info"]["has_topology_constraint"] is True
         assert result["majority_maker_info"]["has_controller_constraint"] is True
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_detects_resource_discovery(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_constraint_output.txt").read_text()
         mock_run.return_value = _mock_run(fixture_output)
@@ -224,8 +224,8 @@ class TestGetConstraints:
 
 
 class TestGetProperties:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_property_pairs(self, mock_exists, mock_run):
         # The parser requires both ':' and '=' on a line (filters section headers)
         # Real pcs output can have '=' in values like dc-version lines
@@ -242,8 +242,8 @@ class TestGetProperties:
         assert "dc-version" in result["properties"]
         assert "2.1.7" in result["properties"]["dc-version"]
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_skips_lines_without_both_colon_and_equals(self, mock_exists, mock_run):
         # Lines with only ':' or only '=' are skipped
         output = "Cluster Properties:\n stonith-enabled: true\n cluster-name=mycluster\n"
@@ -259,8 +259,8 @@ class TestGetProperties:
 
 
 class TestGetStonith:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_stonith_devices(self, mock_exists, mock_run):
         def side_effect(cmd, **kwargs):
             # _run_pcs passes an argv list; join for string matching
@@ -282,8 +282,8 @@ class TestGetStonith:
         # The parsed value is "true (default=true)" which doesn't match "true" exactly
         # This reflects the actual parser behavior with combined ':' and '=' format
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_stonith_enabled_stays_none_when_property_format_has_extra_text(
         self, mock_exists, mock_run
     ):
@@ -301,8 +301,8 @@ class TestGetStonith:
         assert "stonith-sbd" in result["devices"]
         assert result["enabled"] is None
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_stonith_device_star_format(self, mock_exists, mock_run):
         def side_effect(cmd, **kwargs):
             # _run_pcs passes an argv list; join for string matching
@@ -322,8 +322,8 @@ class TestGetStonith:
 
 
 class TestGetNodes:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_node_names(self, mock_exists, mock_run):
         output = """Pacemaker Nodes:
  Online: node1 node2
@@ -339,8 +339,8 @@ class TestGetNodes:
 
 
 class TestConstraintsNoMajorityMaker:
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_no_majority_maker_when_only_topology_constraint(self, mock_exists, mock_run):
         output = """Location Constraints:
   resource 'SAPHanaTopology_S4D_HDB00-clone' avoids node 'appserver1' with score INFINITY
@@ -353,8 +353,8 @@ Ordering Constraints:"""
         # Only topology constraint, no controller constraint -> not a majority maker
         assert result["majority_maker"] is None
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_no_constraints_no_majority_maker(self, mock_exists, mock_run):
         output = """Location Constraints:
 Colocation Constraints:
@@ -372,8 +372,8 @@ class TestMajorityMakerModernFormats:
     scale-out cluster (2026-12-02): pattern-based constraints and
     truncated ANGI resource names."""
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_rhel10_pattern_constraints(self, mock_exists, mock_run):
         """RHEL 10 prints "resource pattern '.*SAPHana.*' avoids node 'X'".
 
@@ -392,8 +392,8 @@ class TestMajorityMakerModernFormats:
         assert info["has_controller_constraint"] is True
         assert info["has_resource_discovery"] is True
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_truncated_angi_resource_names(self, mock_exists, mock_run):
         """Real ANGI resources are truncated to the 16-char Pacemaker limit
         (rsc_SAPHanaTop_..., rsc_SAPHanaCon_...). The old classification
@@ -411,8 +411,8 @@ Ordering Constraints:"""
         assert result["majority_maker_info"]["has_topology_constraint"] is True
         assert result["majority_maker_info"]["has_controller_constraint"] is True
 
-    @patch("tool.sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("tool.sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_vip_only_avoidance_is_not_majority_maker(self, mock_exists, mock_run):
         """A node avoided only by VIP resources is not a majority maker."""
         output = """Location Constraints:

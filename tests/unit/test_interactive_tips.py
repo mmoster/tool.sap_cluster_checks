@@ -1,6 +1,6 @@
 """Tests for interactive tips/suggestion feature."""
 
-from tool.sap_cluster_checks.lib.interactive import _show_suggest_tips, _SUGGEST_INPUTS
+from sap_cluster_checks.lib.interactive import _show_suggest_tips, _SUGGEST_INPUTS
 
 
 class TestSuggestInputs:
