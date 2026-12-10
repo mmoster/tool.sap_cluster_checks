@@ -24,8 +24,10 @@ parser:
       regex: "maintenance[_-]mode.*true"
       group: 0
     - name: stonith_action
-      regex: "(stonith-action=reboot|pcmk_reboot_action)"
-      group: 0
+      # Shapes: "stonith-action=reboot (default)" (pcs property config --all),
+      # "stonith-action: reboot" (modern pcs), "stonith-action=off"
+      regex: "stonith-action[=:]\\s*(\\w+)"
+      group: 1
     - name: resource_stickiness
       regex: "(resource-stickiness|rsc_defaults.*stickiness)"
       group: 0
@@ -40,3 +42,13 @@ validation_logic:
       operator: not_exists
       severity: CRITICAL
       message: "Cluster is in maintenance mode - Pacemaker is NOT managing any resources. Disable maintenance mode before running checks: pcs property set maintenance-mode=false"
+    # stonith-action VALUE: 'off'/'poweroff' can fence a node without a
+    # reboot; fence devices that only power off then leave the
+    # peer believing the node died while it still runs - divergence.
+    # Absent passes: the Pacemaker default is 'reboot'.
+    - key: stonith_action
+      operator: in_if_exists
+      value: ["reboot"]
+      severity: WARNING
+      message: "stonith-action is '${stonith_action}' - use 'reboot': 'off'/'poweroff' can leave a fenced node running while the cluster considers it dead. Fix: pcs property set stonith-action=reboot"
+      pass_message: "stonith-action: ${stonith_action}"
