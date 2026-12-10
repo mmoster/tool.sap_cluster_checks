@@ -11,8 +11,8 @@ a trusted control node does not make those values trusted input).
 
 import pytest
 
-from tool.sap_cluster_checks import executor
-from tool.sap_cluster_checks.rules.engine import RulesEngine
+from sap_cluster_checks import executor
+from sap_cluster_checks.rules.engine import RulesEngine
 
 
 class TestBuildAnsibleArgvValidation:
@@ -99,7 +99,7 @@ class TestEngineRoutesThroughExecutor:
 class TestInstallStatusRoutesThroughExecutor:
     def _host(self, monkeypatch, method, node, cmd="systemctl is-active pcsd"):
 
-        from tool.sap_cluster_checks.lib.install_status import InstallStatusMixin
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
 
         host = InstallStatusMixin.__new__(InstallStatusMixin)
         host.debug = False

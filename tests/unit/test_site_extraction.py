@@ -6,7 +6,7 @@ $4 parse read the score column on current SAPHanSR releases, producing
 no sites for scale-out clusters.
 """
 
-from tool.sap_cluster_checks.access.ssh_discovery import extract_site_names
+from sap_cluster_checks.access.ssh_discovery import extract_site_names
 
 
 class TestExtractSiteNames:

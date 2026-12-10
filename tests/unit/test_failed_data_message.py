@@ -7,7 +7,7 @@ colon and no information - seen live on the restructured ndc cluster
 2026-12-09). The message must carry a usable hint instead.
 """
 
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     CheckStatus,
     RuleDefinition,
     RulesEngine,

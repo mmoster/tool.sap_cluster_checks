@@ -10,12 +10,12 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from tool.sap_cluster_checks.lib.utils import (
+from sap_cluster_checks.lib.utils import (
     check_for_updates,
     extract_sosreports_parallel,
     scan_for_resources,
 )
-import tool.sap_cluster_checks.lib.utils as utils_mod
+import sap_cluster_checks.lib.utils as utils_mod
 
 
 def _make_archive(tmp_path, name, top_dir):
@@ -133,7 +133,7 @@ def test_extract_parallel_unknown_format(tmp_path, capsys, monkeypatch):
     """Validation is faked OK so the format branch is reached: an
     extension without a tar variant reports 'Unknown archive format'."""
     monkeypatch.setattr(
-        "tool.sap_cluster_checks.access.archive_safety.validate_sosreport_archive",
+        "sap_cluster_checks.access.archive_safety.validate_sosreport_archive",
         lambda p: (True, ""),
     )
 
@@ -149,7 +149,7 @@ def test_extract_parallel_tar_error_and_empty(tmp_path, capsys, monkeypatch):
     per archive; the extracted list stays empty."""
     from types import SimpleNamespace
 
-    import tool.sap_cluster_checks.access.archive_safety as safety
+    import sap_cluster_checks.access.archive_safety as safety
 
     archive = _make_archive(tmp_path, "sosreport-b-2.tar.xz", "sosreport-b-2")
     monkeypatch.setattr(
@@ -235,7 +235,7 @@ def test_spinner_noop_without_tty(capsys):
     spawn the animation thread, and exit must be instant."""
     import sys
 
-    from tool.sap_cluster_checks.lib.utils import Spinner
+    from sap_cluster_checks.lib.utils import Spinner
 
     assert sys.stdout.isatty() is False
     with Spinner("Checking nodes") as spinner:
@@ -246,7 +246,7 @@ def test_spinner_noop_without_tty(capsys):
 
 
 def test_spinner_fallback_frames_on_unicode_error(monkeypatch):
-    from tool.sap_cluster_checks.lib.utils import Spinner
+    from sap_cluster_checks.lib.utils import Spinner
 
     class NoUnicodeStdout:
         encoding = "ascii"

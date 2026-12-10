@@ -9,7 +9,7 @@ sosreport must pass, attacks must be rejected with the reason.
 import tarfile
 from io import BytesIO
 
-from tool.sap_cluster_checks.access.archive_safety import validate_sosreport_archive
+from sap_cluster_checks.access.archive_safety import validate_sosreport_archive
 
 
 def _add_file(tf, name, content=b"x"):
@@ -176,7 +176,7 @@ def test_extraction_command_carries_privilege_stripping_flags(tmp_path, monkeypa
     --no-same-permissions, whatever the archive format."""
     import types
 
-    import tool.sap_cluster_checks.access.archive_safety as safety
+    import sap_cluster_checks.access.archive_safety as safety
 
     archive = _make_real_sosreport_archive(tmp_path)
     seen_cmds = []
@@ -204,7 +204,7 @@ def test_extraction_dispatches_tar_variants(tmp_path, monkeypatch):
     need not exist for the dispatch branch."""
     import types
 
-    import tool.sap_cluster_checks.access.archive_safety as safety
+    import sap_cluster_checks.access.archive_safety as safety
 
     seen_cmds = []
 
@@ -238,7 +238,7 @@ def test_extraction_dispatches_tar_variants(tmp_path, monkeypatch):
 
 def test_extraction_rejects_before_running_tar(tmp_path, monkeypatch):
     """A traversal archive is rejected without executing tar at all."""
-    import tool.sap_cluster_checks.access.archive_safety as safety
+    import sap_cluster_checks.access.archive_safety as safety
 
     evil = _make_tar(
         tmp_path,
@@ -256,7 +256,7 @@ def test_extraction_reports_tar_failure_and_timeout(tmp_path, monkeypatch):
     import subprocess
     import types
 
-    import tool.sap_cluster_checks.access.archive_safety as safety
+    import sap_cluster_checks.access.archive_safety as safety
 
     archive = _make_real_sosreport_archive(tmp_path)
     monkeypatch.setattr(

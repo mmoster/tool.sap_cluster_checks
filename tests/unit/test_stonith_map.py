@@ -7,7 +7,7 @@ node/target pairs in every shape (ported from sap_hana_healthcheck and
 extended with the space-separated form found on the scale-out cluster).
 """
 
-from tool.sap_cluster_checks.report_generator import parse_pcmk_host_map
+from sap_cluster_checks.report_generator import parse_pcmk_host_map
 
 
 def test_clean_semicolon_value():

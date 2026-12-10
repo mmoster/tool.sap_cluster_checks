@@ -17,7 +17,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = REPO_ROOT / "schema" / "rule.schema.json"
-RULES_DIR = REPO_ROOT / "tool" / "sap_cluster_checks" / "rules" / "health_checks"
+RULES_DIR = REPO_ROOT / "sap_cluster_checks" / "rules" / "health_checks"
 
 
 @pytest.fixture(scope="module")

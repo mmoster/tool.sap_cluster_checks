@@ -2,7 +2,7 @@
 
 import re
 
-from tool.sap_cluster_checks.lib.install_checks import make_status_dict
+from sap_cluster_checks.lib.install_checks import make_status_dict
 
 
 def _parse_node_status(output):

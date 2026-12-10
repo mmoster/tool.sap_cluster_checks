@@ -8,7 +8,7 @@ the UNION - live wins per node, the archive fills unreachable nodes
 
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.cli import ClusterHealthCheck
+from sap_cluster_checks.cli import ClusterHealthCheck
 
 
 def _check_with(access_config, tmp_path):
@@ -22,7 +22,7 @@ def test_extract_config_unions_live_and_archive_hardware(tmp_path, monkeypatch):
     """Cluster entry carries live hardware (hana-04, with IP); the
     sosreport path yields archive hardware for both nodes. The extraction
     result must union them: hana-04 live (IP wins), hana-03 archive."""
-    import tool.sap_cluster_checks.cli as cli
+    import sap_cluster_checks.cli as cli
 
     live_hw = {"hana-04": {"cpus": 4, "ram_gib": 125.3, "ip": "10.0.0.2"}}
     archive_hw = {
@@ -53,7 +53,7 @@ def test_extract_config_unions_live_and_archive_hardware(tmp_path, monkeypatch):
 
     # stub the archive hardware collection with the archive data
     monkeypatch.setattr(
-        "tool.sap_cluster_checks.lib.node_hardware.collect_from_sosreport",
+        "sap_cluster_checks.lib.node_hardware.collect_from_sosreport",
         lambda sos_path: archive_hw.get("hana-03" if "03" in sos_path else "hana-04"),
     )
 

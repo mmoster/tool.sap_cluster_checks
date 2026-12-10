@@ -6,7 +6,7 @@ single-node status probe returned early) as missing, claiming
 packages, ...' while -i showed everything OK. Unknown is not missing.
 """
 
-from tool.sap_cluster_checks.lib.steps import evaluate_install_steps
+from sap_cluster_checks.lib.steps import evaluate_install_steps
 
 
 def test_all_true_counts_seven():

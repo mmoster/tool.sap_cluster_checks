@@ -1,6 +1,6 @@
 """Tests for RulesEngine._evaluate_expectation()."""
 
-from tool.sap_cluster_checks.rules.engine import RulesEngine
+from sap_cluster_checks.rules.engine import RulesEngine
 
 
 def _evaluate(parsed, expectation):

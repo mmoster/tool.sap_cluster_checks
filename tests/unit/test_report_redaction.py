@@ -8,7 +8,7 @@ redact by enforcement.
 
 import yaml
 
-from tool.sap_cluster_checks import executor
+from sap_cluster_checks import executor
 
 FENCE_OUTPUT = (
     "Resource: rsc_fence_aws (class=stonith type=fence_aws)\n"

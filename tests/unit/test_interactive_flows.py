@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from tool.sap_cluster_checks.lib.interactive import interactive_startup, run_usage_scan
+from sap_cluster_checks.lib.interactive import interactive_startup, run_usage_scan
 
 
 def _input(monkeypatch, answers):

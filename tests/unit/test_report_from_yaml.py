@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tool.sap_cluster_checks.report_generator import (
+from sap_cluster_checks.report_generator import (
     generate_report_from_yaml,
     is_pdf_available,
 )
@@ -46,7 +46,7 @@ def test_from_yaml_carries_all_cluster_fields(monkeypatch):
         return output_path or "/tmp/out.pdf"
 
     monkeypatch.setattr(
-        "tool.sap_cluster_checks.report_generator.generate_health_check_report",
+        "sap_cluster_checks.report_generator.generate_health_check_report",
         fake_generate,
     )
 

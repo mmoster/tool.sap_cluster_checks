@@ -11,7 +11,7 @@ node.
 from pathlib import Path
 from types import SimpleNamespace
 
-from tool.sap_cluster_checks.cli import ClusterHealthCheck
+from sap_cluster_checks.cli import ClusterHealthCheck
 
 
 def _check(rules_rc=None, nodes=None, local_sbd=False, monkeypatch=None):

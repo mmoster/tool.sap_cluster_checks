@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tool.sap_cluster_checks.rules.dispatch import CheckDispatch, DispatchStep
-from tool.sap_cluster_checks.rules.engine import RuleDefinition
+from sap_cluster_checks.rules.dispatch import CheckDispatch, DispatchStep
+from sap_cluster_checks.rules.engine import RuleDefinition
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TEST_MANIFEST = str(FIXTURES / "test_dispatch.yaml")

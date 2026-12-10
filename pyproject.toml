@@ -28,20 +28,20 @@ pdf = ["fpdf2"]
 test = ["pytest", "ruff", "jsonschema"]
 
 [project.scripts]
-sap-hc = "tool.sap_cluster_checks.cli:main"
+sap-hc = "sap_cluster_checks.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/mmoster/tool.sap_cluster_checks"
 
 [tool.setuptools.dynamic]
-version = { attr = "tool.sap_cluster_checks.version.__version__" }
+version = { attr = "sap_cluster_checks.version.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["tool.sap_cluster_checks*"]
+include = ["sap_cluster_checks*"]
 
 [tool.setuptools.package-data]
-"tool.sap_cluster_checks" = ["rules/health_checks/*.yaml", "rules/check_dispatch.yaml"]
+"sap_cluster_checks" = ["rules/health_checks/*.yaml", "rules/check_dispatch.yaml"]
 
 # Single linter/formatter: ruff (replaces the former black + pylint configs).
 # Line length 100 keeps the historical black/pylint convention.
@@ -70,4 +70,4 @@ target-version = "py39"
 select = ["E4", "E7", "E9", "F", "W"]
 
 [tool.pytest.ini_options]
-pythonpath = [".", "tool/sap_cluster_checks/lib", "tests/unit"]
+pythonpath = [".", "sap_cluster_checks/lib", "tests/unit"]

@@ -1,6 +1,6 @@
 """Tests for HANA resource state detection, including partially_running."""
 
-from tool.sap_cluster_checks.rules.engine import CheckStatus
+from sap_cluster_checks.rules.engine import CheckStatus
 
 
 # ---------------------------------------------------------------------------
@@ -20,7 +20,7 @@ class _FakeResult:
 
 def _extract(parsed_dict):
     """Call extract_hana_resource_state with a fake result containing parsed_dict."""
-    from tool.sap_cluster_checks.cli import ClusterHealthCheck
+    from sap_cluster_checks.cli import ClusterHealthCheck
 
     hc = ClusterHealthCheck.__new__(ClusterHealthCheck)
     result = _FakeResult(
@@ -103,7 +103,7 @@ class TestGateWithPartiallyRunning:
     """Gate hana_resource_running should pass for partially_running."""
 
     def test_gate_passes_for_running(self):
-        from tool.sap_cluster_checks.cli import ClusterHealthCheck
+        from sap_cluster_checks.cli import ClusterHealthCheck
 
         hc = ClusterHealthCheck.__new__(ClusterHealthCheck)
         hc._hana_resource_state = "running"
@@ -111,14 +111,14 @@ class TestGateWithPartiallyRunning:
         assert hc._hana_resource_state in ("running", "partially_running")
 
     def test_gate_passes_for_partially_running(self):
-        from tool.sap_cluster_checks.cli import ClusterHealthCheck
+        from sap_cluster_checks.cli import ClusterHealthCheck
 
         hc = ClusterHealthCheck.__new__(ClusterHealthCheck)
         hc._hana_resource_state = "partially_running"
         assert hc._hana_resource_state in ("running", "partially_running")
 
     def test_gate_fails_for_stopped(self):
-        from tool.sap_cluster_checks.cli import ClusterHealthCheck
+        from sap_cluster_checks.cli import ClusterHealthCheck
 
         hc = ClusterHealthCheck.__new__(ClusterHealthCheck)
         hc._hana_resource_state = "stopped"

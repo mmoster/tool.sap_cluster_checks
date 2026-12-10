@@ -23,8 +23,8 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-from tool.sap_cluster_checks import executor as executor_mod  # noqa: E402
-from tool.sap_cluster_checks.access.discover_access import AccessDiscovery  # noqa: E402
+from sap_cluster_checks import executor as executor_mod  # noqa: E402
+from sap_cluster_checks.access.discover_access import AccessDiscovery  # noqa: E402
 from ssh_replay import load_corpus, make_replayer  # noqa: E402
 
 CORPUS = REPO_ROOT / "tests" / "fixtures" / "ssh_replay" / "ndc_scaleout_cluster.jsonl"
@@ -72,7 +72,7 @@ def test_scaleout_full_check_offline(tmp_path, monkeypatch, capsys):
         ]
         with capsys.disabled():
             with pytest.raises(SystemExit) as exc:
-                from tool.sap_cluster_checks import cli
+                from sap_cluster_checks import cli
 
                 cli.main()
             code = exc.value.code

@@ -16,8 +16,8 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-RULES_DIR = REPO_ROOT / "tool" / "sap_cluster_checks" / "rules" / "health_checks"
-DISPATCH_FILE = REPO_ROOT / "tool" / "sap_cluster_checks" / "rules" / "check_dispatch.yaml"
+RULES_DIR = REPO_ROOT / "sap_cluster_checks" / "rules" / "health_checks"
+DISPATCH_FILE = REPO_ROOT / "sap_cluster_checks" / "rules" / "check_dispatch.yaml"
 README_FILE = REPO_ROOT / "README.md"
 
 # Rule files that intentionally exist without a dispatch entry.
@@ -116,7 +116,7 @@ def test_rule_operators_are_supported():
     A typo like ``operator: exits`` would fail closed at runtime with
     'Unknown operator' - this test catches it at CI time instead.
     """
-    from tool.sap_cluster_checks.rules.operators import SUPPORTED_OPERATORS
+    from sap_cluster_checks.rules.operators import SUPPORTED_OPERATORS
 
     unknown = {}
     for rule_file in sorted(RULES_DIR.glob("CHK_*.yaml")):

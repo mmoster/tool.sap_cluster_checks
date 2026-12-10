@@ -1,6 +1,6 @@
 """Tests for RulesEngine._detect_cluster_type()."""
 
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     RulesEngine,
     RuleDefinition,
     CheckStatus,

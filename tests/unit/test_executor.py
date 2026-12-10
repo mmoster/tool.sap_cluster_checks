@@ -8,7 +8,7 @@ live healthcheck runs against the example cluster.
 
 import pytest
 
-from tool.sap_cluster_checks.executor import (  # noqa: E402
+from sap_cluster_checks.executor import (  # noqa: E402
     SSH_BASE_OPTIONS,
     SSH_TRUST_NEW_OPTIONS,
     build_ansible_argv,
@@ -155,7 +155,7 @@ def _capture_ssh_argv(monkeypatch):
 
         return R()
 
-    monkeypatch.setattr("tool.sap_cluster_checks.executor.subprocess.run", fake_run)
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", fake_run)
     return captured
 
 

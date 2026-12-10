@@ -28,11 +28,11 @@ Managing SAP HANA High Availability clusters on Pacemaker/Corosync is complex. A
 ```bash
 # Option 1: Clone with git (recommended)
 git clone https://github.com/mmoster/tool.sap_cluster_checks.git
-cd tool.sap_cluster_checks
+cd sap_cluster_checks
 
 # Option 2: Download without git
 curl -L https://github.com/mmoster/tool.sap_cluster_checks/archive/refs/heads/main.tar.gz | tar xz
-cd tool.sap_cluster_checks-main
+cd sap_cluster_checks-main
 ```
 
 **Requirements:**
@@ -460,7 +460,7 @@ See [EXTENDING_HEALTH_CHECKS.md](EXTENDING_HEALTH_CHECKS.md) for the full techni
 
 ```bash
 git clone https://github.com/mmoster/tool.sap_cluster_checks.git
-cd tool.sap_cluster_checks
+cd sap_cluster_checks
 ./sap_cluster_checks.py --local
 ```
 

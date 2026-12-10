@@ -14,9 +14,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _run_cli(args):
-    """Run the package CLI (python -m tool.sap_cluster_checks)."""
+    """Run the package CLI (python -m sap_cluster_checks)."""
     return subprocess.run(
-        [sys.executable, "-m", "tool.sap_cluster_checks", *args],
+        [sys.executable, "-m", "sap_cluster_checks", *args],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,

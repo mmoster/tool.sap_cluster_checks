@@ -6,7 +6,7 @@ ERROR results for raising rules instead of silent drops."""
 import contextlib
 import io
 
-from tool.sap_cluster_checks.rules.engine import (
+from sap_cluster_checks.rules.engine import (
     CheckStatus,
     RulesEngine,
 )

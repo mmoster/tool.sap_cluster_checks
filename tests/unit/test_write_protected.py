@@ -9,7 +9,7 @@ now goes through write_protected (secure-create + fchmod).
 import os
 import stat
 
-from tool.sap_cluster_checks.lib.utils import write_protected
+from sap_cluster_checks.lib.utils import write_protected
 
 
 def test_new_file_created_0600(tmp_path):

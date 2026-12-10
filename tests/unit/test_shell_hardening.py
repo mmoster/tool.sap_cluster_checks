@@ -7,12 +7,12 @@ substituted sosreport file paths into local shell commands. Paths derive
 from sosreport archive/extraction names - untrusted filesystem input.
 """
 
-import tool.sap_cluster_checks.lib.cib_parser as cib_parser_mod  # noqa: E402
-import tool.sap_cluster_checks.lib.config_extractor as ce_mod  # noqa: E402
-import tool.sap_cluster_checks.executor as executor_mod  # noqa: E402
-from tool.sap_cluster_checks.lib.cib_parser import CIBParser  # noqa: E402
-from tool.sap_cluster_checks.lib.config_extractor import ConfigExtractor  # noqa: E402
-from tool.sap_cluster_checks.rules.engine import RulesEngine  # noqa: E402
+import sap_cluster_checks.lib.cib_parser as cib_parser_mod  # noqa: E402
+import sap_cluster_checks.lib.config_extractor as ce_mod  # noqa: E402
+import sap_cluster_checks.executor as executor_mod  # noqa: E402
+from sap_cluster_checks.lib.cib_parser import CIBParser  # noqa: E402
+from sap_cluster_checks.lib.config_extractor import ConfigExtractor  # noqa: E402
+from sap_cluster_checks.rules.engine import RulesEngine  # noqa: E402
 
 
 class _FakeResult:

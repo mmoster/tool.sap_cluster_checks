@@ -5,7 +5,7 @@ Test data is verbatim output from the hana2_cluster example cluster
 (node hana-03, RHEL 9.6 KubeVirt VM) and the s4_doc_clus SOSreport.
 """
 
-from tool.sap_cluster_checks.lib.node_hardware import (  # noqa: E402
+from sap_cluster_checks.lib.node_hardware import (  # noqa: E402
     build_hardware_info,
     collect_from_sosreport,
     collect_via_ssh,
@@ -126,13 +126,13 @@ def test_collect_from_sosreport_real_layout(tmp_path):
 
 
 def test_parse_primary_ip_first_ipv4():
-    from tool.sap_cluster_checks.lib.node_hardware import parse_primary_ip
+    from sap_cluster_checks.lib.node_hardware import parse_primary_ip
 
     assert parse_primary_ip("192.168.100.101 10.0.0.5 fe80::1\n") == "192.168.100.101"
 
 
 def test_parse_primary_ip_skips_ipv6_and_garbage():
-    from tool.sap_cluster_checks.lib.node_hardware import parse_primary_ip
+    from sap_cluster_checks.lib.node_hardware import parse_primary_ip
 
     assert parse_primary_ip("fe80::1 not-an-ip") is None
     assert parse_primary_ip("") is None
@@ -140,7 +140,7 @@ def test_parse_primary_ip_skips_ipv6_and_garbage():
 
 
 def test_collect_via_ssh_includes_ip():
-    from tool.sap_cluster_checks.lib.node_hardware import collect_via_ssh
+    from sap_cluster_checks.lib.node_hardware import collect_via_ssh
 
     def ssh_cmd(cmd):
         if "lscpu" in cmd:
