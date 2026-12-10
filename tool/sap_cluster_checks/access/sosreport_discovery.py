@@ -9,12 +9,11 @@ import logging
 import os
 import re
 import select
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .archive_safety import validate_sosreport_archive
+from .archive_safety import run_sosreport_extraction
 from typing import Dict, List, Optional, Any
 
 logger = logging.getLogger(__name__)
@@ -44,65 +43,35 @@ class SOSReportDiscoveryMixin:
         if os.path.isdir(expected_dir):
             return (True, expected_dir)
 
-        # Untrusted input: validate BEFORE extracting anything. A real
-        # sosreport always passes (sosreport-* top dir or sos markers);
-        # anything else - path traversal, symlink escapes, arbitrary
-        # archives - is rejected with the reason instead of extracted.
-        ok, reason = validate_sosreport_archive(archive_path)
+        # Untrusted input: validation AND extraction go through the
+        # single hardened entry (run_sosreport_extraction in
+        # archive_safety) - validate before extracting, tar with
+        # privilege-stripping flags. Never build a raw tar command here.
+        ok, message = run_sosreport_extraction(archive_path, base_dir)
         if not ok:
-            return (False, f"Archive rejected (not accepted as a sosreport): {reason}")
-
-        # Determine extraction command based on extension.
-        # --no-same-owner --no-same-permissions: run as root, plain tar
-        # would restore archived uid/gid and permission bits (including
-        # setuid) - defense in depth; the archive content is diagnostic
-        # data and must never carry privilege
-        extract_flags = ["--no-same-owner", "--no-same-permissions"]
-        if archive_path.endswith(".tar.xz") or archive_path.endswith(".txz"):
-            cmd = ["tar", "xJf", archive_path, *extract_flags, "-C", base_dir]
-        elif archive_path.endswith(".tar.gz") or archive_path.endswith(".tgz"):
-            cmd = ["tar", "xzf", archive_path, *extract_flags, "-C", base_dir]
-        elif archive_path.endswith(".tar.bz2"):
-            cmd = ["tar", "xjf", archive_path, *extract_flags, "-C", base_dir]
-        elif archive_path.endswith(".tar"):
-            cmd = ["tar", "xf", archive_path, *extract_flags, "-C", base_dir]
-        else:
-            return (False, f"Unknown archive format: {archive_name}")
+            return (False, message)
 
         try:
-            result = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                timeout=300,  # 5 minute timeout for large archives
-                check=False,
+            # Find the extracted directory
+            if os.path.isdir(expected_dir):
+                return (True, expected_dir)
+            # Sometimes the directory name differs slightly, look for it
+            for item in os.listdir(base_dir):
+                item_path = os.path.join(base_dir, item)
+                if (
+                    os.path.isdir(item_path)
+                    and item.startswith("sosreport-")
+                    and dir_name.startswith(item[:20])
+                ):
+                    return (True, item_path)
+            # Extraction succeeded but produced nothing recognizable:
+            # report what IS there instead of pretending success
+            found = ", ".join(sorted(os.listdir(base_dir))[:5]) or "(empty)"
+            return (
+                False,
+                f"Extraction produced no sosreport directory (expected {dir_name}); "
+                f"entries in {base_dir}: {found}",
             )
-            if result.returncode == 0:
-                # Find the extracted directory
-                if os.path.isdir(expected_dir):
-                    return (True, expected_dir)
-                # Sometimes the directory name differs slightly, look for it
-                for item in os.listdir(base_dir):
-                    item_path = os.path.join(base_dir, item)
-                    if (
-                        os.path.isdir(item_path)
-                        and item.startswith("sosreport-")
-                        and dir_name.startswith(item[:20])
-                    ):
-                        return (True, item_path)
-                # Extraction succeeded but produced nothing recognizable:
-                # report what IS there instead of pretending success
-                found = ", ".join(sorted(os.listdir(base_dir))[:5]) or "(empty)"
-                return (
-                    False,
-                    f"Extraction produced no sosreport directory (expected {dir_name}); "
-                    f"entries in {base_dir}: {found}",
-                )
-            return (False, f"Extract failed: {result.stderr[:100]}")
-        except subprocess.TimeoutExpired:
-            return (False, "Extract timed out (>5 min)")
         except Exception as e:
             return (False, str(e))
 

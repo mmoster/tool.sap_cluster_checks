@@ -141,37 +141,17 @@ def extract_sosreports_parallel(archives: list, max_workers: int = 4) -> list:
         if os.path.isdir(expected_dir):
             return (True, expected_dir, "already extracted")
 
-        # Untrusted input: same validation gate as the -s path
-        # (_extract_sosreport). Lazy import: access modules import lib.
-        from ..access.archive_safety import validate_sosreport_archive
+        # Untrusted input: validation AND extraction go through the
+        # single hardened entry in archive_safety (validate first, tar
+        # with --no-same-owner --no-same-permissions). Lazy import:
+        # access modules import lib, so a module-level import would
+        # create a cycle.
+        from ..access.archive_safety import run_sosreport_extraction
 
-        ok, reason = validate_sosreport_archive(archive_path)
+        ok, message = run_sosreport_extraction(archive_path, base_dir)
         if not ok:
-            return (False, archive_path, f"archive rejected: {reason}")
-
-        # Determine extraction command
-        if archive_path.endswith((".tar.xz", ".txz")):
-            cmd = ["tar", "xJf", archive_path, "-C", base_dir]
-        elif archive_path.endswith((".tar.gz", ".tgz")):
-            cmd = ["tar", "xzf", archive_path, "-C", base_dir]
-        elif archive_path.endswith(".tar.bz2"):
-            cmd = ["tar", "xjf", archive_path, "-C", base_dir]
-        else:
-            return (False, archive_path, "unknown format")
-
-        try:
-            subprocess.run(cmd, check=True, capture_output=True, timeout=300)
-            return (True, expected_dir, "extracted")
-        except subprocess.TimeoutExpired:
-            return (False, archive_path, "timeout")
-        except subprocess.CalledProcessError as e:
-            return (
-                False,
-                archive_path,
-                e.stderr.decode()[:100] if e.stderr else "extraction failed",
-            )
-        except Exception as e:
-            return (False, archive_path, str(e))
+            return (False, archive_path, message)
+        return (True, expected_dir, "extracted")
 
     if not archives:
         return extracted

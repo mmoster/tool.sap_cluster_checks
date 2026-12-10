@@ -11,6 +11,7 @@ import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 
+import tool.sap_cluster_checks.access.archive_safety as safety_mod
 import tool.sap_cluster_checks.access.sosreport_discovery as disc_mod
 import tool.sap_cluster_checks.lib.cib_parser as cib_parser_mod
 from tool.sap_cluster_checks.access.sosreport_discovery import SOSReportDiscoveryMixin
@@ -117,7 +118,7 @@ def test_extract_unknown_format_after_validation(tmp_path, monkeypatch):
     """Validation (faked OK) passes but the extension has no tar variant."""
     weird = tmp_path / "sosreport-hana-03-12345.rar"
     weird.write_bytes(b"not a tar")
-    monkeypatch.setattr(disc_mod, "validate_sosreport_archive", lambda p: (True, ""))
+    monkeypatch.setattr(safety_mod, "validate_sosreport_archive", lambda p: (True, ""))
 
     disc = _Discovery(str(tmp_path))
     ok, result = disc._extract_sosreport(str(weird))
@@ -128,11 +129,14 @@ def test_extract_unknown_format_after_validation(tmp_path, monkeypatch):
 def test_extract_tar_failure_and_exceptions(tmp_path, monkeypatch):
     disc = _Discovery(str(tmp_path))
 
-    def fake_run(cmd, **kwargs):
-        return SimpleNamespace(returncode=1, stderr="corrupt archive")
+    safety = safety_mod
+    monkeypatch.setattr(safety, "validate_sosreport_archive", lambda p: (True, ""))
 
-    monkeypatch.setattr(disc_mod, "validate_sosreport_archive", lambda p: (True, ""))
-    monkeypatch.setattr(disc_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        safety.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(returncode=1, stderr="corrupt archive"),
+    )
     ok, result = disc._extract_sosreport(str(tmp_path / "sosreport-a-1.tar"))
     assert ok is False and "Extract failed" in result
 
@@ -141,14 +145,14 @@ def test_extract_tar_failure_and_exceptions(tmp_path, monkeypatch):
     def timeout_run(cmd, **kwargs):
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=300)
 
-    monkeypatch.setattr(disc_mod.subprocess, "run", timeout_run)
+    monkeypatch.setattr(safety.subprocess, "run", timeout_run)
     ok, result = disc._extract_sosreport(str(tmp_path / "sosreport-a-1.tar"))
     assert ok is False and "timed out" in result
 
     def boom(cmd, **kwargs):
         raise OSError("no space left")
 
-    monkeypatch.setattr(disc_mod.subprocess, "run", boom)
+    monkeypatch.setattr(safety.subprocess, "run", boom)
     ok, result = disc._extract_sosreport(str(tmp_path / "sosreport-a-1.tar"))
     assert ok is False and "no space left" in result
 

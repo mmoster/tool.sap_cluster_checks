@@ -148,3 +148,137 @@ def test_non_tar_file_is_rejected(tmp_path):
 def test_missing_file_is_rejected(tmp_path):
     ok, reason = validate_sosreport_archive(str(tmp_path / "nope.tar.gz"))
     assert not ok
+
+
+# --------------------------------------------------------------------------
+# run_sosreport_extraction: the single hardened extraction entry
+# --------------------------------------------------------------------------
+
+
+def _make_real_sosreport_archive(tmp_path, name="sosreport-a-1.tar.xz"):
+    """A real archive that passes validation: sosreport-* top dir."""
+    import shutil
+
+    top_dir = name[: -len(".tar.xz")]
+    staging = tmp_path / "staging" / top_dir
+    (staging / "sos_commands").mkdir(parents=True)
+    (staging / "version.txt").write_text("sos 4.6.0\n")
+    archive = tmp_path / name
+    with tarfile.open(archive, "w:xz") as tf:
+        tf.add(staging, arcname=top_dir)
+    shutil.rmtree(tmp_path / "staging")
+    return str(archive)
+
+
+def test_extraction_command_carries_privilege_stripping_flags(tmp_path, monkeypatch):
+    """Regression (security review of 0119ef5): every tar invocation
+    from the shared extraction entry must pass --no-same-owner and
+    --no-same-permissions, whatever the archive format."""
+    import types
+
+    import tool.sap_cluster_checks.access.archive_safety as safety
+
+    archive = _make_real_sosreport_archive(tmp_path)
+    seen_cmds = []
+
+    def recorder(cmd, **kwargs):
+        seen_cmds.append(cmd)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(safety.subprocess, "run", recorder)
+
+    ok, message = safety.run_sosreport_extraction(archive, str(tmp_path))
+    assert ok is True, message
+
+    assert len(seen_cmds) == 1
+    cmd = seen_cmds[0]
+    assert cmd[0:3] == ["tar", "xJf", archive]
+    assert "--no-same-owner" in cmd
+    assert "--no-same-permissions" in cmd
+    assert cmd[-2:] == ["-C", str(tmp_path)]
+
+
+def test_extraction_dispatches_tar_variants(tmp_path, monkeypatch):
+    """gz and plain tar archives pick the matching tar flavor (all with
+    the privilege-stripping flags). Validation is faked OK so files
+    need not exist for the dispatch branch."""
+    import types
+
+    import tool.sap_cluster_checks.access.archive_safety as safety
+
+    seen_cmds = []
+
+    def recorder(cmd, **kwargs):
+        seen_cmds.append(cmd)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(safety, "validate_sosreport_archive", lambda p: (True, ""))
+    monkeypatch.setattr(safety.subprocess, "run", recorder)
+
+    ok, _ = safety.run_sosreport_extraction(str(tmp_path / "a.tar.gz"), str(tmp_path))
+    assert ok is True and seen_cmds[-1][1] == "xzf"
+
+    ok, _ = safety.run_sosreport_extraction(str(tmp_path / "a.tgz"), str(tmp_path))
+    assert ok is True and seen_cmds[-1][1] == "xzf"
+
+    ok, _ = safety.run_sosreport_extraction(str(tmp_path / "a.tar.bz2"), str(tmp_path))
+    assert ok is True and seen_cmds[-1][1] == "xjf"
+
+    ok, _ = safety.run_sosreport_extraction(str(tmp_path / "a.txz"), str(tmp_path))
+    assert ok is True and seen_cmds[-1][1] == "xJf"
+
+    ok, _ = safety.run_sosreport_extraction(str(tmp_path / "a.tar"), str(tmp_path))
+    assert ok is True and seen_cmds[-1][1] == "xf"
+
+    n_before = len(seen_cmds)
+    ok, message = safety.run_sosreport_extraction(str(tmp_path / "a.rar"), str(tmp_path))
+    assert ok is False and "Unknown archive format" in message
+    assert len(seen_cmds) == n_before  # the .rar never ran tar
+
+
+def test_extraction_rejects_before_running_tar(tmp_path, monkeypatch):
+    """A traversal archive is rejected without executing tar at all."""
+    import tool.sap_cluster_checks.access.archive_safety as safety
+
+    evil = _make_tar(
+        tmp_path,
+        "sosreport-evil-1.tar.gz",
+        lambda tf: _add_file(tf, "../escape"),
+    )
+    monkeypatch.setattr(safety.subprocess, "run", None)  # would explode if called
+
+    ok, message = safety.run_sosreport_extraction(evil, str(tmp_path))
+    assert ok is False
+    assert "Archive rejected" in message
+
+
+def test_extraction_reports_tar_failure_and_timeout(tmp_path, monkeypatch):
+    import subprocess
+    import types
+
+    import tool.sap_cluster_checks.access.archive_safety as safety
+
+    archive = _make_real_sosreport_archive(tmp_path)
+    monkeypatch.setattr(
+        safety.subprocess,
+        "run",
+        lambda cmd, **kw: types.SimpleNamespace(
+            returncode=2, stdout="", stderr="xz stream is corrupt"
+        ),
+    )
+    ok, message = safety.run_sosreport_extraction(archive, str(tmp_path))
+    assert ok is False and "Extract failed: xz stream is corrupt" in message
+
+    def timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=300)
+
+    monkeypatch.setattr(safety.subprocess, "run", timeout)
+    ok, message = safety.run_sosreport_extraction(archive, str(tmp_path))
+    assert ok is False and "Extract timed out" in message
+
+    def boom(cmd, **kwargs):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(safety.subprocess, "run", boom)
+    ok, message = safety.run_sosreport_extraction(archive, str(tmp_path))
+    assert ok is False and "no space left" in message
