@@ -7,7 +7,7 @@ enabled: true
 optional: true  # Fencing optional in non-strict mode (lab/test environments)
 
 source_definitions:
-  live_cmd: "pcs property 2>/dev/null | grep -E 'stonith|cluster-name'; echo '---'; pcs status 2>/dev/null | grep -iE 'stonith|fence' || true"
+  live_cmd: "pcs property 2>/dev/null | grep -E 'stonith|cluster-name'; echo '---'; pcs status 2>/dev/null | grep -iE 'stonith|fence' || true; echo '---'; pcs stonith config 2>/dev/null"
   sos_path: "sos_commands/pacemaker/crm_mon_-1*"
   # Fallback: run pcs -f cib.xml locally when cluster was stopped
   sos_cmd: "pcs -f {file} property config 2>/dev/null; echo '---'; pcs -f {file} stonith config 2>/dev/null"
@@ -29,6 +29,11 @@ parser:
     - name: stonith_started
       regex: "(stonith|fence).*Started"
       group: 0
+    - name: fence_literal_passwd
+      # pcs stonith config attributes: " passwd=..." / "password=..."
+      # (does not match pcmk_host_map or username=)
+      regex: "(?:passwd|password)=\\S+"
+      group: 0
 
 validation_logic:
   scope: cluster  # STONITH config is cluster-wide
@@ -42,3 +47,12 @@ validation_logic:
       operator: exists
       value: true
       message: "No STONITH/fencing resources configured"
+    # Literal fence credentials: stored in the CIB they are readable on
+    # every cluster node and carried into sosreports/CIB dumps. Prefer
+    # credential indirection (fence agent pcmk_*_cmd wrapper scripts,
+    # or agents that read credentials from a root-only file).
+    - key: fence_literal_passwd
+      operator: not_exists
+      value: true
+      severity: WARNING
+      message: "A fence resource carries a literal passwd/password parameter - credentials in the CIB are readable on every node and end up in sosreports; prefer credential indirection"
