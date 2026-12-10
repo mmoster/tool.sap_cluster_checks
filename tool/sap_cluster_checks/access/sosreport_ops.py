@@ -560,7 +560,7 @@ def create_and_fetch_sosreports(
     discovery = discover_cluster_from_node(seed_node, ssh_user)
 
     if not discovery["success"]:
-        print(f"  [ERROR] {discovery['error']}")
+        print(f"  [ERROR] {discovery['error']}", file=sys.stderr)
         return []
 
     cluster_name = discovery["cluster_name"] or "unknown"
@@ -597,7 +597,7 @@ def create_and_fetch_sosreports(
                 print(f"  [{hostname}] \u2717 Unreachable (skipping)")
 
     if not reachable_nodes:
-        print("\n[ERROR] No reachable nodes found. Cannot proceed.")
+        print("\n[ERROR] No reachable nodes found. Cannot proceed.", file=sys.stderr)
         return []
 
     # Node selection (finding 22): SOSreports are large; allow excluding
@@ -605,7 +605,7 @@ def create_and_fetch_sosreports(
     if interactive and len(reachable_nodes) > 1:
         reachable_nodes = _select_sosreport_nodes(reachable_nodes)
         if not reachable_nodes:
-            print("  No nodes selected. Aborting.")
+            print("  No nodes selected. Aborting.", file=sys.stderr)
             return []
 
     print()
@@ -875,7 +875,7 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
     elif cluster_name:
         # Load nodes from cluster config
         if not config_path.exists():
-            print(f"[ERROR] Configuration file not found: {config_path}")
+            print(f"[ERROR] Configuration file not found: {config_path}", file=sys.stderr)
             return []
 
         with open(config_path, "r", encoding="utf-8") as f:
@@ -883,17 +883,17 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
 
         clusters = config.get("clusters", {})
         if cluster_name not in clusters:
-            print(f"[ERROR] Cluster '{cluster_name}' not found in configuration.")
+            print(f"[ERROR] Cluster '{cluster_name}' not found in configuration.", file=sys.stderr)
             print(f"Available clusters: {', '.join(clusters.keys())}")
             return []
 
         target_nodes = clusters[cluster_name].get("nodes", [])
     else:
-        print("[ERROR] Either cluster_name or nodes must be specified.")
+        print("[ERROR] Either cluster_name or nodes must be specified.", file=sys.stderr)
         return []
 
     if not target_nodes:
-        print("[ERROR] No nodes found to fetch sosreports from.")
+        print("[ERROR] No nodes found to fetch sosreports from.", file=sys.stderr)
         return []
 
     # Step 1: Check which nodes have existing SOSreports
