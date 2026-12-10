@@ -71,6 +71,28 @@ def test_build_ansible_argv():
     assert argv == ["ansible", "node1", "-m", "shell", "-a", "crm_mon -1", "-o"]
 
 
+# --- Ansible target validation: node names are re-read from saved config
+# --- and derived from cluster/sosreport data; injection-shaped values must
+# --- fail here, before any exec
+
+
+@pytest.mark.parametrize(
+    "bad_host",
+    [
+        "x; malicious",
+        "x && malicious",
+        "-oProxyCommand=evil",
+        "--become",
+        "node with space",
+        "node\nnewline",
+        "",
+    ],
+)
+def test_build_ansible_argv_rejects_bad_hosts(bad_host):
+    with pytest.raises(ValueError, match="[Hh]ost"):
+        build_ansible_argv(bad_host, "crm_mon -1")
+
+
 def test_run_local_success():
     ok, out = run_local(["echo", "hello"])
     assert ok

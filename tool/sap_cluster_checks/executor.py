@@ -236,7 +236,14 @@ def build_scp_argv(
 
 
 def build_ansible_argv(host: str, remote_cmd: str) -> List[str]:
-    """Build the ansible invocation as an argv list (pure, testable)."""
+    """Build the ansible invocation as an argv list (pure, testable).
+
+    The host is validated like SSH targets: it comes from saved config
+    and cluster/sosreport data, so injection-shaped values (leading
+    dashes, embedded whitespace/semicolons) are rejected before they
+    ever reach an argv list.
+    """
+    _validate_target(host, None)
     return ["ansible", host, "-m", "shell", "-a", remote_cmd, "-o"]
 
 

@@ -6,7 +6,6 @@ for ClusterHealthCheck. Checks both live nodes and SOSreports.
 """
 
 import re
-import subprocess
 from pathlib import Path
 
 from .install_checks import make_status_dict
@@ -253,11 +252,14 @@ class InstallStatusMixin:
         return status
 
     def _execute_check_cmd(self, cmd: str, node: str, method: str, user: str = None) -> tuple:
-        """Execute a command on a node and return (success, output)."""
+        """Execute a command on a node and return (success, output).
+
+        All execution is delegated to the executor: SSH as argv lists,
+        local commands (tool-authored, from the installation data)
+        through the documented local-shell exception.
+        """
         try:
-            if method == "local":
-                full_cmd = cmd
-            elif method == "ssh":
+            if method == "ssh":
                 ssh_user = user or "root"
                 if self.debug:
                     print(f"  [DEBUG] Executing: ssh {ssh_user}@{node} {cmd}")
@@ -268,29 +270,14 @@ class InstallStatusMixin:
                 if self.debug:
                     print(f"  [DEBUG] Success: {success}, Output: {output.strip()[:50]}...")
                 return success, output.strip()
-            else:
-                return False, "Unsupported method"
-
-            if self.debug:
-                print(f"  [DEBUG] Executing: {full_cmd}")
-
-            result = subprocess.run(
-                full_cmd,
-                shell=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                timeout=30,
-                check=False,
-            )
-
-            if self.debug:
-                print(
-                    f"  [DEBUG] Return code: {result.returncode}, Output: {result.stdout.strip()[:50]}..."
-                )
-
-            return result.returncode == 0, result.stdout.strip()
+            if method == "local":
+                if self.debug:
+                    print(f"  [DEBUG] Executing locally: {cmd}")
+                success, output = executor.run_local_shell(cmd, timeout=30)
+                if self.debug:
+                    print(f"  [DEBUG] Success: {success}, Output: {output.strip()[:50]}...")
+                return success, output.strip()
+            return False, "Unsupported method"
         except Exception as e:
             if self.debug:
                 print(f"  [DEBUG] Exception: {e}")
