@@ -31,6 +31,7 @@ import sys
 
 import yaml
 
+from .. import executor
 from ..access.config_display import delete_config, show_config
 from ..access.discover_access import AccessDiscovery
 from ..rules.engine import (
@@ -897,10 +898,14 @@ def step_generate_report(check) -> bool:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report_file = check.config_dir / f"{timestamp}_{cluster_name_safe}.yaml"
 
-    # Serialize unified data to YAML
-    yaml_data = report_data.to_dict()
+    # Serialize unified data to YAML (secrets redacted: sosreports can
+    # carry fence credentials in collected stonith config output).
+    # Deep-redact BEFORE serializing: redacting the serialized text
+    # would also rewrite YAML keys (hacluster_password: x ->
+    # hacluster_password=x) and corrupt the document.
+    yaml_data = executor.redact_secrets_deep(report_data.to_dict())
     with open(report_file, "w", encoding="utf-8") as f:
-        yaml.dump(yaml_data, f, default_flow_style=False, sort_keys=False)
+        f.write(yaml.dump(yaml_data, default_flow_style=False, sort_keys=False))
 
     print(f"\n  Report saved: {report_file}")
 
@@ -1329,7 +1334,7 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         "failed_steps": failed,
     }
     with open(status_file, "w", encoding="utf-8") as f:
-        yaml.dump(status_data, f, default_flow_style=False)
+        f.write(yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False))
 
     # Check actual health check results
     has_failures = False

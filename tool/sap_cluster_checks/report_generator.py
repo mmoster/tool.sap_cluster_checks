@@ -49,6 +49,16 @@ def generate_health_check_report(  # pylint: disable=redefined-outer-name
     if not FPDF_AVAILABLE:
         raise ImportError("PDF generation requires fpdf2. Install with: pip install fpdf2")
 
+    # Secret redaction at the render seam (SEC-3): collected stonith
+    # config can carry fence credentials; reports are clean by
+    # enforcement, not by convention
+    from . import executor
+
+    results = executor.redact_secrets_deep(results)
+    summary = executor.redact_secrets_deep(summary)
+    cluster_info = executor.redact_secrets_deep(cluster_info)
+    install_status = executor.redact_secrets_deep(install_status)
+
     cluster_name = cluster_info.get("cluster_name", "Unknown Cluster")
     nodes = cluster_info.get("nodes", [])
 

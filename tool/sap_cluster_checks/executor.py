@@ -124,6 +124,30 @@ def _redact_secrets(text: str) -> str:
     return _SECRET_RE.sub(lambda m: f"{m.group(1)}=REDACTED", text)
 
 
+def redact_secrets(text: str) -> str:
+    """Public form of the recording redaction: mask credential-looking
+    assignments before they reach reports, not only recordings."""
+    return _redact_secrets(text)
+
+
+def redact_secrets_deep(obj):
+    """Redact credential-looking strings throughout a nested structure.
+
+    Applies _redact_secrets to every string in dicts, lists, and tuples;
+    other types pass through unchanged. Used at the report seams (YAML
+    dump, PDF render) so generated files stay clean by enforcement,
+    not by convention.
+    """
+    if isinstance(obj, str):
+        return _redact_secrets(obj)
+    if isinstance(obj, dict):
+        return {k: redact_secrets_deep(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        converted = [redact_secrets_deep(v) for v in obj]
+        return tuple(converted) if isinstance(obj, tuple) else converted
+    return obj
+
+
 def _record(record: dict) -> None:
     global _recording_warned
     path = _active_recording_path()
