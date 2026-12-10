@@ -5,4 +5,4 @@ Single source of truth for the version string. The consolidation
 is v2.1.0 (SHC's refactored base + TSC's dispatch engine and checks).
 """
 
-__version__ = "2.2.0"
+__version__ = "2.2.1"

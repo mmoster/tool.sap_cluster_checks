@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.2.1 (2026-12-10)
+
+Security patch: untrusted sosreport archives are validated before
+extraction (external security review).
+
+### Security
+
+- access/archive_safety.py: every archive is listed (never extracted
+  during the check) and rejected when members escape the extraction
+  directory (absolute paths, '..' components, symlink escapes),
+  contain character/block device nodes, or when the archive does not
+  look like a sosreport at all (no sosreport-* top-level directory
+  and none of the sos markers). A rejected archive is refused with
+  the reason instead of extracted. FIFO members are allowed - real
+  sosreports carry them (systemd plugin, run/systemd/sessions/*.ref)
+  and extracting one is harmless; verified against real lab archives
+- SECURITY.md: Trust boundaries section - the sosreport validation,
+  ansible control nodes documented as part of the trusted
+  administration plane (standard Ansible model), strict host keys,
+  argv-list execution
+
 ## v2.2.0 (2026-12-09)
 
 The findings release: every open item from the external findings list
