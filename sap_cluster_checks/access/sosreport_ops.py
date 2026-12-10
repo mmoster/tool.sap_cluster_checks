@@ -28,6 +28,19 @@ import yaml
 from .. import executor  # unified SSH/SCP executor (pools below use 'pool')
 
 
+def _safe_label(value: str) -> str:
+    """Sanitize a remote-derived cluster name for a 'sos report --label'.
+
+    The cluster name is parsed from output the remote node controls
+    (CLUSTER_NAME= from crm_attribute/pcs/corosync.conf) and reaches a
+    remote root shell via 'sos report --label=<value>'. Everything the
+    sos CLI would not consider part of a label is stripped, so one
+    compromised node cannot turn its self-reported name into lateral
+    shell execution on every cluster node (review round 2, S1).
+    """
+    return re.sub(r"[^a-zA-Z0-9_-]", "", value or "")
+
+
 def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
     """
     Check which nodes have SOSreports available in /var/tmp.
@@ -97,9 +110,9 @@ def create_sosreports(
     if sos_options is None:
         base_options = "--batch --all-logs -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
         if cluster_name:
-            # Sanitize cluster name for use as label (remove spaces, special chars)
-            safe_label = re.sub(r"[^a-zA-Z0-9_-]", "", cluster_name)
-            sos_options = f"{base_options} --label={safe_label}"
+            safe_label = _safe_label(cluster_name)
+            if safe_label:
+                sos_options = f"{base_options} --label={safe_label}"
         else:
             sos_options = base_options
 
@@ -656,9 +669,16 @@ def create_and_fetch_sosreports(
     print("  This may take several minutes...")
     print()
 
-    # SOSreport options with cluster name label
+    # SOSreport options with cluster name label. The name is remote-
+    # derived, so it must pass the same sanitization as in
+    # create_sosreports (review round 2, S1: the unsanitized copy let a
+    # compromised node interpolate a payload into a root remote shell
+    # on every cluster node).
     # Note: Using only widely available plugins (ha_cluster doesn't exist on RHEL 9)
-    sos_options = f"--batch --all-logs --label={cluster_name} -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
+    label = _safe_label(cluster_name) or "unknown"
+    sos_options = (
+        f"--batch --all-logs --label={label} -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
+    )
 
     def create_on_node(hostname: str) -> tuple:
         """Run sos report on a single node."""

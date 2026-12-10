@@ -820,3 +820,55 @@ def test_fetch_sosreports_prompt_creates_missing(tmp_path, monkeypatch):
 
     assert called == {"nodes": ["n1"], "cluster_name": None}
     assert downloaded == []
+
+
+def test_create_and_fetch_sanitizes_remote_cluster_name(tmp_path, monkeypatch, capsys):
+    """Review round 2, S1: the cluster name comes from data the remote
+    node controls (CLUSTER_NAME= from its own crm_attribute/pcs output)
+    and reaches a root remote shell through 'sos report --label='.
+    A compromised node must not smuggle shell payload that way."""
+    monkeypatch.setattr(
+        ops_mod,
+        "discover_cluster_from_node",
+        lambda seed, user: {
+            "success": True,
+            "cluster_name": "s4h; $(touch /tmp/pwned-by-label)",
+            "cluster_running": True,
+            "nodes": ["hana-03"],
+        },
+    )
+    used_cmd = {}
+
+    def fake_run_ssh(host, cmd, **kwargs):
+        if "sos report" in cmd:
+            used_cmd["cmd"] = cmd
+            return (True, "/var/tmp/sosreport-hana-03.tar.xz\n")
+        if "echo ok" in cmd:
+            return (True, "ok")
+        if "SOS_INSTALLED" in cmd:
+            return (True, "SOS_CONF_OK=yes\nEXTRAS_OK=yes\n")
+        return (True, "")
+
+    monkeypatch.setattr(ops_mod.executor, "run_ssh", fake_run_ssh)
+
+    ops_mod.create_and_fetch_sosreports(
+        "hana-03",
+        output_dir=str(tmp_path / "sos"),
+        configure_extensions=True,
+        interactive=False,
+    )
+    capsys.readouterr()
+
+    import re as _re
+
+    cmd = used_cmd["cmd"]
+    # No metacharacters survive sanitization: substitution syntax,
+    # statement separators, and path separators must not reach the
+    # remote shell
+    assert "$(" not in cmd
+    assert ";" not in cmd
+    assert "/tmp/" not in cmd
+    # The label itself is restricted to the safe character class
+    label_match = _re.search(r"--label=([A-Za-z0-9_-]+) ", cmd)
+    assert label_match, cmd
+    assert label_match.group(1) == "s4htouchtmppwned-by-label"
