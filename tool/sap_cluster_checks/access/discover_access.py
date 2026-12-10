@@ -96,13 +96,18 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         return AccessConfig()
 
     def save_config(self):
-        """Save current configuration to YAML file."""
+        """Save current configuration to YAML file (redacted, 0600)."""
+        from ..lib.utils import write_protected
+
         self.config.discovery_timestamp = datetime.now().isoformat()
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        with open(self.config_path, "w", encoding="utf-8") as f:
-            f.write(
-                executor.redact_secrets(yaml.dump(asdict(self.config), default_flow_style=False))
-            )
+        write_protected(
+            self.config_path,
+            yaml.dump(
+                executor.redact_secrets_deep(asdict(self.config)),
+                default_flow_style=False,
+            ),
+        )
 
     def discover_all(self) -> AccessConfig:
         """
