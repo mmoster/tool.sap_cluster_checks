@@ -55,6 +55,24 @@ Health checks are declarative rule files under
 full guide, including how to register a new check in
 `rules/check_dispatch.yaml`.
 
+Rule YAML files are validated against
+[schema/rule.schema.json](schema/rule.schema.json) - in CI via
+`tests/unit/test_rule_schema.py`, and in your editor via the YAML language
+server. To get live validation in VS Code:
+
+```json
+// .vscode/settings.json
+{
+  "yaml.schemas": {
+    "schema/rule.schema.json": "tool/sap_cluster_checks/rules/health_checks/*.yaml"
+  }
+}
+```
+
+Other editors: point any JSON-Schema-capable YAML plugin at the same file.
+When you add a new engine feature (operator, parser type, custom check),
+extend the schema in the same change - the CI test fails otherwise.
+
 ## Pull request workflow
 
 1. Fork or branch from the **`dev`** branch.
