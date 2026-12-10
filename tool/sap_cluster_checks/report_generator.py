@@ -87,7 +87,12 @@ def generate_health_check_report(  # pylint: disable=redefined-outer-name
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         output_path = f"health_check_report_{timestamp}.pdf"
 
-    pdf.output(output_path)
+    # Render to bytes and write with restrictive permissions (SEC-4):
+    # the PDF can contain collected cluster output
+    from .lib.utils import write_protected
+
+    content = pdf.output()  # bytes in fpdf2
+    write_protected(output_path, bytes(content))
     return output_path
 
 

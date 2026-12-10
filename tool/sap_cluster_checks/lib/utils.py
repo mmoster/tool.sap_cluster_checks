@@ -19,6 +19,29 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 SCRIPT_DIR = Path(__file__).parent.parent.resolve()
 
 
+def write_protected(path, data, mode: int = 0o600):
+    """Write str/bytes to a file with restrictive permissions.
+
+    Reports, config snapshots, and the access config can carry
+    collected cluster output (and the SSH recording path already
+    enforces 0600); this gives every generated file the same posture.
+    Secure-create (no truncate-before-chmod race): the mode applies at
+    creation via os.open and is forced with os.fchmod so pre-existing
+    files are tightened too.
+    """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        os.fchmod(fd, mode)
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        with os.fdopen(fd, "wb", closefd=True) as f:
+            f.write(data)
+            fd = -1  # fdopen owns and closed it
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def scan_for_resources(base_dir: str = ".") -> dict:
     """
     Scan current directory and subdirectories for sosreports, inventory files, and former results.

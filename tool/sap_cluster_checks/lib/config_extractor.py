@@ -576,14 +576,16 @@ class ConfigExtractor:
         """
         output_path = Path(output_path)
 
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(
-                yaml.dump(
-                    executor.redact_secrets_deep(self.config),
-                    default_flow_style=False,
-                    sort_keys=False,
-                    allow_unicode=True,
-                )
-            )
+        from .utils import write_protected
+
+        write_protected(
+            output_path,
+            yaml.dump(
+                executor.redact_secrets_deep(self.config),
+                default_flow_style=False,
+                sort_keys=False,
+                allow_unicode=True,
+            ),
+        )
 
         return str(output_path)

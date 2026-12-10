@@ -41,7 +41,7 @@ from ..rules.engine import (
     Severity,
 )
 from .compat import asdict
-from .utils import Spinner
+from .utils import Spinner, write_protected
 
 logger = logging.getLogger(__name__)
 
@@ -904,8 +904,7 @@ def step_generate_report(check) -> bool:
     # would also rewrite YAML keys (hacluster_password: x ->
     # hacluster_password=x) and corrupt the document.
     yaml_data = executor.redact_secrets_deep(report_data.to_dict())
-    with open(report_file, "w", encoding="utf-8") as f:
-        f.write(yaml.dump(yaml_data, default_flow_style=False, sort_keys=False))
+    write_protected(report_file, yaml.dump(yaml_data, default_flow_style=False, sort_keys=False))
 
     print(f"\n  Report saved: {report_file}")
 
@@ -1333,8 +1332,10 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         "steps": {step: "passed" if success else "failed" for step, success in results.items()},
         "failed_steps": failed,
     }
-    with open(status_file, "w", encoding="utf-8") as f:
-        f.write(yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False))
+    write_protected(
+        status_file,
+        yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False),
+    )
 
     # Check actual health check results
     has_failures = False
