@@ -141,6 +141,14 @@ def extract_sosreports_parallel(archives: list, max_workers: int = 4) -> list:
         if os.path.isdir(expected_dir):
             return (True, expected_dir, "already extracted")
 
+        # Untrusted input: same validation gate as the -s path
+        # (_extract_sosreport). Lazy import: access modules import lib.
+        from ..access.archive_safety import validate_sosreport_archive
+
+        ok, reason = validate_sosreport_archive(archive_path)
+        if not ok:
+            return (False, archive_path, f"archive rejected: {reason}")
+
         # Determine extraction command
         if archive_path.endswith((".tar.xz", ".txz")):
             cmd = ["tar", "xJf", archive_path, "-C", base_dir]
@@ -274,7 +282,12 @@ class Spinner:
         self.delay = delay
         self._stop_event = threading.Event()
         self._thread = None
-        # Test if Unicode works
+        # Test if Unicode works - only on a terminal. On redirected
+        # stdout (pipes, files) the animation never runs, and probing
+        # would pollute the captured output with control characters.
+        if not sys.stdout.isatty():
+            self.frames = self.FRAMES
+            return
         try:
             sys.stdout.write("\r⠋")
             sys.stdout.write("\r \r")
