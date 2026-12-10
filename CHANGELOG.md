@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Archives discovered by the interactive usage scan (`-u`) are now
+  validated with the same sosreport archive safety checks as `-s`
+  before extraction. Previously `extract_sosreports_parallel` ran tar
+  on unvalidated archives, leaving a second extraction path outside
+  the v2.2.1 trust boundary (path traversal members are written
+  outside the target directory by GNU tar)
+- The Spinner Unicode probe no longer writes control characters to
+  redirected (non-tty) stdout; the animation it prepares only runs on
+  a terminal anyway
+
 ## v2.3.0 (2026-12-10)
 
 Security-relevant cluster checks (P3): two new rules, two tightened.
