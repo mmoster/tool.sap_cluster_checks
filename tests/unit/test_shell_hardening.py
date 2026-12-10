@@ -143,3 +143,51 @@ def test_engine_sos_cmd_clean_path_unchanged(tmp_path, monkeypatch):
     assert ok
     # Clean paths need no quotes - command stays readable
     assert captured["cmd"] == f"cat {base}/node1/cib.xml"
+
+
+def test_engine_sos_cmd_neutralizes_shell_metacharacters_in_paths(tmp_path, monkeypatch):
+    """Regression (automated security review after v3.0.0): sosreport
+    member names may legally contain shell metacharacters -
+    validate_sosreport_archive rejects path traversal, not '$(...)'
+    style names, and 'x$(touch X)/cib.xml' is a valid Linux path. The
+    glob-resolved {file} path flows into a local shell string, so the
+    payload must be inert: shlex.quote wraps the whole path and the
+    command substitution never executes."""
+    import os
+    import shlex
+
+    # Slash-free payload (real injections use $(id) style); a slash in
+    # the name would nest directories and change the glob depth
+    marker = tmp_path / "pwned"
+    payload = "x$(touch pwned)"
+    base = tmp_path / "sosreport-node1"
+    hostile = base / "node1" / "crm_report" / payload
+    hostile.mkdir(parents=True)
+    (hostile / "cib.xml").write_text("<cib/>\n")
+
+    engine = RulesEngine()
+
+    # 1. Quoting proof: the command string carries the path shlex-quoted
+    captured = {}
+
+    def fake_shell(cmd, timeout=None):
+        captured["cmd"] = cmd
+        return True, "ok"
+
+    monkeypatch.setattr(executor_mod, "run_local_shell", fake_shell)
+    ok, _ = engine._run_sos_cmd("cat {file}", "crm_report/*/cib.xml", "node1", str(base))
+    assert ok
+    assert shlex.quote(str(hostile / "cib.xml")) in captured["cmd"]
+
+    # 2. Execution proof with the REAL shell (cwd inside tmp_path so a
+    #    live payload would write the marker here): the payload does not
+    #    run, cat reads the actual file through the quoted path
+    monkeypatch.undo()
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        ok, output = engine._run_sos_cmd("cat {file}", "crm_report/*/cib.xml", "node1", str(base))
+        assert ok and output == "<cib/>\n"
+        assert not marker.exists()
+    finally:
+        os.chdir(cwd)
