@@ -104,6 +104,31 @@ cd tool.sap_cluster_checks-main
 ./sap_cluster_checks.py --local
 ```
 
+### Option 3: pipx or uv (isolated install, no clone needed)
+
+The package provides the `sap-hc` command and works from an isolated
+virtual environment, so you do not need to clone the repository:
+
+```bash
+# pipx: persistent install in its own venv (https://pipx.pypa.io)
+pipx install "sap-cluster-checks[pdf] @ git+https://github.com/mmoster/tool.sap_cluster_checks.git"
+sap-hc --local
+
+# Later updates
+pipx upgrade sap-cluster-checks
+
+# uv: one-shot execution without installing anything (https://docs.astral.sh/uv/)
+uvx --from "sap-cluster-checks[pdf] @ git+https://github.com/mmoster/tool.sap_cluster_checks.git" sap-hc --local
+```
+
+The `pdf` extra installs fpdf2 for PDF report generation; drop `[pdf]` if
+you only need text and YAML reports. To pin a specific release instead of
+main, replace the git URL with a release wheel, for example:
+
+```bash
+pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/download/v2.3.0/sap_cluster_checks-2.3.0-py3-none-any.whl"
+```
+
 ## Usage
 
 ```
