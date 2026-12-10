@@ -8,6 +8,71 @@ only the steps still needed based on current installation status.
 from .installation import print_suggestions
 
 
+def select_check_target(access_config) -> tuple:
+    """Pick the first accessible node from the access config.
+
+    Returns (node, method, user); (None, "ssh", "root") when no node
+    has an access method yet. Pure logic, testable without a cluster.
+    """
+    if access_config:
+        for node, info in access_config.nodes.items():
+            if info.get("preferred_method"):
+                return (
+                    node,
+                    info.get("preferred_method", "ssh"),
+                    info.get("ssh_user", "root"),
+                )
+    return (None, "ssh", "root")
+
+
+def determine_needed_steps(status: dict) -> list:
+    """Installation steps still needed, in execution order.
+
+    Pure decision logic extracted from print_dynamic_install_guide:
+
+    - a RUNNING cluster proves phase 1 and node authentication are
+      done - those steps are never suggested again (statuses False
+      from before the cluster existed are ignored)
+    - None (unknown) never triggers a step; only a checked False does
+    - 'cluster_enable' is deliberately never suggested: a cluster
+      works without being enabled on boot; the interactive menu
+      handles it separately
+    """
+    steps_needed = []
+
+    cluster_running = status["cluster_configured"] or status["pacemaker_running"]
+
+    # Phase 1: Prerequisites - skip if cluster is already running
+    if not cluster_running:
+        if status["subscription_registered"] is False:
+            steps_needed.append("subscription")
+        if status["firewall_configured"] is False:
+            steps_needed.append("firewall")
+        if status["packages_installed"] is False:
+            steps_needed.append("packages")
+        if status["hacluster_password"] is False:
+            steps_needed.append("hacluster")
+        if status["pcsd_running"] is False:
+            steps_needed.append("pcsd")
+
+    # Phase 2: Cluster Creation - skip auth/setup if cluster exists
+    if not cluster_running:
+        if status["pcsd_running"] and status["nodes_authenticated"] is False:
+            steps_needed.append("authenticate")
+        if status["nodes_authenticated"] and not status["cluster_configured"]:
+            steps_needed.append("cluster_setup")
+    if status["cluster_configured"] and not status["corosync_running"]:
+        steps_needed.append("cluster_start")
+
+    # Phase 3: Fencing & Resources
+    if status["cluster_online"] and status["stonith_enabled"] is False:
+        steps_needed.append("stonith")
+    if status["hana_installed"] and status["hana_resources"] is False:
+        steps_needed.append("hana")
+
+    return steps_needed
+
+
 class InstallGuideMixin:
     """Mixin providing installation guide printing for ClusterHealthCheck."""
 
@@ -18,15 +83,10 @@ class InstallGuideMixin:
         print("=" * 63)
 
         # Get first accessible node
-        method = "ssh"
-        user = "root"
-        if not node and self.access_config:
-            for n, info in self.access_config.nodes.items():
-                if info.get("preferred_method"):
-                    node = n
-                    method = info.get("preferred_method", "ssh")
-                    user = info.get("ssh_user", "root")
-                    break
+        if not node:
+            node, method, user = select_check_target(self.access_config)
+        else:
+            method, user = "ssh", "root"
 
         if not node:
             print("\n[WARNING] No accessible nodes found. Showing full guide.")
@@ -109,39 +169,8 @@ class InstallGuideMixin:
         print(f"    {status_icon(status['hana_resources'])} SAP HANA cluster resources")
 
         # Determine what steps are needed based on phases
-        steps_needed = []
-
-        # If cluster is running, prerequisites must have been completed
-        cluster_running = status["cluster_configured"] or status["pacemaker_running"]
-
-        # Phase 1: Prerequisites - skip if cluster is already running
-        if not cluster_running:
-            if status["subscription_registered"] is False:
-                steps_needed.append("subscription")
-            if status["firewall_configured"] is False:
-                steps_needed.append("firewall")
-            if status["packages_installed"] is False:
-                steps_needed.append("packages")
-            if status["hacluster_password"] is False:
-                steps_needed.append("hacluster")
-            if status["pcsd_running"] is False:
-                steps_needed.append("pcsd")
-
-        # Phase 2: Cluster Creation - skip auth/setup if cluster already exists
-        if not cluster_running:
-            if status["pcsd_running"] and status["nodes_authenticated"] is False:
-                steps_needed.append("authenticate")
-            if status["nodes_authenticated"] and not status["cluster_configured"]:
-                steps_needed.append("cluster_setup")
-        if status["cluster_configured"] and not status["corosync_running"]:
-            steps_needed.append("cluster_start")
-        # Note: cluster_enable is optional - cluster works without being enabled on boot
-
-        # Phase 3: Fencing & Resources
-        if status["cluster_online"] and status["stonith_enabled"] is False:
-            steps_needed.append("stonith")
-        if status["hana_installed"] and status["hana_resources"] is False:
-            steps_needed.append("hana")
+        # (pure logic lives in determine_needed_steps)
+        steps_needed = determine_needed_steps(status)
 
         if not steps_needed:
             print("\n" + "=" * 63)
@@ -281,18 +310,6 @@ STEP {step_num}: START CLUSTER (one node only)
 
   # Monitor in real-time
   watch pcs status
-""")
-            step_num += 1
-
-        if "cluster_enable" in steps_needed:
-            print(f"""
-STEP {step_num}: ENABLE CLUSTER ON BOOT (one node only)
----------------------------------------------------------------
-  # Enable cluster to start automatically on boot
-  pcs cluster enable --all
-
-  # Verify
-  systemctl is-enabled corosync pacemaker
 """)
             step_num += 1
 
