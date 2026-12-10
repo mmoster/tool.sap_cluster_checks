@@ -39,7 +39,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install dependencies
-        run: pip install pytest pyyaml
+        run: pip install pytest pyyaml jsonschema
 
       - name: Run unit tests
         run: python -m pytest tests/ -v
@@ -57,7 +57,7 @@ jobs:
           python-version: '3.14'
 
       - name: Install dependencies
-        run: pip install pytest pytest-cov pyyaml fpdf2
+        run: pip install pytest pytest-cov pyyaml fpdf2 jsonschema
 
       - name: Run unit tests with coverage
         run: >

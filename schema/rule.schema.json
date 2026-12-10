@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mmoster/tool.sap_cluster_checks/schema/rule.schema.json",
+  "title": "Health check rule definition",
+  "description": "Schema for tool/sap_cluster_checks/rules/health_checks/CHK_*.yaml files. A rule has three layers: source_definitions (how to collect the data), parser (how to extract values from raw output), and validation_logic (pass/fail expectations). Editor integration: map this schema to rules/health_checks/*.yaml (e.g. VS Code yaml.schemas setting; see CONTRIBUTING.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "check_id",
+    "version",
+    "severity",
+    "description",
+    "enabled",
+    "source_definitions",
+    "parser",
+    "validation_logic"
+  ],
+  "properties": {
+    "check_id": {
+      "type": "string",
+      "pattern": "^CHK_[A-Z0-9_]+$",
+      "description": "Rule identifier; must match the file name (CHK_<NAME>.yaml)."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "description": "Rule definition version. Keep quoted: unquoted 1.10 is parsed as the float 1.1 by YAML."
+    },
+    "severity": {
+      "enum": ["CRITICAL", "WARNING", "INFO"],
+      "description": "Report severity when the check fails. Expectations may override per-expectation."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One-line human-readable summary shown in reports and --list-rules."
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Whether the engine loads and runs the rule."
+    },
+    "optional": {
+      "type": "boolean",
+      "description": "If true, a failure is informational and does not count against the overall pass/fail."
+    },
+    "hana_nodes_only": {
+      "type": "boolean",
+      "description": "If true, skip majority maker nodes (no HANA installed)."
+    },
+    "skip_standby": {
+      "type": "boolean",
+      "description": "If true, skip nodes in standby (resource not managed there)."
+    },
+    "topology_filter": {
+      "description": "Only run when the detected cluster topology matches (e.g. Scale-Out). String, list of strings, or null for all topologies.",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        { "type": "null" }
+      ]
+    },
+    "source_definitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the engine collects raw output. At least one source is required: live_cmd (SSH/local execution), sos_path (file glob in the sosreport), or sos_cmd (command executed against a sosreport file).",
+      "anyOf": [
+        { "required": ["live_cmd"] },
+        { "required": ["sos_path"] },
+        { "required": ["sos_cmd"] }
+      ],
+      "properties": {
+        "live_cmd": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Shell command executed live (SSH or local). Multi-line scripts run in one shell; end cleanup commands with '|| true', '; true' etc. so the exit code does not fail the capture."
+        },
+        "sos_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path or glob (relative to a node's sosreport directory) read offline. Globs must match exactly one node-local file per node."
+        },
+        "sos_path_alternates": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Fallback sos_paths tried in order when sos_path does not match."
+        },
+        "sos_cmd": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Command run offline. The placeholder {file} is replaced with the sosreport file selected by sos_cmd_file."
+        },
+        "sos_cmd_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "sosreport file (path or glob, may contain {file}-independent wildcards) that sos_cmd operates on. Required together with sos_cmd."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["sos_cmd"] },
+          "then": { "required": ["sos_cmd_file"] }
+        }
+      ]
+    },
+    "parser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "search_patterns"],
+      "properties": {
+        "type": {
+          "enum": ["regex"],
+          "description": "Parser implementation. Only the regex parser exists today; new parser types must be added to the engine and here together."
+        },
+        "multiline": {
+          "type": "boolean",
+          "description": "Whether the regexen are applied to the whole output with re.MULTILINE/re.DOTALL semantics rather than line by line."
+        },
+        "search_patterns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "regex"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "description": "Key under which the extracted value is stored; referenced by expectation keys and ${name} message placeholders."
+              },
+              "regex": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Python-flavor regular expression. YAML double-quoted strings need double backslashes (\\\\d); literal block scalars (|) need none."
+              },
+              "group": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Capture group index returned as the value. 0 = whole match. Default 1 is applied by the engine only when the pattern has capture groups; keep it explicit."
+              },
+              "find_all": {
+                "type": "boolean",
+                "description": "If true, collect ALL matches joined with ', ' instead of the first match. Never use for patterns that can match unrelated lines."
+              }
+            }
+          }
+        }
+      }
+    },
+    "validation_logic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "properties": {
+        "scope": {
+          "enum": ["cluster", "node", "per_node", "all_nodes_equal"],
+          "description": "Aggregation scope: cluster (one passing node represents the cluster), node/per_node (every node evaluated, per_node is the enforced variant), all_nodes_equal (compared across nodes via compare_keys)."
+        },
+        "type": {
+          "enum": ["detection"],
+          "description": "Special handling: detection checks gather information instead of validating expectations (expects an empty expectations list)."
+        },
+        "match_mode": {
+          "enum": ["all", "any"],
+          "description": "Whether all (default) or at least one expectation must pass."
+        },
+        "cluster_retry_if": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Parsed key name; if it has a value, the engine retries the check on the next node (e.g. hdbnsutil_failed for majority maker nodes without HANA)."
+        },
+        "custom_check": {
+          "enum": ["clone_max_validation", "hadr_hooks_validation"],
+          "description": "Name of a dedicated validation method in rules/engine.py, used when expectations cannot express the check. New custom checks must be added to the engine and here together."
+        },
+        "compare_keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Parsed keys compared for equality across all nodes (scope: all_nodes_equal only)."
+        },
+        "expectations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "operator"],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Parsed value this expectation evaluates. Must be a parser search_patterns name."
+              },
+              "operator": {
+                "enum": [
+                  "info_if_exists",
+                  "in_if_exists",
+                  "exists",
+                  "not_exists",
+                  "eq",
+                  "ne",
+                  "in",
+                  "not_in",
+                  "contains",
+                  "regex",
+                  "gt",
+                  "lt"
+                ],
+                "description": "Must be in rules/operators.py SUPPORTED_OPERATORS."
+              },
+              "value": {
+                "description": "Reference for value comparison operators (eq/ne/in/not_in/contains/regex/gt/lt). Scalar, list, or boolean; exists/not_exists ignore it (value: true is a harmless convention)."
+              },
+              "severity": {
+                "enum": ["CRITICAL", "WARNING", "INFO"],
+                "description": "Per-expectation severity override."
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Failure message shown in the report. Supports ${key} placeholders."
+              },
+              "pass_message": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Success message for info operators and verbose reports. Supports ${key} placeholders."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
