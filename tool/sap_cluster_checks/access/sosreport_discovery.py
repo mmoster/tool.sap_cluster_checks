@@ -49,15 +49,20 @@ class SOSReportDiscoveryMixin:
         if not ok:
             return (False, f"Archive rejected (not accepted as a sosreport): {reason}")
 
-        # Determine extraction command based on extension
+        # Determine extraction command based on extension.
+        # --no-same-owner --no-same-permissions: run as root, plain tar
+        # would restore archived uid/gid and permission bits (including
+        # setuid) - defense in depth; the archive content is diagnostic
+        # data and must never carry privilege
+        extract_flags = ["--no-same-owner", "--no-same-permissions"]
         if archive_path.endswith(".tar.xz") or archive_path.endswith(".txz"):
-            cmd = ["tar", "xJf", archive_path, "-C", base_dir]
+            cmd = ["tar", "xJf", archive_path, *extract_flags, "-C", base_dir]
         elif archive_path.endswith(".tar.gz") or archive_path.endswith(".tgz"):
-            cmd = ["tar", "xzf", archive_path, "-C", base_dir]
+            cmd = ["tar", "xzf", archive_path, *extract_flags, "-C", base_dir]
         elif archive_path.endswith(".tar.bz2"):
-            cmd = ["tar", "xjf", archive_path, "-C", base_dir]
+            cmd = ["tar", "xjf", archive_path, *extract_flags, "-C", base_dir]
         elif archive_path.endswith(".tar"):
-            cmd = ["tar", "xf", archive_path, "-C", base_dir]
+            cmd = ["tar", "xf", archive_path, *extract_flags, "-C", base_dir]
         else:
             return (False, f"Unknown archive format: {archive_name}")
 
@@ -84,7 +89,14 @@ class SOSReportDiscoveryMixin:
                         and dir_name.startswith(item[:20])
                     ):
                         return (True, item_path)
-                return (True, expected_dir)  # Assume it worked
+                # Extraction succeeded but produced nothing recognizable:
+                # report what IS there instead of pretending success
+                found = ", ".join(sorted(os.listdir(base_dir))[:5]) or "(empty)"
+                return (
+                    False,
+                    f"Extraction produced no sosreport directory (expected {dir_name}); "
+                    f"entries in {base_dir}: {found}",
+                )
             return (False, f"Extract failed: {result.stderr[:100]}")
         except subprocess.TimeoutExpired:
             return (False, "Extract timed out (>5 min)")
