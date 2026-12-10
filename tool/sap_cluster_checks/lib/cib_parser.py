@@ -592,6 +592,7 @@ class CIBParser:
             "stonith": {
                 "enabled": config["stonith"].get("enabled"),
                 "devices": config["stonith"].get("devices", []),
+                "raw": config["stonith"].get("raw_output", ""),
             },
             "properties": config["properties"].get("properties", {}),
             # Node excluded from HANA resources (app server in Scale-Up, majority maker in Scale-Out)

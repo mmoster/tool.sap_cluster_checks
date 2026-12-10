@@ -185,6 +185,31 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                 not (self._detected_arch_type == "legacy" and self._detected_topology == "Scale-Up")
             ),
         )
+        self._gate_registry.register("sbd_fencing_in_use", self._detect_sbd_fencing_in_use)
+
+    def _detect_sbd_fencing_in_use(self) -> bool:
+        """Gate for CHK_SBD_WATCHDOG: is SBD-based fencing actually used?
+
+        Without this gate the check would warn about missing SBD on
+        clusters that fence via cloud/other agents (fence_aws, fence_xvm).
+        SBD is in use when a fence_sbd (or external/sbd) stonith device
+        appears in the collected cluster resources, an SBD config file
+        exists in a sosreport archive, or the local node has one.
+        """
+        if self.rules_engine:
+            try:
+                rc = self.rules_engine.get_cluster_resources_config()
+                stonith_raw = str((rc or {}).get("stonith", {}).get("raw", ""))
+                if "fence_sbd" in stonith_raw or "external/sbd" in stonith_raw:
+                    return True
+            except Exception:
+                pass
+        if self.access_config:
+            for info in self.access_config.nodes.values():
+                sos_path = info.get("sosreport_path")
+                if sos_path and (Path(sos_path) / "etc" / "sysconfig" / "sbd").exists():
+                    return True
+        return Path("/etc/sysconfig/sbd").exists()
 
     def _debug_print(self, message: str):
         """Log a debug message (shown with -vv/--debug; legacy name kept).

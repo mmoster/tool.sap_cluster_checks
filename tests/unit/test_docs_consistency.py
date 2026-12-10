@@ -23,11 +23,9 @@ README_FILE = REPO_ROOT / "README.md"
 # Rule files that intentionally exist without a dispatch entry.
 # Extend this list ONLY with a comment explaining why the check is not
 # dispatched (see the known follow-ups in the project memory).
-KNOWN_UNDISPATCHED = {
-    # Pre-existing TSC orphan from before the consolidation; not wired
-    # into the dispatch manifest yet.
-    "CHK_SBD_WATCHDOG",
-}
+KNOWN_UNDISPATCHED: set = set()
+# (empty - every rule is dispatched; CHK_SBD_WATCHDOG joined behind the
+# sbd_fencing_in_use gate on 2026-12-10)
 
 
 def _dispatched_check_ids():
