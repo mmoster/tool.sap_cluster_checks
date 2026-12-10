@@ -1,0 +1,78 @@
+# CHK_COROSYNC_CRYPTO - Validate corosync communication encryption
+#
+# Pacemaker/corosync inter-node traffic (including CIB replication)
+# should be encrypted and node membership authenticated:
+#   - totem crypto_cipher/crypto_hash configured (aes256/sha256
+#     recommended since corosync 3)
+#   - /etc/corosync/authkey present with restrictive permissions
+#     (never group/owner-read mode >= 644)
+#
+check_id: CHK_COROSYNC_CRYPTO
+version: "1.0"
+severity: WARNING
+description: Validate corosync communication encryption and authkey
+enabled: true
+
+source_definitions:
+  live_cmd: |
+    echo "=== TOTEM_CRYPTO ==="
+    corosync-cmapctl totem.crypto_cipher totem.crypto_hash 2>/dev/null || grep -E 'crypto_(cipher|hash)' /etc/corosync/corosync.conf 2>/dev/null || echo "no_crypto_config"
+    echo "=== AUTHKEY ==="
+    if [ -f /etc/corosync/authkey ]; then
+      stat -c "authkey mode=%a owner=%U size=%s" /etc/corosync/authkey
+    else
+      echo "no_authkey"
+    fi
+  # Offline: the sosreport corosync.conf carries the crypto settings;
+  # the authkey sits next to it in the archive
+  sos_cmd: |
+    echo "=== TOTEM_CRYPTO ===";
+    grep -E 'crypto_(cipher|hash)' {file} 2>/dev/null || echo "no_crypto_config";
+    echo "=== AUTHKEY ===";
+    stat -c "authkey mode=%a owner=%U size=%s" "$(dirname {file})/authkey" 2>/dev/null || echo "no_authkey"
+  sos_cmd_file: "etc/corosync/corosync.conf"
+
+parser:
+  type: regex
+  multiline: true
+  search_patterns:
+    - name: crypto_cipher
+      # live cmapctl: "totem.crypto_cipher (str) = aes256"
+      # config file: "crypto_cipher: aes256"
+      regex: "crypto_cipher[^=:]*[=:]\\s*(\\S+)"
+      group: 1
+    - name: crypto_hash
+      regex: "crypto_hash[^=:]*[=:]\\s*(\\S+)"
+      group: 1
+    - name: no_crypto_config
+      regex: "(no_crypto_config)"
+      group: 0
+    - name: authkey_mode
+      # stat -c %a: "400" (0400), "600", "644"
+      regex: "authkey mode=(\\d+)"
+      group: 1
+    - name: no_authkey
+      regex: "(no_authkey)"
+      group: 0
+
+validation_logic:
+  scope: cluster  # corosync configuration is cluster-wide
+  expectations:
+    - key: no_crypto_config
+      operator: not_exists
+      value: true
+      message: "Corosync crypto not configured - inter-node cluster communication (including CIB replication) is unencrypted"
+    - key: crypto_cipher
+      operator: info_if_exists
+      pass_message: "Corosync crypto cipher: ${crypto_cipher}"
+    - key: crypto_hash
+      operator: info_if_exists
+      pass_message: "Corosync crypto hash: ${crypto_hash}"
+    - key: authkey_mode
+      operator: lt
+      value: 644
+      message: "Corosync authkey missing or readable by non-root (mode ${authkey_mode}, recommend 0400/0600)"
+      pass_message: "Corosync authkey present with restrictive permissions (mode ${authkey_mode})"
+    - key: no_authkey
+      operator: info_if_exists
+      pass_message: "No corosync authkey - node membership is not authenticated"

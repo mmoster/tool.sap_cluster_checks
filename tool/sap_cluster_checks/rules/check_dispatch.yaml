@@ -36,6 +36,7 @@ steps:
           - check_id: CHK_CIB_TIME_SYNC
           - check_id: CHK_PACKAGE_CONSISTENCY
           - check_id: CHK_SETUP_VALIDATION
+          - check_id: CHK_COROSYNC_CRYPTO
           - check_id: CHK_CLONE_CONFIG
           - check_id: CHK_QUORUM_CONFIG
           - check_id: CHK_MAINTENANCE_MODE
