@@ -1,5 +1,50 @@
 # Changelog
 
+## v2.2.0 (2026-12-09)
+
+The findings release: every open item from the external findings list
+resolved, plus scale-out detection fixes found and verified live on
+restructured clusters and recorded into the SSH replay corpus.
+
+### Fixed (cluster detection, live-verified on ndc)
+
+- Majority-maker parsing: find_all joined the marker value with every
+  'avoids node' line into a malformed comma string; now a single-match
+  marker plus a SAPHana-filtered constraint fallback
+- Topology detection on pcs 0.11+: 'pcs resource show' is replaced and
+  'crm_mon -1' without -r omits stopped clones; fallback chain is now
+  pcs resource status -> show -> crm_mon -1 -A -n -r -> cib.xml
+- HANA landscape from the hana_<sid>_glob_topology CIB attribute when
+  hdbnsutil under-reports (standby secondaries)
+- latent NameError on the HANA-offline path (structurally detached
+  methods in hana_status.py), menu spin on closed/pseudo stdin,
+  empty 'Failed to get data' error messages
+
+### Added
+
+- Post-run menu: [p] saves the PDF and quits, [q] plain quit; Enter
+  and EOF default to quit, consistent with the 20s auto-quit
+- SOSreport collection: standby nodes are included (crm_node -l) and
+  interactive runs offer a numbered node-exclusion list
+- CHK_MAINTENANCE_MODE is dispatched (28th check) with a dedicated
+  CLUSTER IN MAINTENANCE MODE result box
+- sos 4.x label-named sosreport discovery via the crm_report collector
+
+### Fixed (from the external findings list)
+
+- Installation summary no longer reports unknown steps as missing
+- Standby nodes make 'All nodes online' false and fail node status
+- Quorum check runs on Scale-Out; verbose PDF lists skipped checks;
+  separator widths unified (63); standby-list rendering; PDF sites,
+  clickable links, recommendations wording; [LOAD] truncation;
+  em-dash-free rule files; report step summary semantics
+
+### Testing
+
+- 571 tests; ndc Scale-Out SSH replay corpus (5 nodes, restructured
+  cluster, HANA-offline paths); phantom-stopped detection pinned;
+  majority-maker/cluster-type parsers pinned against real outputs
+
 ## v2.1.0 (2026-12-08)
 
 The consolidation: sap_hana_healthcheck's refactored base merged into
