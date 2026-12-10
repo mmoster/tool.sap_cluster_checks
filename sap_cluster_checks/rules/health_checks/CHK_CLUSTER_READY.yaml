@@ -74,7 +74,7 @@ validation_logic:
       severity: CRITICAL
       message: "Cluster has no DC (Designated Controller) - cluster may still be forming. Wait for cluster to fully start and re-run the health check."
     - key: pacemaker_age
-      operator: gt
+      operator: gt_if_exists
       value: 300
       severity: WARNING
       message: "Pacemaker started less than 5 minutes ago - cluster may still be stabilizing. Consider waiting a few minutes and re-running the health check for accurate results."

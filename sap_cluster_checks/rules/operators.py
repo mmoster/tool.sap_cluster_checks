@@ -11,6 +11,8 @@ Supported operators:
   exists (informational)
 - ``in_if_exists``: like ``in``, but silently passes when the key is
   absent
+- ``gt_if_exists``: like ``gt``, but passes when the key could not be
+  parsed (for live-only probes that must not fail offline replays)
 - ``exists``: passes when the key has a non-None value (or, with
   ``value: false``, when it does not)
 - ``not_exists``: passes when the key is absent
@@ -74,6 +76,19 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
         passed = actual in expected if isinstance(expected, list) else actual == expected
         return passed, message, pass_message if passed else None
 
+    # gt_if_exists: like 'gt', but passes when the key could not be
+    # parsed. For probes that are only emitted by the live command
+    # (e.g. pacemaker_age from CHK_CLUSTER_READY), an offline replay
+    # must not fail the check for data it can never have
+    if operator == "gt_if_exists":
+        if actual is None:
+            return True, message, None
+        try:
+            passed = float(actual) > float(expected)
+        except (TypeError, ValueError):
+            passed = False
+        return passed, message, pass_message if passed else None
+
     if operator == "exists":
         # 'exists' checks if the key has a non-None value
         # If value is specified as False, check that key does NOT exist
@@ -117,6 +132,7 @@ SUPPORTED_OPERATORS = frozenset(
     {
         "info_if_exists",
         "in_if_exists",
+        "gt_if_exists",
         "exists",
         "not_exists",
         "eq",

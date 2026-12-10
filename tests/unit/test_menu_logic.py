@@ -103,3 +103,44 @@ class TestNormalizeMenuLine:
         assert normalize_menu_line("  Q \n") == "q"
         assert normalize_menu_line("3\n") == "3"
         assert normalize_menu_line(" P \n") == "p"
+
+
+def test_menu_dispatch_p_saves_pdf_and_quits(tmp_path, monkeypatch, capsys):
+    """C12 regression (review round 2): 'p' was shadowed by the custom-
+    filename option ('5', 'p') and dead as save-and-quit; the 20s
+    auto-save path returned 'p' and landed in the filename prompt
+    instead. 'p' must now reach the save-and-quit branch; '5' keeps
+    the custom-filename flow."""
+    import sap_cluster_checks.lib.menu as menu_mod
+
+    answers = iter(["p"])
+    monkeypatch.setattr(menu_mod, "show_interactive_menu", lambda ctx: next(answers))
+    ctx = SimpleNamespace(
+        exit_code=0,
+        generate_pdf=True,
+        health_check=SimpleNamespace(check_results=[], config_dir=Path(tmp_path)),
+        cleanup=lambda: None,
+    )
+
+    assert menu_mod.run_menu_loop(ctx) == 0
+    out = capsys.readouterr().out
+    assert "Goodbye!" in out
+    # The '5' branch's results warning proves 'p' did NOT go there
+    assert "No health check results available" not in out
+
+
+def test_menu_dispatch_5_keeps_custom_filename_flow(tmp_path, monkeypatch, capsys):
+    import sap_cluster_checks.lib.menu as menu_mod
+
+    answers = iter(["5", "q"])
+    monkeypatch.setattr(menu_mod, "show_interactive_menu", lambda ctx: next(answers))
+    ctx = SimpleNamespace(
+        exit_code=0,
+        generate_pdf=True,
+        health_check=SimpleNamespace(check_results=[], config_dir=Path(tmp_path)),
+        cleanup=lambda: None,
+    )
+
+    menu_mod.run_menu_loop(ctx)
+    out = capsys.readouterr().out
+    assert "No health check results available" in out  # the 5 flow ran

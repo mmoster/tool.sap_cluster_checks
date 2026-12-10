@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- The interactive sosreport collection (`-R`, create_and_fetch_
+  sosreports) now sanitizes the cluster name before passing it as
+  `sos report --label=`, closing the last remote-root-shell
+  interpolation. The cluster name is parsed from output the remote
+  node controls (`CLUSTER_NAME=` from its own crm_attribute/pcs/
+  corosync.conf); previously one compromised node could smuggle shell
+  payload that executed as root on every cluster node during
+  collection. The same sanitizer is now shared with create_sosreports
+  (review round 2, S1)
+
+### Fixed
+
+- A failed `hdbnsutil -sr_state` query no longer crashes the SAP
+  phase with a TypeError when HANA runs unmanaged: sr_info stayed
+  None and slicing it raised; the check now reports an empty
+  replication-info field (review round 2, C4)
+- CHK_CLUSTER_READY no longer FAILS on every offline (sosreport)
+  analysis: the pacemaker-age marker is emitted only by the live
+  command, and the strict gt operator failed closed on the absent
+  value. A new gt_if_exists operator passes when the key cannot be
+  parsed while keeping the full check when the value is present
+  (review round 2, C6). Rule schema updated in the same change
+- The menu key `p` works as save-PDF-and-quit again: it was shadowed
+  by the custom-filename option alias `("5", "p")` and dead since the
+  finding-29 rework, which also sent the 20-second auto-save into the
+  filename prompt (review round 2, C12)
+
 ## v3.0.0 (2026-12-10)
 
 Breaking: the import path matches the distribution name, and sosreport

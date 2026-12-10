@@ -139,3 +139,62 @@ def test_data_source_summary_is_order_independent():
         assert info["primary_method"] == "ssh"
         assert engine._access_methods_used["n1"] == "ssh"
         assert "SOSreport" in info["description"]  # the mix is disclosed
+
+
+# --------------------------------------------------------------------------
+# CHK_CLUSTER_READY offline replay (C6 regression, review round 2)
+# --------------------------------------------------------------------------
+
+CRM_MON_HEALTHY = """Cluster Summary:
+  * Stack: corosync
+  * Current DC: node1 (version 2.1.7-5.el9) - partition with quorum
+  * 2 nodes configured
+  * 5 resource instances configured
+
+Full List of Resources:
+  * rsc_ip	(ocf::heartbeat:IPaddr2):	 Started node1
+"""
+
+
+def _ready_rule():
+    with contextlib.redirect_stdout(io.StringIO()):
+        engine = RulesEngine()
+        engine.load_rules()
+    rule = next(r for r in engine.rules if r.check_id == "CHK_CLUSTER_READY")
+    return engine, rule
+
+
+def test_cluster_ready_offline_without_age_marker_passes(tmp_path):
+    """pacemaker_age_seconds= is emitted only by the live command; the
+    crm_mon sosreport file never contains it. Plain gt failed closed
+    on None (operators.py) and match_mode: all FAILED the check on
+    every offline analysis - gt_if_exists stays green instead."""
+    engine, rule = _ready_rule()
+
+    sos = tmp_path / "sosreport-node1"
+    (sos / "sos_commands" / "pacemaker").mkdir(parents=True)
+    (sos / "etc").mkdir()
+    (sos / "sos_commands" / "pacemaker" / "crm_mon_-1").write_text(CRM_MON_HEALTHY)
+
+    result = engine._run_check_on_node(rule, "node1", method="sosreport", sos_base=str(sos))
+
+    assert result.status == CheckStatus.PASSED
+
+
+def test_cluster_ready_with_recent_age_marker_still_warns(tmp_path):
+    """When the age IS present (live path), a young pacemaker still
+    fails the expectation - the *_if_exists variant does not weaken
+    the supported case."""
+    engine, rule = _ready_rule()
+
+    sos = tmp_path / "sosreport-node1"
+    (sos / "sos_commands" / "pacemaker").mkdir(parents=True)
+    (sos / "etc").mkdir()
+    (sos / "sos_commands" / "pacemaker" / "crm_mon_-1").write_text(
+        "pacemaker_age_seconds=120\n" + CRM_MON_HEALTHY
+    )
+
+    result = engine._run_check_on_node(rule, "node1", method="sosreport", sos_base=str(sos))
+
+    assert result.status == CheckStatus.FAILED
+    assert "less than 5 minutes" in result.message

@@ -221,7 +221,7 @@ def run_menu_loop(ctx) -> int:
             from ..access.config_display import show_config
 
             show_config(ctx.health_check.config_dir / "cluster_access_config.yaml")
-        elif choice in ("5", "p"):
+        elif choice == "5":
             # Save PDF report with custom filename
             if not ctx.generate_pdf:
                 print("\n  [INFO] PDF reports not available (fpdf2 not installed)")
