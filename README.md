@@ -126,7 +126,7 @@ you only need text and YAML reports. To pin a specific release instead of
 main, replace the git URL with a release wheel, for example:
 
 ```bash
-pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/download/v2.3.0/sap_cluster_checks-2.3.0-py3-none-any.whl"
+pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/download/v3.0.0/sap_cluster_checks-3.0.0-py3-none-any.whl"
 ```
 
 ## Usage
