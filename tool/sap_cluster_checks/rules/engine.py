@@ -420,42 +420,25 @@ class RulesEngine:
     def _execute_command_raw(
         self, cmd: str, node: str = None, method: str = "ssh", user: str = None
     ) -> Tuple[bool, str]:
-        """Execute a command without fallback logic (internal use)."""
+        """Execute a command without fallback logic (internal use).
+
+        All remote execution is delegated to the executor (argv lists,
+        no local shell). The local methods run tool-authored commands
+        (rule YAML, discovery strings) through executor.run_local_shell -
+        the documented exception for pipelines that must run locally.
+        """
         try:
-            if method == "local":
-                full_cmd = cmd
-            elif node and method == "ssh":
+            if node and method == "ssh":
                 ssh_user = user or os.environ.get("USER", "root")
                 # executor.run_ssh passes the command verbatim as a single
                 # argv element (no quote escaping) and prefixes 'sudo ' for
                 # non-root users, matching the previous behavior here
                 return executor.run_ssh(node, cmd, user=ssh_user, timeout=self.CMD_TIMEOUT)
-            elif node and method == "ansible":
-                escaped_cmd = cmd.replace("'", "'\"'\"'")
-                full_cmd = f"ansible {node} -m shell -a '{escaped_cmd}' -o"
-            else:
-                full_cmd = cmd
-
-            result = subprocess.run(
-                full_cmd,
-                shell=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                timeout=self.CMD_TIMEOUT,
-                check=False,
-            )
-
-            output = result.stdout
-            if method == "ansible" and node:
-                if "|" in output and ">>" in output:
-                    output = output.split(">>", 1)[-1].strip()
-
-            return result.returncode == 0, output
-
-        except subprocess.TimeoutExpired:
-            return False, f"Command timed out after {self.CMD_TIMEOUT}s"
+            if node and method == "ansible":
+                return executor.run_ansible(node, cmd, timeout=self.CMD_TIMEOUT)
+            # local method (and anything without a node): trusted,
+            # tool-authored commands
+            return executor.run_local_shell(cmd, timeout=self.CMD_TIMEOUT)
         except Exception as e:
             return False, str(e)
 
