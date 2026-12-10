@@ -12,6 +12,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+from .archive_safety import validate_sosreport_archive
 from typing import Dict, List, Optional, Any
 
 
@@ -38,6 +40,14 @@ class SOSReportDiscoveryMixin:
         # Check if already extracted
         if os.path.isdir(expected_dir):
             return (True, expected_dir)
+
+        # Untrusted input: validate BEFORE extracting anything. A real
+        # sosreport always passes (sosreport-* top dir or sos markers);
+        # anything else - path traversal, symlink escapes, arbitrary
+        # archives - is rejected with the reason instead of extracted.
+        ok, reason = validate_sosreport_archive(archive_path)
+        if not ok:
+            return (False, f"Archive rejected (not accepted as a sosreport): {reason}")
 
         # Determine extraction command based on extension
         if archive_path.endswith(".tar.xz") or archive_path.endswith(".txz"):

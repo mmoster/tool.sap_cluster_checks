@@ -16,6 +16,39 @@ reports are still welcome for anything that could expose credentials,
 execute unintended commands, or process untrusted input unsafely
 (for example, malicious content in a SOSreport archive).
 
+## Trust boundaries
+
+**SOSreport archives are untrusted input and are validated before
+extraction.** Archives come from third-party systems; before anything is
+written to disk, every archive passes `archive_safety.validate_sosreport_archive`:
+
+- member paths must stay inside the extraction directory (no absolute
+  paths, no `..` components - the classic tar-slip path traversal)
+- symlink and hardlink targets must not escape the extraction directory
+- character and block device nodes are rejected (sosreports never
+  contain them; FIFO members are allowed - real sosreports carry them
+  and extracting one is harmless)
+- the archive must look like a sosreport (a `sosreport-*` top-level
+  directory or the known sos markers); anything else is refused with the
+  reason instead of extracted
+
+A rejected archive is skipped with an error message; it is never
+extracted. Even validated archives should still be analyzed on an
+isolated system when they originate outside your organization.
+
+**Ansible control nodes are part of the trusted administration plane.**
+When the tool reads cluster access from an Ansible inventory (or uses
+Ansible-managed SSH access), the control node - and whoever operates it -
+is assumed to be authorized. This is the standard Ansible trust model:
+the inventory already holds the credentials and host lists of every
+managed system. Compromise of the control node compromises the
+infrastructure regardless of this tool; hardening the control node is
+outside the tool's scope.
+
+SSH-based access uses strict host key checking by default
+(`--trust-new-hosts` opts into first-contact acceptance), and every
+remote command runs as an explicit argv list (never `shell=True`).
+
 ## Reporting a vulnerability
 
 **Do not open a public GitHub issue for security problems.**
