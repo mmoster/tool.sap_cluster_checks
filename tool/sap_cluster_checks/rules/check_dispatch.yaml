@@ -51,6 +51,8 @@ steps:
           - check_id: CHK_RESOURCE_STATUS
           - check_id: CHK_RESOURCE_FAILURES
           - check_id: CHK_ALERT_FENCING
+          - check_id: CHK_SBD_WATCHDOG
+            gate: sbd_fencing_in_use
           - check_id: CHK_MAJORITY_MAKER
             topology: [Scale-Out]
       - phase: 2
