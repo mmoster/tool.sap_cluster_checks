@@ -1,5 +1,32 @@
 # Changelog
 
+## v2.3.0 (2026-12-10)
+
+Security-relevant cluster checks (P3): two new rules, two tightened.
+
+### Added
+
+- CHK_COROSYNC_CRYPTO: totem crypto_cipher/crypto_hash configured and
+  /etc/corosync/authkey present with restrictive permissions - corosync
+  inter-node traffic (including CIB replication) should be encrypted and
+  node membership authenticated. Live via corosync-cmapctl with a
+  corosync.conf fallback; offline from the sosreport corosync.conf
+- CHK_TIME_SYNC: chronyd active and synchronized (leap status Normal) -
+  clock skew degrades CIB ordering, monitor timing, and log correlation;
+  CHK_CIB_TIME_SYNC measures CIB update flow, not the clock
+
+### Changed
+
+- CHK_SETUP_VALIDATION now enforces the stonith-action VALUE ('reboot');
+  'off'/'poweroff' can fence without a reboot and leave the peer
+  believing the node died while it still runs
+- CHK_STONITH_CONFIG warns about literal passwd=/password= fence
+  parameters (CIB credentials are readable on every node and end up in
+  sosreports); live_cmd gains the attribute-level 'pcs stonith config'
+
+31 checks dispatched; ndc replay corpus covers all new commands
+(zero missing pairs in the replayed full run).
+
 ## v2.2.1 (2026-12-10)
 
 Security patch: untrusted sosreport archives are validated before
