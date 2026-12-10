@@ -164,7 +164,7 @@ class HanaStatusMixin:
         """Add a CHK_HANA_SR_STATUS check result for maintenance (not-managed) scenarios."""
         from ..rules.engine import CheckResult, CheckStatus, Severity  # lazy import
 
-        sr_info = self._hana_db_status.get("sr_info", "")
+        sr_info = self._hana_db_status.get("sr_info") or ""
         self._hana_db_status["sr_source"] = "hdbnsutil -sr_state (direct query)"
 
         self.check_results.append(

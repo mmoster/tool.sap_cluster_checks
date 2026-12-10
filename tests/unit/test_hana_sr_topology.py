@@ -103,3 +103,38 @@ def test_site_without_mode_defaults():
     assert site["role"] == "unknown"  # no Replication mode line
     assert site["tier"] == 1
     assert site["hosts"] == ["h2"]
+
+
+# --------------------------------------------------------------------------
+# _add_maintenance_sr_result (C4 regression, review round 2)
+# --------------------------------------------------------------------------
+
+
+def test_add_maintenance_sr_result_survives_failed_sr_query():
+    """When hdbnsutil -sr_state failed on every node, sr_info stays
+    None; slicing it raised TypeError and aborted the SAP phase
+    instead of reporting 'replication info unavailable'."""
+
+    from sap_cluster_checks.lib.hana_status import HanaStatusMixin
+    from sap_cluster_checks.rules.engine import CheckResult, CheckStatus, Severity
+
+    host = HanaStatusMixin()
+    host._hana_db_status = {"sr_info": None}  # query failed
+    host._hana_resource_state = "unmanaged"
+    host.check_results = [
+        CheckResult(
+            check_id="CHK_HANA_SR_STATUS",
+            description="d",
+            status=CheckStatus.SKIPPED,
+            severity=Severity.WARNING,
+            message="HANA resource is unmanaged",
+        )
+    ]
+
+    host._add_maintenance_sr_result("hana-03")  # must not raise
+
+    results = [r for r in host.check_results if r.check_id == "CHK_HANA_SR_STATUS"]
+    assert len(results) == 1
+    assert results[0].status == CheckStatus.PASSED
+    assert results[0].details["sr_state_output"] == ""
+    assert results[0].details["maintenance_mode"] is True

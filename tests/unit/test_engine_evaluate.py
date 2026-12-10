@@ -463,3 +463,56 @@ class TestFailMessageTemplateSubstitution:
             {"key": "key", "operator": "exists", "message": "No templates here"},
         )
         assert msg == "No templates here"
+
+
+class TestGtIfExistsOperator:
+    """gt_if_exists (review round 2, C6): live-only probes like
+    pacemaker_age are absent from every offline replay - the check must
+    pass, not fail closed."""
+
+    def test_value_above_threshold_passes(self):
+        passed, _msg, pass_msg = _evaluate(
+            {"age": "900"},
+            {"key": "age", "operator": "gt_if_exists", "value": "300"},
+        )
+        assert passed is True
+        assert pass_msg is None
+
+    def test_value_below_threshold_fails(self):
+        passed, msg, _pass_msg = _evaluate(
+            {"age": "120"},
+            {"key": "age", "operator": "gt_if_exists", "value": "300", "message": "too young"},
+        )
+        assert passed is False
+        assert msg == "too young"
+
+    def test_key_absent_passes(self):
+        passed, _msg, pass_msg = _evaluate(
+            {},
+            {"key": "age", "operator": "gt_if_exists", "value": "300"},
+        )
+        assert passed is True
+        assert pass_msg is None
+
+    def test_none_value_passes(self):
+        passed, _msg, _pass_msg = _evaluate(
+            {"age": None},
+            {"key": "age", "operator": "gt_if_exists", "value": "300"},
+        )
+        assert passed is True
+
+    def test_non_numeric_present_value_still_fails(self):
+        passed, _msg, _pass_msg = _evaluate(
+            {"age": "garbage"},
+            {"key": "age", "operator": "gt_if_exists", "value": "300"},
+        )
+        assert passed is False
+
+    def test_gt_operator_still_fails_closed_on_none(self):
+        """Plain gt keeps its strict semantics - only the *_if_exists
+        variant skips absent keys."""
+        passed, _msg, _pass_msg = _evaluate(
+            {"age": None},
+            {"key": "age", "operator": "gt", "value": "300"},
+        )
+        assert passed is False

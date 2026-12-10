@@ -196,6 +196,7 @@
                 "enum": [
                   "info_if_exists",
                   "in_if_exists",
+                  "gt_if_exists",
                   "exists",
                   "not_exists",
                   "eq",
