@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 2.1.x (`main`) | Yes - active development and fixes |
+| 2.2.x (`main`) | Yes - active development and all security fixes |
+| 2.0.x - 2.1.x | No - upgrade to 2.2.x (adds sosreport archive validation and the scale-out detection fixes) |
 | 1.x | No - end of life; superseded by the consolidated 2.x tool |
 
 ## Scope
