@@ -71,7 +71,7 @@ This is useful when you don't remember where your SOSreports are stored or want 
 
 - **Multiple Access Methods**: Local execution, SSH, Ansible inventory, or SOSreport analysis
 - **Multithreaded Execution**: Parallel node connectivity checks and rule execution
-- **29 Built-in Health Checks**: Cluster configuration, Pacemaker/Corosync, and SAP-specific validations
+- **30 Built-in Health Checks**: Cluster configuration, Pacemaker/Corosync, and SAP-specific validations
 - **Smart Auto-Discovery**: Provide a single seed node - the tool discovers all cluster members automatically from Pacemaker configuration
 - **Cluster Status Detection**: Warns if cluster services are not running, falls back to static config
 - **Multi-Cluster Support**: Prompts for selection when multiple clusters are discovered
