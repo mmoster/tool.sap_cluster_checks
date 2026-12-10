@@ -314,7 +314,7 @@ The verbose report includes every check with its full result, the discovered clu
 
 ## Test Sequence
 
-See [docs/test_sequence.md](docs/test_sequence.md) for the full execution order of all 22 health checks, including steps, phases, gates, and the read-only commands used.
+See [docs/test_sequence.md](docs/test_sequence.md) for the full execution order of all built-in health checks, including steps, phases, gates, and the read-only commands used.
 
 ## PDF Color Scheme
 
@@ -332,7 +332,7 @@ This is a one-line change. All report elements (headers, status badges, tables, 
 
 ## Extending Health Checks
 
-All 22 health checks are defined as YAML rule files - no Python code changes needed to add or modify checks. See [docs/EXTENDING_HEALTH_CHECKS.md](docs/EXTENDING_HEALTH_CHECKS.md) for details on adding new checks, updating existing ones (severity, expectations, regex patterns, scope), and the dispatch manifest reference.
+All health checks are defined as YAML rule files - no Python code changes needed to add or modify checks. See [docs/EXTENDING_HEALTH_CHECKS.md](docs/EXTENDING_HEALTH_CHECKS.md) for details on adding new checks, updating existing ones (severity, expectations, regex patterns, scope), and the dispatch manifest reference.
 
 ## Requirements
 
