@@ -10,6 +10,17 @@
   on unvalidated archives, leaving a second extraction path outside
   the v2.2.1 trust boundary (path traversal members are written
   outside the target directory by GNU tar)
+- Sosreport archive extraction now goes through a single hardened
+  entry, `archive_safety.run_sosreport_extraction`, used by both the
+  `-s` analysis path and the `-u` usage scan: validate first, then tar
+  with `--no-same-owner --no-same-permissions` on every format
+  variant. Previously only the `-s` path carried the
+  privilege-stripping flags; running as root, the `-u` path restored
+  archived uid/gid and permission bits (setuid included) from
+  untrusted diagnostic data. The `--no-same-permissions` flag also
+  makes a separate setuid-member check in the validator redundant for
+  these paths. The unified entry prevents validation and tar hardening
+  from drifting apart between branches again
 - The Spinner Unicode probe no longer writes control characters to
   redirected (non-tty) stdout; the animation it prepares only runs on
   a terminal anyway

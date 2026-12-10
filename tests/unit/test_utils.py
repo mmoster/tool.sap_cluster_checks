@@ -117,7 +117,7 @@ def test_extract_parallel_rejects_path_traversal(tmp_path, capsys):
     extracted = extract_sosreports_parallel([str(evil)])
     assert extracted == []
     out = capsys.readouterr().out
-    assert "[FAIL] sosreport-evil-1.tar.xz: archive rejected" in out
+    assert "[FAIL] sosreport-evil-1.tar.xz: Archive rejected" in out
     assert "escapes" in out
     assert not (tmp_path.parent / "escape").exists()
 
@@ -131,7 +131,7 @@ def test_extract_parallel_rejects_non_sosreport_shape(tmp_path, capsys):
 
 def test_extract_parallel_unknown_format(tmp_path, capsys, monkeypatch):
     """Validation is faked OK so the format branch is reached: an
-    extension without a tar variant reports 'unknown format'."""
+    extension without a tar variant reports 'Unknown archive format'."""
     monkeypatch.setattr(
         "tool.sap_cluster_checks.access.archive_safety.validate_sosreport_archive",
         lambda p: (True, ""),
@@ -141,15 +141,22 @@ def test_extract_parallel_unknown_format(tmp_path, capsys, monkeypatch):
     weird.write_bytes(b"junk")
     extracted = extract_sosreports_parallel([str(weird)])
     assert extracted == []
-    assert "unknown format" in capsys.readouterr().out
+    assert "Unknown archive format" in capsys.readouterr().out
 
 
 def test_extract_parallel_tar_error_and_empty(tmp_path, capsys, monkeypatch):
-    def failing_run(cmd, **kwargs):
-        raise subprocess.CalledProcessError(1, cmd, stderr=b"corrupt xz stream")
+    """A failing tar (through the shared extraction helper) is reported
+    per archive; the extracted list stays empty."""
+    from types import SimpleNamespace
+
+    import tool.sap_cluster_checks.access.archive_safety as safety
 
     archive = _make_archive(tmp_path, "sosreport-b-2.tar.xz", "sosreport-b-2")
-    monkeypatch.setattr(utils_mod.subprocess, "run", failing_run)
+    monkeypatch.setattr(
+        safety.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(returncode=1, stdout="", stderr="corrupt xz stream"),
+    )
     extracted = extract_sosreports_parallel([str(archive)])
     assert extracted == []
     assert "corrupt xz stream" in capsys.readouterr().out

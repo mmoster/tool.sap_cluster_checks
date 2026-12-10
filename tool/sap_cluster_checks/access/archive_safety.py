@@ -25,7 +25,9 @@ skipped with an error message ('alarm'), never silently extracted.
 
 from __future__ import annotations
 
+import os
 import posixpath
+import subprocess
 import tarfile
 
 # Files/directories every sos report contains (sos_commands is created
@@ -110,3 +112,68 @@ def validate_sosreport_archive(archive_path: str) -> tuple:
         return (False, f"not a readable tar archive: {e}")
     except OSError as e:
         return (False, f"cannot open archive: {e}")
+
+
+def run_sosreport_extraction(archive_path: str, base_dir: str = None, timeout: int = 300) -> tuple:
+    """Validate and extract a sosreport archive with privilege-stripping flags.
+
+    THE single extraction entry for sosreport archives in this tool.
+    Both callers - sosreport_discovery._extract_sosreport (the -s
+    analysis path) and lib/utils.extract_sosreports_parallel (the
+    interactive usage scan, -u) - go through here so that validation
+    and tar hardening cannot drift apart between branches again (the
+    -u path once missed the validation gate entirely, and later the
+    flags; see the CHANGELOG Fixed entries and 0119ef5).
+
+    validate_sosreport_archive runs first (path traversal, device
+    nodes, symlink escapes, sosreport shape); then tar extracts with
+    --no-same-owner --no-same-permissions: running as root, plain tar
+    would restore archived uid/gid and permission bits - setuid
+    included - from diagnostic data that must never carry privilege.
+    The flags also make an additional setuid-mode member check in the
+    validator unnecessary for these paths: the bits are never applied.
+
+    Returns (True, "") on success, (False, reason_message) otherwise.
+    Directory-location handling stays with the callers (their
+    expected-dir conventions differ).
+    """
+    ok, reason = validate_sosreport_archive(archive_path)
+    if not ok:
+        return (False, f"Archive rejected (not accepted as a sosreport): {reason}")
+
+    if base_dir is None:
+        base_dir = os.path.dirname(archive_path)
+
+    # Privilege-stripping flags on every tar variant (defense in depth
+    # on top of the pre-extraction validation)
+    extract_flags = ["--no-same-owner", "--no-same-permissions"]
+    archive_name = os.path.basename(archive_path)
+    if archive_path.endswith((".tar.xz", ".txz")):
+        cmd = ["tar", "xJf", archive_path, *extract_flags, "-C", base_dir]
+    elif archive_path.endswith((".tar.gz", ".tgz")):
+        cmd = ["tar", "xzf", archive_path, *extract_flags, "-C", base_dir]
+    elif archive_path.endswith(".tar.bz2"):
+        cmd = ["tar", "xjf", archive_path, *extract_flags, "-C", base_dir]
+    elif archive_path.endswith(".tar"):
+        cmd = ["tar", "xf", archive_path, *extract_flags, "-C", base_dir]
+    else:
+        return (False, f"Unknown archive format: {archive_name}")
+
+    try:
+        result = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return (False, "Extract timed out (>5 min)")
+    except Exception as e:
+        return (False, str(e))
+
+    if result.returncode != 0:
+        return (False, f"Extract failed: {result.stderr[:100]}")
+    return (True, "")
