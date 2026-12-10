@@ -7,3 +7,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # Keep the Python dependencies current (PyYAML runtime, fpdf2/pdf
+  # extra, pytest/ruff dev deps from pyproject.toml)
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

@@ -34,3 +34,23 @@ jobs:
 
       - name: Check formatting
         run: ruff format --check .
+
+  audit:
+    runs-on: ubuntu-latest
+    name: pip-audit
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install project + audit tool
+        run: |
+          pip install .
+          pip install pip-audit
+
+      - name: Audit installed dependencies
+        run: pip-audit --skip-editable
