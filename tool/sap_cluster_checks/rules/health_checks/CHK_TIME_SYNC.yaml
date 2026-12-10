@@ -1,0 +1,65 @@
+# CHK_TIME_SYNC - Validate time synchronization (chronyd)
+#
+# Clock skew between nodes degrades exactly the things the cluster
+# depends on: CIB update ordering, monitor timing, HANA system
+# replication diagnostics, and log correlation across nodes.
+# CHK_CIB_TIME_SYNC measures CIB update flow - this check measures the
+# actual clock: chronyd active and synchronized (leap status Normal).
+#
+check_id: CHK_TIME_SYNC
+version: "1.0"
+severity: WARNING
+description: Validate time synchronization (chronyd active and synced)
+enabled: true
+
+source_definitions:
+  live_cmd: |
+    echo "=== CHRONYD ==="
+    systemctl is-active chronyd 2>/dev/null || echo "chronyd_inactive"
+    echo "=== TRACKING ==="
+    chronyc tracking 2>/dev/null | grep -E 'Stratum|System time|Leap status' || echo "no_tracking"
+  # Standard sos chrony plugin output; archives collected with a
+  # minimal plugin set skip this check (missing file = SKIPPED)
+  sos_path: "sos_commands/chrony/chronyc_tracking"
+
+parser:
+  type: regex
+  multiline: true
+  search_patterns:
+    - name: chronyd_active
+      regex: "^active$"
+      group: 0
+    - name: chronyd_inactive
+      regex: "(chronyd_inactive|no_tracking)"
+      group: 0
+    - name: stratum
+      regex: "Stratum\\s*:\\s*(\\d+)"
+      group: 1
+    - name: leap_status
+      regex: "Leap status\\s*:\\s*(\\S+)"
+      group: 1
+    - name: system_time
+      regex: "System time\\s*:\\s*(.+)"
+      group: 1
+
+validation_logic:
+  scope: per_node  # Clock sync matters on every node individually
+  expectations:
+    - key: chronyd_inactive
+      operator: not_exists
+      value: true
+      message: "chronyd is not active (or chronyc cannot report) - clock drift degrades CIB ordering, monitor timing, and cross-node log correlation"
+    # Leap status Normal = synchronized; 'Not synchronised'/'Unknown'
+    # means the clock is free-running. Absent passes (sos archives
+    # without tracking output skip silently).
+    - key: leap_status
+      operator: in_if_exists
+      value: ["Normal"]
+      message: "Time synchronization abnormal (Leap status: ${leap_status}) - verify chronyc sources"
+      pass_message: "Synchronized (Leap status: ${leap_status})"
+    - key: stratum
+      operator: info_if_exists
+      pass_message: "NTP stratum: ${stratum}"
+    - key: system_time
+      operator: info_if_exists
+      pass_message: "Offset: ${system_time}"
