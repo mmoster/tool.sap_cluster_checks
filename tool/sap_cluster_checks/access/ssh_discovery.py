@@ -5,6 +5,7 @@ Mixin class providing SSH, Ansible, and live cluster discovery
 methods for AccessDiscovery.
 """
 
+import logging
 import os
 import re
 import socket
@@ -17,6 +18,8 @@ import yaml
 
 from .models import NodeAccess
 from .. import executor
+
+logger = logging.getLogger(__name__)
 
 
 def extract_site_names(sites_output: str, sid: str = "") -> List[str]:
@@ -79,7 +82,7 @@ class SSHDiscoveryMixin:
         for cfg_path in self.ANSIBLE_CFG_LOCATIONS:
             cfg_path = os.path.expanduser(cfg_path)
             if os.path.exists(cfg_path):
-                print(f"Checking {cfg_path}...")
+                logger.debug("Checking %s", cfg_path)
                 try:
                     with open(cfg_path, "r", encoding="utf-8") as f:
                         content = f.read()
@@ -93,7 +96,7 @@ class SSHDiscoveryMixin:
                             self.config.ansible_inventory_path = inv_path
                             return inv_path
                 except Exception as e:
-                    print(f"  Error reading {cfg_path}: {e}")
+                    logger.warning("Error reading %s: %s", cfg_path, e)
 
         # Check default location
         if os.path.exists(self.DEFAULT_ANSIBLE_INVENTORY):
@@ -130,13 +133,13 @@ class SSHDiscoveryMixin:
                 hosts = self._parse_ansible_inventory(inventory)
                 print(f"Found {len(hosts)} hosts in Ansible inventory")
             else:
-                print(f"ansible-inventory failed: {result.stderr}")
+                logger.warning("ansible-inventory failed: %s", result.stderr.strip())
         except subprocess.TimeoutExpired:
-            print("ansible-inventory timed out")
+            logger.warning("ansible-inventory timed out")
         except FileNotFoundError:
-            print("ansible-inventory command not found")
+            logger.info("ansible-inventory command not found")
         except Exception as e:
-            print(f"Error getting Ansible hosts: {e}")
+            logger.warning("Error getting Ansible hosts: %s", e)
 
         return hosts
 
@@ -668,15 +671,13 @@ class SSHDiscoveryMixin:
                     nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
                     if nodes:
                         cluster_nodes = nodes
-                        if self.debug:
-                            print(f"  [DEBUG] Found cluster nodes via: {cmd[:40]}...")
+                        logger.debug("Found cluster nodes via: %s...", cmd[:40])
                         print(
                             f"  Found {len(cluster_nodes)} cluster node(s): {', '.join(cluster_nodes)}"
                         )
                         break
             except Exception as e:
-                if self.debug:
-                    print(f"  [DEBUG] Command failed: {e}")
+                logger.debug("Command failed: %s", e)
                 continue
 
         if not cluster_nodes:
@@ -763,8 +764,7 @@ class SSHDiscoveryMixin:
         if cluster_name:
             print(f"  Cluster name: {cluster_name}")
         else:
-            if self.debug:
-                print("  [DEBUG] Could not determine cluster name")
+            logger.debug("Could not determine cluster name")
 
         # Commands to try for discovering cluster nodes (RHEL)
         discovery_commands = [
@@ -792,15 +792,13 @@ class SSHDiscoveryMixin:
                     nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
                     if nodes:
                         cluster_nodes = nodes
-                        if self.debug:
-                            print(f"  [DEBUG] Found cluster nodes via: {cmd[:40]}...")
+                        logger.debug("Found cluster nodes via: %s...", cmd[:40])
                         print(
                             f"  Found {len(cluster_nodes)} cluster node(s): {', '.join(cluster_nodes)}"
                         )
                         break
             except Exception as e:
-                if self.debug:
-                    print(f"  [DEBUG] Command failed: {e}")
+                logger.debug("Command failed: %s", e)
                 continue
 
         if not cluster_nodes:
@@ -897,8 +895,7 @@ class SSHDiscoveryMixin:
                 # Clean up temp file
                 os.unlink(tmp_path)
             except Exception as e:
-                if self.debug:
-                    print(f"  Warning: Could not extract cib.xml config: {e}")
+                logger.warning("Could not extract cib.xml config: %s", e)
                 # Fall back to discover_hana_info which may get partial info
                 hana_info = self.discover_hana_info(seed_host, ssh_user, cluster_nodes)
 
@@ -943,10 +940,9 @@ class SSHDiscoveryMixin:
         # don't see.
         port_open = self._is_port_open(hostname)
         if not port_open:
-            if self.debug:
-                print(
-                    f"    [DEBUG] {hostname}: port 22 not directly open, trying SSH (may use ssh_config proxy)"
-                )
+            logger.debug(
+                "%s: port 22 not directly open, trying SSH (may use ssh_config proxy)", hostname
+            )
 
         users_to_try = [user] if user else ["root", os.environ.get("USER", "root")]
 
@@ -963,11 +959,9 @@ class SSHDiscoveryMixin:
                 )
                 if success and "ok" in output:
                     return True, try_user
-                if self.debug:
-                    print(f"    [DEBUG] SSH {try_user}@{hostname} failed: {output.strip()[:60]}")
+                logger.debug("SSH %s@%s failed: %s", try_user, hostname, output.strip()[:60])
             except Exception as e:
-                if self.debug:
-                    print(f"    [DEBUG] SSH {try_user}@{hostname} error: {e}")
+                logger.debug("SSH %s@%s error: %s", try_user, hostname, e)
 
         return False, None
 
@@ -985,8 +979,7 @@ class SSHDiscoveryMixin:
             if success and output.strip():
                 return output.strip()[:32]  # machine-id is 32 chars
         except Exception as e:
-            if self.debug:
-                print(f"    [DEBUG] Failed to get machine-id from {hostname}: {e}")
+            logger.debug("Failed to get machine-id from %s: %s", hostname, e)
         return None
 
     def get_machine_id_ansible(self, hostname: str) -> Optional[str]:
@@ -1017,8 +1010,7 @@ class SSHDiscoveryMixin:
                     machine_id = output.split(">>")[-1].strip()
                     return machine_id[:32]
         except Exception as e:
-            if self.debug:
-                print(f"    [DEBUG] Failed to get machine-id via Ansible from {hostname}: {e}")
+            logger.debug("Failed to get machine-id via Ansible from %s: %s", hostname, e)
         return None
 
     def get_machine_id_sosreport(self, sosreport_path: str) -> Optional[str]:
@@ -1029,8 +1021,7 @@ class SSHDiscoveryMixin:
             if machine_id_file.exists():
                 return machine_id_file.read_text().strip()[:32]
         except Exception as e:
-            if self.debug:
-                print(f"    [DEBUG] Failed to get machine-id from SOSreport: {e}")
+            logger.debug("Failed to get machine-id from SOSreport: %s", e)
         return None
 
     def check_ansible_access(self, hostname: str) -> bool:
