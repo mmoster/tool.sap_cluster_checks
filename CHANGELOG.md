@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## v3.0.0 (2026-12-10)
+
+Breaking: the import path matches the distribution name, and sosreport
+archive extraction is uniformly hardened.
+
+### Breaking
+
+- The Python import path drops the generic `tool` wrapper namespace:
+  `tool.sap_cluster_checks.*` becomes `sap_cluster_checks.*`, so
+  `pip install sap-cluster-checks` finally maps to the expected import.
+  A top-level package named `tool` was a collision-prone squat on a
+  generic word and permanently out of sync with the wheel name. The
+  `sap-hc` command, the `sap-cluster-checks` distribution name, and the
+  repository URL are unchanged - only direct importers are affected.
+  The rename ships now, before first real adoption, deliberately and
+  cleanly WITHOUT a compatibility shim.
 
 ### Fixed
 
