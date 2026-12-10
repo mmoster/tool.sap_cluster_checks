@@ -5,6 +5,7 @@ Mixin class providing SOSreport discovery, extraction, and cluster analysis
 methods for AccessDiscovery.
 """
 
+import logging
 import os
 import re
 import select
@@ -15,6 +16,8 @@ from pathlib import Path
 
 from .archive_safety import validate_sosreport_archive
 from typing import Dict, List, Optional, Any
+
+logger = logging.getLogger(__name__)
 
 
 class SOSReportDiscoveryMixin:
@@ -522,8 +525,7 @@ class SOSReportDiscoveryMixin:
             if short_name in sos_alias_map:
                 primary_hostname, sos_path = sos_alias_map[short_name]
                 resolved[node_name] = sos_path
-                if self.debug:
-                    print(f"    [DEBUG] Resolved {node_name} -> {primary_hostname} (same host)")
+                logger.debug("Resolved %s -> %s (same host)", node_name, primary_hostname)
 
         return resolved
 
