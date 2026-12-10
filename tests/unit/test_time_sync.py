@@ -10,7 +10,13 @@ import yaml
 
 from tool.sap_cluster_checks.rules.engine import RulesEngine
 
-RULES_DIR = Path(__file__).resolve().parent.parent.parent / "tool" / "sap_cluster_checks" / "rules" / "health_checks"
+RULES_DIR = (
+    Path(__file__).resolve().parent.parent.parent
+    / "tool"
+    / "sap_cluster_checks"
+    / "rules"
+    / "health_checks"
+)
 
 LIVE_SYNCED = """=== CHRONYD ===
 active
