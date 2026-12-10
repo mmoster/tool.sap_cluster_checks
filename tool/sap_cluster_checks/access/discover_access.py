@@ -19,6 +19,7 @@ from typing import Optional
 
 import yaml
 
+from .. import executor
 from .models import NodeAccess, AccessConfig, asdict
 from .config_display import show_config, delete_config
 from .sosreport_discovery import SOSReportDiscoveryMixin
@@ -99,7 +100,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         self.config.discovery_timestamp = datetime.now().isoformat()
         self.config_dir.mkdir(parents=True, exist_ok=True)
         with open(self.config_path, "w", encoding="utf-8") as f:
-            yaml.dump(asdict(self.config), f, default_flow_style=False)
+            f.write(
+                executor.redact_secrets(yaml.dump(asdict(self.config), default_flow_style=False))
+            )
 
     def discover_all(self) -> AccessConfig:
         """
