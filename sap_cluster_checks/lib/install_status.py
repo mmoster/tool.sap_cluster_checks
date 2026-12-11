@@ -233,9 +233,7 @@ class InstallStatusMixin:
                 # 'stonith:' anywhere plus ANY 'Started' line - an
                 # unrelated started resource flipped a stopped fence to
                 # 'configured' (review round 2, C20).
-                fence_lines = [
-                    line for line in content.lower().splitlines() if "(stonith:" in line
-                ]
+                fence_lines = [line for line in content.lower().splitlines() if "(stonith:" in line]
                 if fence_lines:
                     if any("started" in line for line in fence_lines):
                         status["stonith_configured"] = True
@@ -330,6 +328,29 @@ class InstallStatusMixin:
             return False, str(e)
 
     def check_install_status(self, node: str = None, method: str = "ssh", user: str = None) -> dict:
+        """Check installation status on a node (cached per run).
+
+        P2 (review round 2): the full ~15-command probe chain runs once
+        per (node, method, user) per run - several call sites (final
+        status, report data, next-steps, install guide) used to re-run
+        it. Callers get a deep copy so they cannot corrupt the cache;
+        ClusterHealthCheck.reset_run_state clears it (C14 wiring).
+        """
+        import copy
+
+        if not hasattr(self, "_install_status_cache"):
+            self._install_status_cache = {}
+        key = (node, method, user)
+        if key in self._install_status_cache:
+            return copy.deepcopy(self._install_status_cache[key])
+
+        status = self._check_install_status_uncached(node, method, user)
+        self._install_status_cache[key] = copy.deepcopy(status)
+        return status
+
+    def _check_install_status_uncached(
+        self, node: str = None, method: str = "ssh", user: str = None
+    ) -> dict:
         """
         Check installation status on a node.
         Returns dict with status of each installation step.

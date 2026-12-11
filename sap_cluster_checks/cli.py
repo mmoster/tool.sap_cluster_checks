@@ -591,6 +591,8 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self._hana_db_status = {}
         self._install_results = []
         self._hana_nodes = {}
+        # P2: the run-scoped install-status probe cache
+        self._install_status_cache = {}
         if self.rules_engine is not None:
             self.rules_engine.reset_run_state()
 
