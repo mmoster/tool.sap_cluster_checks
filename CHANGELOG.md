@@ -406,6 +406,16 @@
   file (E3 family) and now renders an honest regenerate hint; the
   exit code contract (FAILED=1, install incomplete=2, all passed=0)
   and the last_run_status.yaml write are pinned for cron/CI use
+- The hana2 replay corpus is current and the replay asserts success
+  (T6/T7): the scale-out replay test globbed '2026*.yaml' - empty
+  from 2027 on - and now uses the shared analysis-YAML reader; the
+  hana2 replay only asserted 'the flow exited' while the corpus was
+  long drifted (rule live_cmds evolved since recording), which the
+  entry-failover (C8) surfaced as missing-pair errors. The corpus was
+  re-recorded live against the healthy hana2 cluster (40 passed /
+  0 failed) and the replay now asserts exit 0 AND that the analysis
+  YAML parses back into the data model with the cluster nodes
+  (the --report contract, end to end)
 
 ## v3.0.0 (2026-12-10)
 
