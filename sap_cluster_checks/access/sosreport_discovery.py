@@ -155,18 +155,34 @@ class SOSReportDiscoveryMixin:
         before the numeric case ID, then the crm_report collector config.
         Returns None when no source yields a name - callers must not
         invent an entry from the directory name alone.
+
+        S4 (review round 2): every source is remote-controlled content
+        (a compromised node writes its own /etc/hostname) - only
+        plausible hostnames become config keys.
         """
+        from ..executor import valid_hostname
+
         hostname = None
         hostname_file = os.path.join(item_path, "etc", "hostname")
         if os.path.exists(hostname_file):
             try:
                 with open(hostname_file, "r", encoding="utf-8") as f:
-                    hostname = f.read().strip().split(".")[0]
+                    candidate = f.read().strip().split(".")[0]
+                    if valid_hostname(candidate):
+                        hostname = candidate
+                    elif candidate:
+                        logger.warning(
+                            "sosreport %s: implausible etc/hostname content %r ignored",
+                            dirname,
+                            candidate,
+                        )
             except OSError:
                 hostname = None
         if not hostname:
             match = re.match(r"^sosreport-(.+?)-\d{5,}-", dirname)
             hostname = match.group(1) if match else None
+            if hostname and not valid_hostname(hostname):
+                hostname = None
         if not hostname:
             # sos 4.x + --label naming has no 5-digit case ID and cannot
             # split host from label in the filename; the crm_report

@@ -96,11 +96,54 @@ _recording_warned = False
 
 # Secret-shaped assignments in command output (fence agents carry
 # passwd=/password= parameters; pcs stonith config prints them)
+_SECRET_KEY_GROUP = (
+    r"(?:[a-z_]*_)?(?:passwd|password|secret|token|api_?key|access_?key|community)[a-z_]*"
+)
 _SECRET_RE = re.compile(
-    r"(?i)\b((?:[a-z_]*_)?(?:passwd|password|secret|token|api_?key"
-    r"|access_?key|community)[a-z_]*)"
+    rf"(?i)\b({_SECRET_KEY_GROUP})"
     r"\s*[=:]\s*(\"[^\"]*\"|'[^']*'|\S+)"
 )
+
+
+def is_secret_key(key: str) -> bool:
+    """Does this parameter name carry a secret?
+
+    THE one secret-key vocabulary, shared with _SECRET_RE (review
+    round 2, S5): ingestion-side filters used to check for 'pass' only,
+    while this module's own redaction knows secret, token, api_key,
+    access_key and SNMP community strings - classic fence-agent
+    credentials. Ingestion and redaction must agree on what a secret
+    is or the narrower side silently stores what the wider one masks.
+    """
+    try:
+        return bool(re.fullmatch(_SECRET_KEY_GROUP, key.strip(), re.IGNORECASE))
+    except TypeError:
+        return False
+
+
+# Hostname plausibility (RFC 1123-ish): alnum/hyphen/dot labels only.
+_HOSTNAME_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+
+
+def valid_hostname(name) -> bool:
+    """Is this a plausible hostname?
+
+    Ingestion-side check (review round 2, S4): node names come from
+    REMOTE-CONTROLLED output (corosync.conf, crm_node listings,
+    sosreport content) and used to flow unchecked into saved configs
+    and reports - _validate_target only rejected them again at
+    connection time, far too late for everything that happens in
+    between (config storage, report labels, directory names). A real
+    hostname is alnum/hyphen/dot; everything else (path separators,
+    spaces, shell metachars, leading dashes smuggling ssh options) is
+    rejected so it never enters the saved data at all.
+    """
+    if not isinstance(name, str) or not name or len(name) > 253:
+        return False
+    return bool(_HOSTNAME_RE.match(name))
 
 
 def set_recording_path(path) -> None:

@@ -266,6 +266,13 @@ def check_for_updates(script_dir: Path = None):
         if result.returncode != 0:
             return  # Not a git repo
 
+        # S6 (review round 2): the fetch is a network call that root
+        # never explicitly asked for (the typical invocation runs under
+        # sudo). Skip the whole remote comparison when privileged - a
+        # stale local ref would report misleading numbers.
+        if getattr(os, "geteuid", lambda: -1)() == 0:
+            return
+
         # Fetch latest from remote (quietly)
         subprocess.run(
             ["git", "fetch", "--quiet"],

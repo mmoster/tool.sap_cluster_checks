@@ -430,8 +430,14 @@ class SSHDiscoveryMixin:
                         if len(parts) == 2:
                             key = parts[0].strip()
                             val = parts[1].strip()
-                            # Don't store passwords
-                            if "pass" not in key.lower():
+                            # Don't ingest secrets: shared vocabulary
+                            # with the executor's redaction (S5) - the
+                            # old "pass"-only filter stored community
+                            # strings and tokens whenever the probe
+                            # delivered them
+                            from ..executor import is_secret_key
+
+                            if not is_secret_key(key):
                                 params[key] = val
                 if params:
                     hana_info["stonith_params"] = params
@@ -649,7 +655,17 @@ class SSHDiscoveryMixin:
             if ring_matches:
                 nodes = ring_matches
 
-        return nodes
+        # S4 (review round 2): the content is remote-controlled - only
+        # plausible hostnames enter the saved config
+        from ..executor import valid_hostname
+
+        rejected = [n for n in nodes if not valid_hostname(n)]
+        if rejected:
+            logger.warning(
+                "corosync.conf contained implausible node names - excluded: %r",
+                rejected,
+            )
+        return [n for n in nodes if valid_hostname(n)]
 
     def discover_cluster_nodes_local(self) -> tuple:
         """
@@ -708,7 +724,26 @@ class SSHDiscoveryMixin:
                 # Hardcoded trusted discovery pipelines
                 success, output = executor.run_local_shell(cmd, timeout=self.SSH_TIMEOUT)
                 if success and output.strip():
-                    nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
+                    # S4 (review round 2): the output is
+                    # remote-controlled - only plausible hostnames
+                    # enter the cluster node list
+                    from ..executor import valid_hostname
+
+                    nodes = [
+                        n.strip()
+                        for n in output.strip().split("\n")
+                        if n.strip() and valid_hostname(n)
+                    ]
+                    rejected = [
+                        n.strip()
+                        for n in output.strip().split("\n")
+                        if n.strip() and not valid_hostname(n)
+                    ]
+                    if rejected:
+                        logger.warning(
+                            "Node discovery output contained implausible names - excluded: %r",
+                            rejected,
+                        )
                     if nodes:
                         cluster_nodes = nodes
                         logger.debug("Found cluster nodes via: %s...", cmd[:40])
@@ -829,7 +864,26 @@ class SSHDiscoveryMixin:
                 )
 
                 if success and output.strip():
-                    nodes = [n.strip() for n in output.strip().split("\n") if n.strip()]
+                    # S4 (review round 2): the output is
+                    # remote-controlled - only plausible hostnames
+                    # enter the cluster node list
+                    from ..executor import valid_hostname
+
+                    nodes = [
+                        n.strip()
+                        for n in output.strip().split("\n")
+                        if n.strip() and valid_hostname(n)
+                    ]
+                    rejected = [
+                        n.strip()
+                        for n in output.strip().split("\n")
+                        if n.strip() and not valid_hostname(n)
+                    ]
+                    if rejected:
+                        logger.warning(
+                            "Node discovery output contained implausible names - excluded: %r",
+                            rejected,
+                        )
                     if nodes:
                         cluster_nodes = nodes
                         logger.debug("Found cluster nodes via: %s...", cmd[:40])

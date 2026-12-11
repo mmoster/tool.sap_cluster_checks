@@ -272,6 +272,38 @@
   verification commands (E7)
 - check_sosreports_on_nodes with an empty node list returns an empty
   dict instead of a ThreadPoolExecutor ValueError (E5)
+- CIBParser.get_properties parses the properties (C16): the parser
+  expected the colon style ('stonith-enabled: true') that pcs never
+  prints - every real 'key=value' line was rejected by a ':'-gate and
+  the result was 0 entries from every cluster (reproduced live on a
+  TDC cib; 11 properties now parse, stonith-enabled included). The
+  two unit tests pinning the broken shape (asserting real 'key=value'
+  lines parse to nothing) were replaced with truthfulness pins
+- _run_pcs no longer caches FAILED commands (C17): the cache hit
+  returned True unconditionally, so a failed pcs call replayed its
+  error output as a success on every later call with the same key
+- Hostnames are validated at ingestion (S4): node names come from
+  remote-controlled output (corosync.conf, crm_node listings, the
+  sosreport /etc/hostname content) and flowed unchecked into saved
+  configs - the executor's connection-time check was the only gate,
+  far too late for config storage, report labels and directory names.
+  executor.valid_hostname (alnum/hyphen/dot labels) filters at every
+  ingestion site; rejected names are logged, never silently dropped
+- Fence-secret ingestion shares the executor's secret vocabulary
+  (S5): the discovery-time fence parameter filter only excluded keys
+  containing 'pass', while the redaction knows secret, token, api_key,
+  access_key and SNMP community strings - a widened probe or an agent
+  printing more would have stored the secrets into the saved cluster
+  config. executor.is_secret_key is THE one vocabulary for ingestion
+  and redaction
+- The update check stops fetching the network as root (S6): the git
+  fetch on every interactive start ran privileged in the typical
+  sudo invocation - a network call root never explicitly asked for.
+  Privileged runs skip the whole remote comparison. The interactive
+  guide's claims about a '20s auto-declining update prompt' and an
+  'auto-restart after update' (neither ever existed in the code) are
+  replaced by the real behavior: a passive behind-notice, manual
+  'git pull', and the menu auto-timeouts that do exist
 
 ## v3.0.0 (2026-12-10)
 
