@@ -220,7 +220,11 @@ class CIBParser:
             )
             output = result.stdout.strip()
 
-            if cache_key:
+            # C17 (review round 2): cache SUCCESSFUL outputs only. The
+            # cache hit above returns True unconditionally, so caching a
+            # failed call replayed its error output as a success on
+            # every later call with the same key.
+            if cache_key and result.returncode == 0:
                 self._cache[cache_key] = output
 
             return result.returncode == 0, output
@@ -548,14 +552,17 @@ class CIBParser:
         result["success"] = True
         result["raw_output"] = output
 
+        # C16 (review round 2): real pcs prints 'key=value' lines under
+        # a 'Cluster Properties: <id>' header - the old parser expected
+        # the colon style ('stonith-enabled: true') that pcs never emits
+        # and the ':'-gate rejected every real property line.
         for line in output.split("\n"):
-            if ":" in line and "=" in line:
-                # Parse property lines like "stonith-enabled: true"
-                parts = line.split(":", 1)
-                if len(parts) == 2:
-                    key = parts[0].strip()
-                    value = parts[1].strip()
-                    result["properties"][key] = value
+            stripped = line.strip()
+            if not stripped or stripped.startswith("Cluster Properties:"):
+                continue
+            if "=" in stripped:
+                key, _, value = stripped.partition("=")
+                result["properties"][key.strip()] = value.strip()
 
         return result
 

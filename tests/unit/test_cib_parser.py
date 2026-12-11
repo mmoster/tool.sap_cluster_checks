@@ -223,41 +223,6 @@ class TestGetConstraints:
         assert "never" in discovery_text.lower()
 
 
-class TestGetProperties:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
-    def test_parses_property_pairs(self, mock_exists, mock_run):
-        # The parser requires both ':' and '=' on a line (filters section headers)
-        # Real pcs output can have '=' in values like dc-version lines
-        output = (
-            "Cluster Properties:\n"
-            " dc-version: 2.1.7-5.el9_4 (Build=0f7f88312)\n"
-            " cluster-name: mycluster (default=mycluster)\n"
-        )
-        mock_run.return_value = _mock_run(output)
-        parser = _make_parser(pcs_available=True)
-
-        result = parser.get_properties()
-        assert result["success"] is True
-        assert "dc-version" in result["properties"]
-        assert "2.1.7" in result["properties"]["dc-version"]
-
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
-    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
-    def test_skips_lines_without_both_colon_and_equals(self, mock_exists, mock_run):
-        # Lines with only ':' or only '=' are skipped
-        output = "Cluster Properties:\n stonith-enabled: true\n cluster-name=mycluster\n"
-        mock_run.return_value = _mock_run(output)
-        parser = _make_parser(pcs_available=True)
-
-        result = parser.get_properties()
-        assert result["success"] is True
-        # Neither line has BOTH ':' and '=', so no properties parsed
-        assert len(result["properties"]) == 0
-        # But raw_output is still captured
-        assert "stonith-enabled" in result["raw_output"]
-
-
 class TestGetStonith:
     @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
@@ -572,3 +537,100 @@ Order Constraints:"""
         summary_keys = parser.get_report_summary()
         assert summary_keys["majority_makers"] == ["dc1mm", "dc2mm"]
         assert set(summary_keys["hana_excluded_nodes"]) == {"dc1mm", "dc2mm"}
+
+
+class TestGetProperties:
+    """C16 (Review Round 2): get_properties parsed 0 entries from real
+    output - the parser expected 'stonith-enabled: true' (colon style, a
+    shape pcs never prints); every real line is 'key=value' and the
+    ':'-gate rejected it. Reproduced live on a TDC cib ('Cluster
+    Properties: cib-bootstrap-options' header + plain key=value lines).
+    """
+
+    PROPS_OUTPUT = (
+        "Cluster Properties: cib-bootstrap-options\n"
+        "  cluster-infrastructure=corosync\n"
+        "  cluster-name=hana_scaleout_cluster\n"
+        "  dc-version=3.0.1-5.el10_2.1-ff52770\n"
+        "  have-watchdog=false\n"
+        "  stonith-enabled=True\n"
+        "  stonith-timeout=90\n"
+    )
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_properties_parsed_from_real_shape(self, mock_exists, mock_run):
+        mock_run.return_value = _mock_run(self.PROPS_OUTPUT)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_properties()
+        assert result["success"] is True
+        assert result["properties"]["stonith-enabled"] == "True", (
+            "real pcs prints key=value lines - the colon-gate parsed nothing at all"
+        )
+        assert result["properties"]["cluster-name"] == "hana_scaleout_cluster"
+        assert len(result["properties"]) == 6
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_values_may_contain_equals(self, mock_exists, mock_run):
+        # pcs build strings carry '=' - partition at the FIRST '='
+        mock_run.return_value = _mock_run("  dc-version=2.1.7-5.el9_4 (Build=0f7f88)\n")
+        parser = _make_parser(pcs_available=True)
+        result = parser.get_properties()
+        assert result["properties"]["dc-version"] == "2.1.7-5.el9_4 (Build=0f7f88)"
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_header_line_is_not_a_property(self, mock_exists, mock_run):
+        mock_run.return_value = _mock_run(self.PROPS_OUTPUT)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_properties()
+        assert "Cluster Properties" not in result["properties"], (
+            "the section header must not become a property entry"
+        )
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_failed_property_query_reports_failure(self, mock_exists, mock_run):
+        # negative: a failed pcs call must surface success=False with
+        # the error - never an empty-but-successful result
+        mock_run.return_value = _mock_run("pcs: unable to read cib", returncode=1)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_properties()
+        assert result["success"] is False
+        assert result["properties"] == {}
+
+
+class TestRunPcsCache:
+    """C17 (Review Round 2): _run_pcs cached FAILED commands and the
+    cache hit returned True unconditionally - a failure replayed as
+    success on every later call with the same cache key."""
+
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_failed_call_is_not_served_from_cache_as_success(self, mock_exists):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if len(calls) == 1:
+                # first invocation: pcs fails (e.g. cib unreadable)
+                return _mock_run("pcs: CIB read failed", returncode=1)
+            # second invocation: recovered (e.g. cib became readable)
+            return _mock_run("recovered output")
+
+        with patch("sap_cluster_checks.lib.cib_parser.subprocess.run", fake_run):
+            parser = _make_parser(pcs_available=True)
+
+            ok1, out1 = parser._run_pcs("constraint", "constraints")
+            assert ok1 is False
+            assert "CIB read failed" in out1
+
+            ok2, out2 = parser._run_pcs("constraint", "constraints")
+            assert ok2 is True, (
+                "the failed first call must not shadow the second attempt - "
+                "the cache replayed the failure as a success"
+            )
+            assert out2 == "recovered output"

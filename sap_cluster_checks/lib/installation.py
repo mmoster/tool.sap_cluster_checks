@@ -159,8 +159,10 @@ AUTOMATION & CRONJOB SUPPORT
 ----------------------------
   The tool is designed to run unattended (cron, pipelines, scripts):
 
-  - Auto-timeout prompts: All interactive prompts auto-skip after 20s
-    (e.g., version update prompt auto-declines if no response)
+  - Menu auto-timeouts: the post-run menu auto-quits after 20 seconds of
+    inactivity; the sosreport selection menu auto-selects its default
+    after 10 seconds. Every other prompt blocks until answered
+    (Ctrl+C cancels).
   - Non-TTY detection: When stdin is not a terminal (piped/cron), all
     interactive prompts are skipped automatically
   - Spinner suppression: Progress animations are disabled when stdout
@@ -226,11 +228,14 @@ PERFORMANCE FEATURES
 
 VERSION & UPDATE CHECK
 ----------------------
-  - Automatic check: On startup, compares local git HEAD with remote
-  - Shows: "[INFO] A newer version is available (N commit(s) behind)"
-  - Auto-timeout: Prompt auto-skips after 20 seconds
+  - Passive check: on interactive (TTY) startup, the tool compares its
+    local git HEAD with the remote and prints
+    "[INFO] A newer version is available (N commit(s) behind)"
+  - Updates are manual - when you see the notice, run 'git pull'
+    yourself; the tool never updates or restarts itself
+  - Skipped when running as root (the fetch would be a network call
+    from a privileged process the user never asked for)
   - Disable: --no-update-check skips the check entirely
-  - Auto-restart: If updated, restarts the script with same arguments
 
 LESS-KNOWN FLAGS
 ----------------
