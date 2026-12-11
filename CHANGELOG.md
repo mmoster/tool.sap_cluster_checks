@@ -225,6 +225,23 @@
   never created, so SID/VIP/STONITH data vanished silently. All
   clusters get registered and the merge creates the entry when
   missing; empty extractions create nothing (review round 2, C23)
+- Silent exception handling turned visible at the five highest-impact
+  sites (review round 2, E1): the dispatch GateRegistry still fails
+  open as documented, but an unknown gate name (manifest/registration
+  drift) and a crashing gate function now log warnings, and the
+  dispatch manifest validates its gate names against the registered
+  gates at load time; the final installation-status probe fails CLOSED
+  - a crashed probe used to leave 'installation complete' at its
+  default True and reported a fully configured cluster, now all seven
+  steps become undeterminable and the crash is logged; the update
+  check writes a DEBUG diagnostic instead of a bare silent pass; the
+  CIB config extraction in the sosreport discovery logs its crash
+  instead of vanishing into 'except: pass'; and HANA discovery
+  distinguishes SSH transport failures from absent attributes - an
+  unreachable node no longer reads as 'nothing configured' (the
+  executor returns the transport reason in the output, remote command
+  failures have empty stdout, and every transport-level probe failure
+  is summarized in a warning)
 
 ## v3.0.0 (2026-12-10)
 

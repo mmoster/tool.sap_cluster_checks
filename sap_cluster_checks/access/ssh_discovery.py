@@ -248,6 +248,14 @@ class SSHDiscoveryMixin:
         ssh_user = user or "root"
         hana_info = {}
 
+        # Transport-level probe failures (executor exceptions). A
+        # command that runs and exits non-zero (e.g. command-not-found
+        # on a legacy node) is NOT a probe failure - only a transport
+        # error is. Distinguishing the two matters: an unreachable node
+        # used to be indistinguishable from a reachable node without
+        # the attribute (E1, review round 2).
+        probe_transport_failures = []
+
         def run_ssh_cmd(cmd: str, target_host: str = None) -> str:
             """Helper to run SSH command and return output."""
             target = target_host or host
@@ -263,8 +271,17 @@ class SSHDiscoveryMixin:
                 )
                 if success:
                     return output.strip()
-            except Exception:
-                pass
+                if output and output.strip():
+                    # The executor never raises: transport-level
+                    # failures (timeout, DNS, auth) return the reason
+                    # in the output; a remote command that simply
+                    # failed returns empty stdout (its stderr is not
+                    # captured). Only the former is a probe failure.
+                    probe_transport_failures.append((target, cmd))
+                    logger.debug("HANA discovery: SSH transport failed on %s: %s", target, output)
+            except Exception as e:  # noqa: BLE001 - the boundary is logged
+                probe_transport_failures.append((target, cmd))
+                logger.debug("HANA discovery: SSH probe raised on %s: %s", target, e)
             return ""
 
         # === Core SAP HANA Parameters + Virtual IP Configuration ===
@@ -503,6 +520,18 @@ class SSHDiscoveryMixin:
                     node_hardware[hw_node] = hardware
             if node_hardware:
                 hana_info["node_hardware"] = node_hardware
+
+        if probe_transport_failures:
+            # E1 (review round 2): make the unreachable-node case
+            # distinguishable from 'reachable node without attributes'
+            logger.warning(
+                "HANA discovery: %d SSH probe(s) failed on transport level "
+                "(first: %s on %s) - the collected parameters may be "
+                "missing because the node was unreachable, not unconfigured",
+                len(probe_transport_failures),
+                probe_transport_failures[0][1],
+                probe_transport_failures[0][0],
+            )
 
         return hana_info
 

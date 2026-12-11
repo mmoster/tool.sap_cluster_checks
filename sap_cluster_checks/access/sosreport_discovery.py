@@ -554,8 +554,12 @@ class SOSReportDiscoveryMixin:
                     config["stonith_device"] = (
                         stonith_config["devices"][0] if stonith_config["devices"] else None
                     )
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - the boundary is logged
+            # The whole CIB extraction (SID, resource names, stonith)
+            # used to vanish into a silent pass - a crash here decides
+            # whether cluster config appears in the report at all, so
+            # it must be diagnosable (review round 2, E1)
+            logger.warning("CIB config extraction failed for %s: %s", sosreport_path, e)
 
         # Parse additional files (only for SOSreport mode)
         if not sos_path:
