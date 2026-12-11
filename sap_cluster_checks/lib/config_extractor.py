@@ -504,6 +504,10 @@ class ConfigExtractor:
             "order": [],
             "hana_excluded_node": None,  # Node with HANA exclusion constraints
             "majority_maker": None,  # Only set if clone-max >= 4 (Scale-Out)
+            # Plural forms (review round 2, C13): more than one node can
+            # be excluded from HANA; the legacy singulars keep the first.
+            "hana_excluded_nodes": [],
+            "majority_makers": [],  # Only set if clone-max >= 4 (Scale-Out)
         }
         # Track which nodes have both SAPHanaTopology AND SAPHanaController exclusion constraints
         nodes_excluded_from_controller = set()
@@ -583,13 +587,19 @@ class ConfigExtractor:
         # The distinction depends on clone-max which is checked here
         excluded_from_both = nodes_excluded_from_controller & nodes_excluded_from_topology
         if excluded_from_both:
+            # Collect ALL excluded nodes (review round 2, C13); the
+            # legacy singular fields keep the first (sorted) entry
+            constraints["hana_excluded_nodes"] = sorted(excluded_from_both)
             constraints["hana_excluded_node"] = sorted(excluded_from_both)[0]
             # Scale-Out only (see the field docstring above): cli.py
             # re-checks the cluster type before promoting this node to a
             # majority maker, but a Scale-Up app server must never be
-            # flagged here (C2, Review Round 2).
+            # flagged here (C2, Review Round 2). Consumers filter the
+            # plural by cluster membership (stale avoids for removed
+            # nodes must not surface as phantom majority makers).
             clone_max = self.config["sap_hana"].get("clone_max") or 0
             if clone_max >= 4:
+                constraints["majority_makers"] = sorted(excluded_from_both)
                 constraints["majority_maker"] = sorted(excluded_from_both)[0]
 
         self.config["constraints"] = constraints

@@ -475,6 +475,16 @@ def test_discover_cluster_nodes_ssh_stopped_cib_extraction(tmp_path, monkeypatch
     monkeypatch.setattr(disc, "get_nodes_from_corosync_conf", lambda host=None, user=None: [])
     # NOTE: the function imports CIBParser lazily, so patch it on the
     # defining module before the call.
+    #
+    # C15 un-masking (Review Round 2): the fake previously encoded the
+    # FLAT consumer form (sap_hana["sid"], sap_hana["attributes"], a
+    # "vips" list) that the real CIBParser.get_resource_config has never
+    # produced - the test passed while the real stopped-cluster seed-host
+    # extraction silently returned nothing (tote Rechnung). The fake now
+    # mirrors the real producer form (verified against a real TDC cib.xml
+    # render): sap_hana keyed by resource name, entries carrying
+    # _agent_type and raw key=value attributes, no vips key - so the
+    # VIP assertions are gone too (the producer cannot deliver them).
 
     class FakeCIBParser:
         @staticmethod
@@ -487,21 +497,24 @@ def test_discover_cluster_nodes_ssh_stopped_cib_extraction(tmp_path, monkeypatch
         def get_resource_config(self):
             return {
                 "success": True,
+                "raw_output": "",
                 "sap_hana": {
-                    "sid": "RH1",
-                    "instance_number": "00",
-                    "resource_name": "msl_SAPHana_RH1_HDB00",
-                    "resource_type": "SAPHana",
-                    "attributes": {
+                    "msl_SAPHana_RH1_HDB00": {
+                        "_agent_type": "SAPHana",
+                        "SID": "RH1",
+                        "InstanceNumber": "00",
                         "AUTOMATED_REGISTER": "true",
                         "PREFER_SITE_TAKEOVER": "false",
                         "DUPLICATE_PRIMARY_TIMEOUT": "7200",
+                        "clone-max": "2",
+                    },
+                    "cln_SAPHanaTopology_RH1_HDB00": {
+                        "_agent_type": "SAPHanaTopology",
+                        "SID": "RH1",
+                        "InstanceNumber": "00",
+                        "clone-max": "2",
                     },
                 },
-                "vips": [
-                    {"ip": "10.1.1.5", "name": "rsc_ip_RH1_00"},
-                    {"ip": "10.1.1.6", "name": "rsc_ip_RH1_00_sec"},
-                ],
             }
 
         def get_stonith(self):
@@ -515,12 +528,18 @@ def test_discover_cluster_nodes_ssh_stopped_cib_extraction(tmp_path, monkeypatch
     assert nodes == ["hana-03"]  # nothing discoverable: seed host only
     data = disc.config.clusters["s4h-cluster"]
     assert data["cluster_running"] is False
-    assert data["sid"] == "RH1"
+    assert data["sid"] == "RH1", (
+        "the seed-host CIB extraction must consume the real producer "
+        "form (resource-keyed sap_hana with _agent_type and raw keys)"
+    )
+    assert data["instance_number"] == "00"
+    assert data["resource_name"] == "msl_SAPHana_RH1_HDB00"
+    assert data["resource_type"] == "SAPHana"
+    assert data["topology_resource"] == "cln_SAPHanaTopology_RH1_HDB00"
+    assert data["clone_max"] == 2
     assert data["automated_register"] is True
     assert data["prefer_site_takeover"] is False
     assert data["duplicate_primary_timeout"] == 7200
-    assert data["virtual_ip"] == "10.1.1.5"
-    assert data["secondary_vip"] == "10.1.1.6"
     assert data["stonith_device"] == "fence_sbd"
 
 

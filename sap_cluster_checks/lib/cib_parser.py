@@ -49,6 +49,49 @@ def pcs_selector_covers(selector: str, marker: str, is_pattern: bool) -> bool:
     return marker in selector
 
 
+def sap_hana_info_from_resource_config(cib_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Map get_resource_config() output to the flat cluster-config fields.
+
+    THE single consumer mapping for CIBParser.get_resource_config
+    (review round 2, C15): sap_hana is keyed by resource name and each
+    entry carries '_agent_type' plus raw key=value attributes (SID=,
+    InstanceNumber=, clone-max=, ...). extract_cluster_config_from_cib
+    (sosreport/local stopped cluster) and the remote scp path in
+    ssh_discovery both go through here so the producer/consumer shapes
+    cannot drift apart again - the remote path once consumed a flat
+    'sid'/'attributes' form the producer never emitted and silently
+    extracted nothing.
+    """
+    info: Dict[str, Any] = {}
+    for res_name, res_attrs in (cib_config.get("sap_hana") or {}).items():
+        if not isinstance(res_attrs, dict):
+            continue
+        agent_type = res_attrs.get("_agent_type") or ""
+        if agent_type == "SAPHanaTopology":
+            info["topology_resource"] = res_name
+        elif agent_type in ("SAPHana", "SAPHanaController"):
+            info["resource_name"] = res_name
+            info["resource_type"] = agent_type
+            info["sid"] = res_attrs.get("SID")
+            info["instance_number"] = res_attrs.get("InstanceNumber")
+            clone_max = res_attrs.get("clone-max")
+            if clone_max:
+                try:
+                    info["clone_max"] = int(clone_max)
+                except ValueError:
+                    pass
+            if res_attrs.get("AUTOMATED_REGISTER"):
+                info["automated_register"] = res_attrs["AUTOMATED_REGISTER"].lower() == "true"
+            if res_attrs.get("PREFER_SITE_TAKEOVER"):
+                info["prefer_site_takeover"] = res_attrs["PREFER_SITE_TAKEOVER"].lower() == "true"
+            if res_attrs.get("DUPLICATE_PRIMARY_TIMEOUT"):
+                try:
+                    info["duplicate_primary_timeout"] = int(res_attrs["DUPLICATE_PRIMARY_TIMEOUT"])
+                except ValueError:
+                    pass
+    return info
+
+
 class CIBParser:
     """Parser for Pacemaker CIB (cib.xml) files."""
 
@@ -338,6 +381,11 @@ class CIBParser:
             "resource_discovery": [],
             "majority_maker": None,
             "majority_maker_info": {},
+            # Plural forms (review round 2, C13): more than one node can
+            # be excluded from HANA (2+ tie-breakers, stale avoids from
+            # restructures). The legacy singulars keep the first entry.
+            "majority_makers": [],
+            "hana_excluded_nodes": [],
         }
 
         success, output = self._run_pcs("constraint", "constraints")
@@ -459,20 +507,25 @@ class CIBParser:
 
             previous_line = line_stripped
 
-        # Identify node excluded from both SAPHanaTopology AND SAPHanaController
-        # This could be a majority maker (Scale-Out, clone-max>=4) or an app server (Scale-Up)
-        # The actual determination depends on clone-max, checked at a higher level
+        # Identify nodes excluded from both SAPHanaTopology AND
+        # SAPHanaController. These are majority makers (Scale-Out,
+        # clone-max>=4) or app servers (Scale-Up) - the actual
+        # determination depends on clone-max, checked at a higher level.
+        # Collect ALL of them (review round 2, C13): real scale-outs run
+        # 2+ tie-breakers, and the old loop broke after the first match.
         for node, constraints in mm_constraints.items():
             if constraints["topology"] and constraints["controller"]:
-                result["hana_excluded_node"] = node
-                result["majority_maker"] = node  # Legacy field - consumer must check clone-max
-                result["majority_maker_info"] = {
-                    "node": node,
-                    "has_topology_constraint": constraints["topology"],
-                    "has_controller_constraint": constraints["controller"],
-                    "has_resource_discovery": constraints["resource_discovery"],
-                }
-                break
+                result["hana_excluded_nodes"].append(node)
+                result["majority_makers"].append(node)  # Consumers must check clone-max
+                if result["majority_maker"] is None:
+                    result["hana_excluded_node"] = node
+                    result["majority_maker"] = node  # Legacy field - first match
+                    result["majority_maker_info"] = {
+                        "node": node,
+                        "has_topology_constraint": constraints["topology"],
+                        "has_controller_constraint": constraints["controller"],
+                        "has_resource_discovery": constraints["resource_discovery"],
+                    }
 
         return result
 
@@ -636,6 +689,10 @@ class CIBParser:
                 "majority_maker"
             ),  # Legacy - check clone-max
             "majority_maker_info": config["constraints"].get("majority_maker_info", {}),
+            # Plural forms (review round 2, C13) - consumers filter by
+            # cluster membership (stale avoids for removed nodes)
+            "majority_makers": list(config["constraints"].get("majority_makers", [])),
+            "hana_excluded_nodes": list(config["constraints"].get("hana_excluded_nodes", [])),
         }
 
         return summary

@@ -314,18 +314,16 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         majority_makers = list(self.majority_makers) if self.majority_makers else []
         if self.rules_engine:
             resource_config = self.rules_engine.get_cluster_resources_config()
-            # Majority maker only exists in Scale-Out (clone-max >= 4)
-            # Nodes with HANA exclusion constraints in Scale-Up are app servers, not majority makers
-            if resource_config.get("available") and resource_config.get("majority_maker"):
-                mm_node = resource_config["majority_maker"]
-                if cluster_type == "Scale-Out":
+            # Majority makers only exist in Scale-Out (clone-max >= 4);
+            # Scale-Up nodes with HANA exclusion constraints are app
+            # servers. Plural + cluster-membership filtered (C13).
+            if resource_config.get("available"):
+                for mm_node in self._majority_makers_from_resource_config(
+                    resource_config, cluster_type, node_list
+                ):
                     if mm_node not in majority_makers:
                         majority_makers.append(mm_node)
                     self._debug_print(f"Scale-Out majority maker: {mm_node}")
-                else:
-                    self._debug_print(
-                        f"Node {mm_node} has HANA exclusion constraints but cluster is {cluster_type} (app server, not majority maker)"
-                    )
 
         # Build results list from check_results
         results_dict = [
@@ -577,6 +575,29 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self._hana_nodes = {}
         if self.rules_engine is not None:
             self.rules_engine.reset_run_state()
+
+    @staticmethod
+    def _majority_makers_from_resource_config(
+        resource_config: dict, cluster_type: str, node_list: list
+    ) -> list:
+        """Cluster-member majority makers from the resource summary.
+
+        C13 (Review Round 2): the parsers expose plural fields because
+        more than one node can be excluded from HANA (2+ tie-breakers).
+        Filtering by cluster membership matters: restructures leave
+        stale avoidance constraints behind for removed nodes (the ndc
+        capture still avoids the removed ndc2hana03), and those must
+        not surface as phantom majority makers. An empty node list
+        (no access config) keeps the unfiltered plural. Scale-Up
+        excluded nodes are app servers, not majority makers.
+        """
+        candidates = list(resource_config.get("majority_makers") or [])
+        legacy = resource_config.get("majority_maker")
+        if legacy and legacy not in candidates:
+            candidates.insert(0, legacy)
+        if cluster_type != "Scale-Out":
+            return []
+        return [mm for mm in candidates if not node_list or mm in node_list]
 
     def run_all_checks(self, force_rediscover: bool = False, skip_steps: list = None) -> int:
         """Delegates to lib/steps.py."""

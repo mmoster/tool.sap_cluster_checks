@@ -1819,10 +1819,22 @@ class RulesEngine:
             resource_config = self.get_cluster_resources_config()
             if resource_config.get("available"):
                 # hana_excluded_node: node with SAPHanaTopology + SAPHanaController exclusion constraints
+                # hana_excluded_node(s): nodes with SAPHanaTopology AND
+                # SAPHanaController exclusion constraints. Plural first -
+                # more than one node can be excluded (review round 2,
+                # C13) - with the legacy singulars as fallbacks. No
+                # membership filter needed here: checks only iterate
+                # current nodes, so stale entries match nothing.
+                for excluded in resource_config.get("hana_excluded_nodes") or []:
+                    if excluded:
+                        hana_excluded_nodes.add(excluded)
                 excluded = resource_config.get("hana_excluded_node")
                 if excluded:
                     hana_excluded_nodes.add(excluded)
-                # Also check legacy majority_maker field
+                # Also check legacy majority_maker fields
+                for mm_node in resource_config.get("majority_makers") or []:
+                    if mm_node:
+                        hana_excluded_nodes.add(mm_node)
                 mm_node = resource_config.get("majority_maker")
                 if mm_node:
                     hana_excluded_nodes.add(mm_node)

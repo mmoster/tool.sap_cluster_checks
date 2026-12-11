@@ -259,3 +259,34 @@ class TestPropertySectionBoundary:
         assert config["properties"]["dc-version"].startswith("3.0.1")
         assert config["cluster"]["pacemaker_version"] == "3.0.1"
         assert config["cluster"]["rhel_version"] == "RHEL 10"
+
+
+class TestMultiValueConstraintFields:
+    """C13 (Review Round 2): more than one node can be excluded from
+    HANA. The plural fields carry them all; the legacy singulars keep
+    the first (sorted)."""
+
+    def test_two_excluded_nodes_collected(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        # The TDC capture avoids tdcmm01 only; extend with a second
+        # avoided node to pin the plural collection
+        text = (FIXTURES / "pcs_config_tdc_rhel10.txt").read_text()
+        second = (
+            "  resource pattern '.*SAPHana.*' avoids node 'tdcmm02' "
+            "with score INFINITY (id: avoid-tdcmm02)\n"
+            "    resource-discovery=never\n"
+        )
+        anchor = "  resource pattern '.*vip_.*' avoids node 'tdcmm01' "
+        idx = text.index(anchor)
+        line_end = text.index("\n", idx) + 1
+        # also skip the resource-discovery line of the vip constraint
+        line_end = text.index("\n", line_end) + 1
+        config = _extract(text[:line_end] + second + text[line_end:])
+
+        constraints = config["constraints"]
+        assert set(constraints["hana_excluded_nodes"]) == {"tdcmm01", "tdcmm02"}
+        assert constraints["hana_excluded_node"] == "tdcmm01", "legacy singular = first sorted"
+        assert set(constraints["majority_makers"]) == {"tdcmm01", "tdcmm02"}, (
+            "clone-max=6 scale-out: both excluded nodes are majority makers in the plural field"
+        )
+        assert constraints["majority_maker"] == "tdcmm01"
