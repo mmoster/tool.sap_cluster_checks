@@ -39,7 +39,12 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install dependencies
-        run: pip install pytest pyyaml jsonschema
+        # T4 (review round 2): fpdf2 renders the report layer here too -
+        # the plain test job used to skip every renderer test, so the
+        # PDF path only ran in the coverage job once per push
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+          pip install pytest pyyaml fpdf2 jsonschema
 
       - name: Run unit tests
         run: python -m pytest tests/ -v

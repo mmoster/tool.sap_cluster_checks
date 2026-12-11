@@ -394,6 +394,18 @@
   report/theme.py and editing a value takes effect everywhere
 - The 'parallel or sequential' comment over the thread-pool
   executor claimed a sequential mode that never existed (M6)
+- The plain CI test job runs the renderer tests too (T4): fpdf2 +
+  poppler-utils are now installed in the pytest matrix job (the PDF
+  path only ran once per push in the coverage job) and fpdf2 joined
+  the [test] extra
+- The report data model and exit codes are pinned by tests (T1-Rest/
+  T3-Rest): the ClusterReportData to/from-dict and YAML roundtrips
+  (the --report offline-transfer contract), unknown-key tolerance for
+  newer-tool YAMLs on older tools, show-config smoke and - caught by
+  the empty-file negative - show_config crashed on an empty config
+  file (E3 family) and now renders an honest regenerate hint; the
+  exit code contract (FAILED=1, install incomplete=2, all passed=0)
+  and the last_run_status.yaml write are pinned for cron/CI use
 
 ## v3.0.0 (2026-12-10)
 
