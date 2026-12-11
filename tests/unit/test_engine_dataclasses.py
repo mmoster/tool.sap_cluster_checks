@@ -72,7 +72,9 @@ class TestRuleDefinition:
         assert rule.parser is None
         assert rule.validation_logic is None
         assert rule.topology_filter is None
-        assert rule.requires is None
+        # M2 (review round 2): 'requires' was dead config and is gone -
+        # no schema key, no YAML rule used it, no consumer enforced it
+        assert not hasattr(rule, "requires")
 
     def test_keyword_construction(self):
         rule = RuleDefinition(
@@ -84,7 +86,6 @@ class TestRuleDefinition:
             optional=True,
             hana_nodes_only=True,
             topology_filter="Scale-Up",
-            requires="CHK_OTHER",
         )
         assert rule.check_id == "CHK_TEST"
         assert rule.version == "2.0"
@@ -93,7 +94,6 @@ class TestRuleDefinition:
         assert rule.optional is True
         assert rule.hana_nodes_only is True
         assert rule.topology_filter == "Scale-Up"
-        assert rule.requires == "CHK_OTHER"
 
 
 class TestDispatchCheckEntry:

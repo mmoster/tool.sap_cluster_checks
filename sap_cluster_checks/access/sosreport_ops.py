@@ -184,13 +184,16 @@ def check_sos_sap_extensions(hostname: str, ssh_user: str = "root") -> dict:
         Dict with:
         - sos_conf_ok: True if /etc/sos/sos.conf has SAP plugins enabled
         - extras_ok: True if /etc/sos/extras.d/sap_hana_ha exists and has content
-        - sos_extras_installed: True if sos-extras package is installed
+        - sos_installed: True if the base sos package is installed (M8,
+          review round 2: the old key named a nonexistent 'sos-extras'
+          package - extras.d is a deployed config directory, not a
+          package)
     """
     result = {
         "reachable": False,
         "sos_conf_ok": False,
         "extras_ok": False,
-        "sos_extras_installed": False,
+        "sos_installed": False,
     }
 
     try:
@@ -221,7 +224,7 @@ def check_sos_sap_extensions(hostname: str, ssh_user: str = "root") -> dict:
 
         if success:
             result["reachable"] = True
-            result["sos_extras_installed"] = "SOS_INSTALLED=yes" in output
+            result["sos_installed"] = "SOS_INSTALLED=yes" in output
             result["sos_conf_ok"] = "SOS_CONF_OK=yes" in output
             result["extras_ok"] = "EXTRAS_OK=yes" in output
         else:

@@ -343,17 +343,16 @@ See [docs/test_sequence.md](docs/test_sequence.md) for the full execution order 
 
 ## PDF Color Scheme
 
-The PDF report defaults to **Red Hat brand colors**. To use a **corporate-neutral blue/gray palette** instead, edit `sap_cluster_checks/report_generator.py` and change the `PdfColors` alias:
+The PDF report defaults to **Red Hat brand colors**. To use a custom palette instead, edit the `PdfColors` class in `sap_cluster_checks/report/theme.py` and adjust the RGB tuples:
 
 ```python
-# Default (Red Hat branding):
-PdfColors = RedHatColors
-
-# Alternative (neutral blue/gray):
-PdfColors = NeutralColors
+class PdfColors:
+    RED = (204, 0, 0)        # Red Hat Red
+    DARK_RED = (163, 0, 0)   # Darker red for headers
+    ...
 ```
 
-This is a one-line change. All report elements (headers, status badges, tables, recommendation boxes) use the alias, so switching takes effect everywhere.
+All report elements (headers, status badges, tables, recommendation boxes) read their colors from this one class, so changing a value takes effect everywhere.
 
 ## Extending Health Checks
 

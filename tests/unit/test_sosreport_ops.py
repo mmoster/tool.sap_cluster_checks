@@ -283,7 +283,9 @@ def test_check_sos_sap_extensions_all_states(tmp_path, monkeypatch):
         "reachable": True,
         "sos_conf_ok": True,
         "extras_ok": True,
-        "sos_extras_installed": True,
+        # M8 (review round 2): the probe checks the BASE sos package -
+        # renamed from the misleading 'sos_extras_installed'
+        "sos_installed": True,
     }
 
     _fake_run_ssh(

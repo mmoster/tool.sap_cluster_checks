@@ -243,7 +243,10 @@ class ConfigExtractor:
                     "clone": current_clone,
                     "attributes": {},
                     "meta_attributes": {},
-                    "operations": [],
+                    # M2 (review round 2): a never-filled "operations"
+                    # list was dead weight here; the Operations: section
+                    # STEERING branch stays (it stops operation lines
+                    # polluting the instance attributes)
                 }
 
                 # Categorize resource
