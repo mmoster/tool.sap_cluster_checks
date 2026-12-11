@@ -136,6 +136,13 @@ def load_rules_engine(check):
         warnings = check.dispatch.validate_against_rules(check.rules_engine.rules)
         for w in warnings:
             print(f"  [WARN] {w}")
+    else:
+        # Reused engine (interactive menu rerun): refresh the access
+        # snapshot - a rerun's discovery may have found new sosreport
+        # paths. Run state is cleared separately by
+        # check.reset_run_state() (review round 2, C14).
+        if check.access_config is not None:
+            check.rules_engine.access_config = asdict(check.access_config)
 
 
 def run_rules_parallel(check, rules: list, nodes: dict) -> list:
@@ -991,8 +998,9 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
     Run all health checks in sequence.
     Returns exit code (0 = success, non-zero = failure).
     """
-    # Clear results from any previous run
-    check.check_results = []
+    # Clear all state from any previous run (review round 2, C14):
+    # results, detections, engine run state - see the method docstring
+    check.reset_run_state()
 
     check.print_banner()
     print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
