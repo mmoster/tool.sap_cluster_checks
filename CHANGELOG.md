@@ -429,6 +429,21 @@
   debug-invisible, which let corpus drift (and in the field, tool
   bugs) masquerade as 'node unreachable'. check_ssh_access and the
   machine-id probe log warnings now
+- SAP workload classification - the ASCS/ERS extension seam: a cluster
+  carries a SET of SAP workloads (sap_hana and/or sap_app - the
+  cost-optimized S/4HANA architecture manages HANA system replication
+  AND ASCS/ERS instances in one pacemaker cluster). New
+  lib/sap_workloads.py detects the workloads from the resource
+  configuration (SAPHana* vs SAPInstance/SAPStartSrv agent types,
+  RHEL 8-10 stable); rules can declare workload_filter beside
+  topology_filter (schema updated in the same change; unset = all
+  workloads, so every existing HANA rule keeps running unchanged);
+  the check object carries the detection, gate registry gains
+  sap_hana_workload/sap_app_workload gates, and post_config_phase1
+  derives the set from the (P3-cached) resource configuration - no
+  new subprocesses, works live and offline. Full ASCS/ERS check suite
+  is follow-up work; the extension map (comparison table, rule set
+  proposal, RHEL-doc references) is docs/sap-app-cluster-architecture.md
 
 ## v3.0.0 (2026-12-10)
 

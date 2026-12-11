@@ -170,6 +170,10 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             "unknown"  # running/partially_running/stopped/disabled/unmanaged/maintenance/absent
         )
         self._hana_installed = False  # Whether HANA is installed on any node
+        # Detected SAP workloads (sap_hana / sap_app) - set by
+        # post_config_phase1 from the resource configuration
+        # (lib/sap_workloads.py: the ASCS/ERS extension seam)
+        self._detected_workloads = set()
         self._hana_db_status = {}  # HANA DB status and replication info
         self._detected_topology = None  # 'Scale-Up' or 'Scale-Out'
         self._detected_arch_type = None  # 'legacy' or 'angi' (from detect_arch_type)
@@ -194,6 +198,12 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             lambda: self._hana_resource_state in ("running", "partially_running"),
         )
         self._gate_registry.register("hana_installed", lambda: self._hana_installed)
+        # SAP workload gates (the SAP application cluster extension seam):
+        # open when the corresponding workload is detected - future
+        # ASCS/ERS rules gate on sap_app_workload the way HANA rules
+        # gate on hana_installed
+        self._gate_registry.register("sap_hana_workload", lambda: self._has_workload("sap_hana"))
+        self._gate_registry.register("sap_app_workload", lambda: self._has_workload("sap_app"))
         self._gate_registry.register(
             "not_legacy_scaleup",
             lambda: (
@@ -592,6 +602,8 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self._hana_nodes = {}
         # P2: the run-scoped install-status probe cache
         self._install_status_cache = {}
+        # SAP workload detection belongs to the run (reruns detect afresh)
+        self._detected_workloads = set()
         if self.rules_engine is not None:
             self.rules_engine.reset_run_state()
 
@@ -617,6 +629,15 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         if cluster_type != "Scale-Out":
             return []
         return [mm for mm in candidates if not node_list or mm in node_list]
+
+    def _has_workload(self, workload: str) -> bool:
+        """Gate helper: is this SAP workload detected on the cluster?
+
+        Late-binding like the other gate lambdas - reads the run's
+        detection state at evaluation time (lib/sap_workloads.py, the
+        SAP application cluster extension seam: sap_hana / sap_app).
+        """
+        return workload in self._detected_workloads
 
     def gate_names(self) -> set:
         """Names of the registered dispatch gates (for manifest validation)."""

@@ -13,7 +13,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import Enum
 from pathlib import Path
-from typing import List, Dict, Optional, Any, Tuple
+from typing import List, Dict, Optional, Any, Tuple, Set
 
 import yaml
 
@@ -78,6 +78,11 @@ class RuleDefinition:
     parser: Dict[str, Any] = None
     validation_logic: Dict[str, Any] = None
     topology_filter: Any = None  # str, list of str, or None (all topologies)
+    # SAP workload filter (sap_hana / sap_app / list of / None = all):
+    # None keeps existing rules running everywhere exactly as before;
+    # rules for one workload kind name it (sap_app rules for ASCS/ERS
+    # clusters, HANA rules can be stamped sap_hana over time)
+    workload_filter: Any = None
     raw_yaml: Dict[str, Any] = None
 
     def __post_init__(self):
@@ -138,6 +143,10 @@ class RulesEngine:
         self._hana_resource_state: str = "unknown"
         # Detected cluster topology (Scale-Up / Scale-Out)
         self._detected_topology: Optional[str] = None
+        # Detected SAP workloads (sap_hana and/or sap_app) - a SET, not
+        # an enum: cost-optimized S/4HANA clusters manage HANA system
+        # replication AND ASCS/ERS in one cluster (sap_workloads module)
+        self._detected_workloads: Set[str] = set()
         # Nodes confirmed to not have HANA (from CHK_HANA_INSTALLED)
         self._non_hana_nodes: set = set()
         # Nodes in standby (from CHK_NODE_STATUS)
@@ -182,6 +191,7 @@ class RulesEngine:
         self._standby_nodes = set()
         self._resources_config_cache = None
         self._command_probe_cache = {}
+        self._detected_workloads = set()
 
     def set_hana_resource_state(self, state: str):
         """Set the HANA resource state detected by CHK_RESOURCE_STATUS."""
@@ -221,6 +231,19 @@ class RulesEngine:
     def get_detected_topology(self) -> Optional[str]:
         """Get the detected cluster topology, or None if not yet determined."""
         return self._detected_topology
+
+    def set_detected_workloads(self, workloads) -> None:
+        """Set the detected SAP workloads (sap_hana and/or sap_app).
+
+        A SET (see sap_cluster_checks.lib.sap_workloads): cost-optimized
+        S/4HANA clusters carry both. Used by rules' workload_filter the
+        same way topology is used by topology_filter.
+        """
+        self._detected_workloads = set(workloads or ())
+
+    def get_detected_workloads(self):
+        """Get the detected SAP workloads (empty set if not yet determined)."""
+        return set(self._detected_workloads)
 
     def set_non_hana_nodes(self, nodes: set):
         """Set nodes confirmed to not have HANA (from CHK_HANA_INSTALLED)."""
@@ -400,6 +423,7 @@ class RulesEngine:
                     parser=data.get("parser", {}),
                     validation_logic=data.get("validation_logic", {}),
                     topology_filter=data.get("topology_filter"),
+                    workload_filter=data.get("workload_filter"),
                     raw_yaml=data,
                 )
                 self.rules.append(rule)
@@ -1882,6 +1906,28 @@ class RulesEngine:
                         status=CheckStatus.SKIPPED,
                         severity=Severity.INFO,
                         message=f"Not applicable for {self._detected_topology} topology",
+                        node=None,
+                    )
+                ]
+
+        # Check workload_filter (sap_hana / sap_app) the same way: a rule
+        # for one SAP workload kind skips clusters that carry others.
+        # None (unset, all existing rules) never filters - the extension
+        # seam for SAP application server (ASCS/ERS) clusters.
+        if rule.workload_filter:
+            wanted = rule.workload_filter
+            if isinstance(wanted, str):
+                wanted = [wanted]
+            detected = set(self._detected_workloads or ())
+            if detected and not (set(wanted) & detected):
+                return [
+                    CheckResult(
+                        check_id=rule.check_id,
+                        description=rule.description,
+                        status=CheckStatus.SKIPPED,
+                        severity=Severity.INFO,
+                        message="Not applicable for this SAP workload "
+                        f"(detected: {', '.join(sorted(detected))})",
                         node=None,
                     )
                 ]
