@@ -804,23 +804,16 @@ def step_generate_report(check) -> bool:
         print("[INFO] No check results to report")
         return True
 
-    # Summary statistics
-    total = len(check.check_results)
-    passed = len([r for r in check.check_results if r.status == CheckStatus.PASSED])
-    failed = len([r for r in check.check_results if r.status == CheckStatus.FAILED])
-    skipped = len([r for r in check.check_results if r.status == CheckStatus.SKIPPED])
-    errors = len([r for r in check.check_results if r.status == CheckStatus.ERROR])
-
-    critical_failures = [
-        r
-        for r in check.check_results
-        if r.status == CheckStatus.FAILED and r.severity == Severity.CRITICAL
-    ]
-    warnings = [
-        r
-        for r in check.check_results
-        if r.status == CheckStatus.FAILED and r.severity == Severity.WARNING
-    ]
+    # Summary statistics - single definition shared with the report
+    # (review round 2, C28)
+    counts = summarize_check_results(check.check_results)
+    total = counts["total"]
+    passed = counts["passed"]
+    failed = counts["failed"]
+    skipped = counts["skipped"]
+    errors = counts["errors"]
+    critical_failures = counts["critical_failures"]
+    warnings = counts["warnings"]
 
     # Cluster info summary
     if check._detected_topology or check._detected_arch_type:
@@ -893,8 +886,15 @@ def step_generate_report(check) -> bool:
 
     # Use cluster_name override if explicitly set
     cluster_name_override = check.cluster_name if check.cluster_name else None
+    # ONE timestamp for the whole run (review round 2, C32): the YAML
+    # filename, the PDF filename and the data's timestamp field all
+    # come from this single datetime.now() - the previous three
+    # independent calls could straddle a minute boundary
+    run_dt = datetime.now()
     report_data = check._build_cluster_report_data(
-        cluster_name=cluster_name_override, summary=summary
+        cluster_name=cluster_name_override,
+        summary=summary,
+        analysis_timestamp=run_dt.isoformat(),
     )
 
     # Sanitize cluster name for filename
@@ -902,7 +902,7 @@ def step_generate_report(check) -> bool:
     cluster_name_safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in cluster_name)
 
     # Save unified report to YAML with format: YYYYMMDD_HHMMSS_clustername.yaml
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = run_dt.strftime("%Y%m%d_%H%M%S")
     report_file = check.config_dir / f"{timestamp}_{cluster_name_safe}.yaml"
 
     # Serialize unified data to YAML (secrets redacted: sosreports can
@@ -928,8 +928,9 @@ def step_generate_report(check) -> bool:
             from ..report_generator import generate_report_from_yaml
 
             # PDF filename format: YYYYMMDD_health_check_report_clustername_HHMM.pdf
-            pdf_timestamp = datetime.now().strftime("%Y%m%d")
-            pdf_time = datetime.now().strftime("%H%M")
+            # Same run timestamp as the data and the YAML filename (C32)
+            pdf_timestamp = run_dt.strftime("%Y%m%d")
+            pdf_time = run_dt.strftime("%H%M")
             pdf_file = (
                 check.config_dir
                 / f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}.pdf"
@@ -963,34 +964,49 @@ INSTALL_STEP_KEYS = [
     ("hana_resources", "hana_resources"),
 ]
 
+# The install-step evaluation lives in lib/install_checks.py (owner of
+# the status-dict schema) so the terminal AND the PDF renderer share
+# ONE implementation (review round 2, M4). Re-exported here for the
+# established import path (tests, step callers).
+from .install_checks import evaluate_install_steps  # noqa: E402  # pylint: disable=wrong-import-position
 
-def evaluate_install_steps(install_status: dict) -> tuple:
-    """Pure: evaluate the 7 installation steps from a status dict.
 
-    Distinguishes three states per step (finding 19): True (done),
-    False (definitively missing), None (could not be determined - e.g.
-    the single-node status probe returned early). Unknown steps are
-    NOT reported as missing; the old code counted them as missing and
-    claimed 'Installation incomplete (0/7) ... Missing: subscription,
-    repos, packages, ...' while -i showed everything OK.
+def summarize_check_results(results: list) -> dict:
+    """Pure: summary counts from check result objects (or anything with
+    .status/.severity).
 
-    Returns (steps_done, missing_steps, unknown_count).
+    ONE definition of 'failed' shared with the PDF report (review
+    round 2, C28): a FAILED status with WARNING or INFO severity is a
+    warning finding, not a failure. The executive summary used to
+    count every FAILED status - 5 'Failed' in the summary over 2
+    entries in the report's own Failed Checks section.
     """
-    steps_done = 0
-    missing_steps = []
-    unknown_count = 0
-    for label, key in INSTALL_STEP_KEYS:
-        value = install_status.get(key)
-        if value:
-            steps_done += 1
-        elif value is False:
-            if key == "stonith_configured" and install_status.get("stonith_disabled"):
-                missing_steps.append("stonith (device disabled!)")
-            else:
-                missing_steps.append(label)
-        else:
-            unknown_count += 1
-    return steps_done, missing_steps, unknown_count
+    from .cluster_report import is_warning_finding_severity
+
+    failed_results = [
+        r
+        for r in results
+        if r.status == CheckStatus.FAILED and not is_warning_finding_severity(r.severity)
+    ]
+    warnings = [
+        r
+        for r in results
+        if r.status == CheckStatus.FAILED and is_warning_finding_severity(r.severity)
+    ]
+    critical_failures = [
+        r for r in failed_results if getattr(r.severity, "value", r.severity) == "CRITICAL"
+    ]
+    return {
+        "total": len(results),
+        "passed": sum(1 for r in results if r.status == CheckStatus.PASSED),
+        "failed": len(failed_results),
+        "skipped": sum(1 for r in results if r.status == CheckStatus.SKIPPED),
+        "errors": sum(1 for r in results if r.status == CheckStatus.ERROR),
+        "critical_failures": critical_failures,
+        "warnings": warnings,
+        "critical_count": len(critical_failures),
+        "warning_count": len(warnings),
+    }
 
 
 def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = None) -> int:

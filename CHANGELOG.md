@@ -129,6 +129,51 @@
   avoids the removed ndc2hana03, which must not surface as a phantom
   majority maker. Legacy singular fields keep the first entry
   (review round 2, C13)
+- Re-rendered reports show the ANALYSIS date: the PDF's date row used
+  datetime.now() at render time, so an October analysis re-rendered in
+  December looked like it was analyzed in December. The row (renamed
+  to 'Analysis Date') renders the timestamp saved with the analysis
+  YAML; legacy YAMLs without a timestamp and garbage timestamps fall
+  back to the render date instead of crashing. One run also carries
+  one timestamp now: the YAML filename, the PDF filename and the data
+  timestamp field all come from a single captured datetime and can no
+  longer straddle a minute boundary (review round 2, C27, C32)
+- The executive summary's Failed counter agrees with the report's own
+  Failed Checks section: FAILED results with WARNING or INFO severity
+  are warnings - the summary used to count every FAILED status (5
+  'Failed' over 2 entries in its own section), and INFO-severity
+  findings leaked into the Failed list. One partition definition is
+  shared by the engine summary, the terminal summary and the PDF
+  sections (review round 2, C28)
+- The PDF evaluates installation steps through the same three-state
+  evaluation as the terminal (review round 2, M4): the renderer
+  inlined a naive truthiness count and treated undetermined steps as
+  incomplete while the terminal explained them as 'could not be
+  determined' (review round 2, C29). evaluate_install_steps moved to
+  lib/install_checks.py (owner of the status-dict schema) as THE one
+  implementation, re-exported from lib/steps
+- Node headings claim replication roles only when they know them: the
+  labels 'Node 1 (Primary Site)' / 'Node 2 (Secondary Site)' were
+  derived from discovery ORDER and claimed roles nobody had checked.
+  The suffix now comes from the SR topology (hana_db_status.
+  sr_topology.sites: per-site role + member hosts); nodes absent from
+  the topology (majority makers), 'unknown' roles and missing
+  topologies get no suffix - no false role claims, ever
+  (review round 2, C32)
+- IP validation accepts legal compressed IPv6 addresses: the
+  hand-rolled regex rejected every compressed form except ::1/::, so
+  real cluster addresses like 2001:db8::1 or fe80::1 were dropped from
+  the report as invalid. is_valid_ip delegates to the stdlib
+  ipaddress module (which also accepts zone-suffixed knet/corosync
+  addresses like fe80::1%eth0) with an all-digits guard because
+  ipaddress would otherwise read '10' as 0.0.0.10 (review round 2, C33)
+- The rerun 'packages missing' pre-check actually sees the last
+  report: it globbed 'health_check_report_*.yaml', a filename the
+  writer never wrote ('{YYYYMMDD_HHMMSS}_{cluster}.yaml'), so it could
+  never detect package/command issues on reruns. find_analysis_yamls
+  is THE shared reader - matching the writer's scheme, excluding
+  config snapshots ('..._config.yaml'), state files and unrelated
+  YAMLs (review round 2, C34)
 
 ## v3.0.0 (2026-12-10)
 

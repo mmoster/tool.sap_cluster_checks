@@ -215,10 +215,23 @@ class RulesEngine:
         self._standby_nodes = nodes
 
     def get_summary(self) -> Dict[str, Any]:
-        """Summarize check results into counts and failure lists."""
+        """Summarize check results into counts and failure lists.
+
+        'failed' shares the report's ONE definition (review round 2,
+        C28): a FAILED status with WARNING or INFO severity is a
+        warning finding, not a failure - the executive summary used
+        to count every FAILED and contradicted the report's own
+        Failed Checks section.
+        """
+        from ..lib.cluster_report import is_warning_finding_severity
+
         total = len(self.results)
         passed = sum(1 for r in self.results if r.status == CheckStatus.PASSED)
-        failed = sum(1 for r in self.results if r.status == CheckStatus.FAILED)
+        failed = sum(
+            1
+            for r in self.results
+            if r.status == CheckStatus.FAILED and not is_warning_finding_severity(r.severity)
+        )
         skipped = sum(1 for r in self.results if r.status == CheckStatus.SKIPPED)
         errors = sum(1 for r in self.results if r.status == CheckStatus.ERROR)
         critical_failures = [

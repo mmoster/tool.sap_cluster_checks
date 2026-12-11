@@ -9,7 +9,6 @@ instance and the data to draw; theme decisions live in report.theme.
 from __future__ import annotations
 
 import re
-from datetime import datetime
 
 from ..lib.installation import get_redhat_doc_urls
 from .theme import PdfColors
@@ -40,15 +39,88 @@ def parse_pcmk_host_map(host_map):
 
 
 def is_valid_ip(value: str) -> bool:
-    """Check if a string is a valid IPv4 or IPv6 address."""
-    if not value:
+    """Check if a string is a valid IPv4 or IPv6 address.
+
+    Delegates to the stdlib ipaddress module (review round 2, C33):
+    the old hand-rolled IPv6 regex accepted only fully-expanded
+    addresses plus ::1/:: and rejected every legal compressed form
+    (2001:db8::1, fe80::1, ...), so real cluster addresses were
+    dropped from the report as 'invalid'. The stdlib also accepts
+    zone-suffixed IPv6 scope addresses (fe80::1%eth0) that knet/corosync
+    configurations carry - displayed as valid is correct for a report.
+
+    The all-digits guard exists because ipaddress.ip_address("10")
+    parses as 0.0.0.10 - a hostname fragment like a node number must
+    not validate as an IP.
+    """
+    if not value or not isinstance(value, str) or value.isdigit():
+        return False
+    import ipaddress
+
+    try:
+        ipaddress.ip_address(value.strip())
+        return True
+    except ValueError:
         return False
 
-    # IPv4 pattern: x.x.x.x where x is 0-255
-    ipv4_pattern = r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
-    # IPv6 simplified check (colons present, hex chars)
-    ipv6_pattern = r"^(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}$|^::1$|^::$"
-    return bool(re.match(ipv4_pattern, value) or re.match(ipv6_pattern, value))
+
+def analysis_date_label(cluster_info: dict, now=None) -> str:
+    """The report's date row: the ANALYSIS timestamp, not the render date.
+
+    (review round 2, C27): re-rendering a saved analysis YAML (the
+    --report offline-transfer path) used to stamp datetime.now() into
+    the 'Report Date' row, so an October analysis re-rendered in
+    December looked like it was analyzed in December. The analysis
+    timestamp travels in cluster_info['timestamp'] (written once at
+    analysis time); legacy YAMLs without it fall back to now, and a
+    garbage timestamp falls back instead of crashing the render.
+    """
+    from datetime import datetime as _dt
+
+    now = now or _dt.now
+    raw = cluster_info.get("timestamp")
+    if raw:
+        try:
+            return _dt.fromisoformat(str(raw)).strftime("%d %B %Y, %H:%M")
+        except (ValueError, TypeError):
+            pass
+    return now().strftime("%d %B %Y, %H:%M")
+
+
+def install_completion(install_status: dict) -> tuple:
+    """Install-step completion for the report - via the SAME three-state
+    evaluation as the terminal (review round 2, C29/M4): undetermined
+    steps are unknown, not missing, and completeness matches the
+    terminal ('all 7 done, nothing undetermined').
+
+    Returns (complete, steps_done, missing_steps, unknown_count).
+    """
+    from ..lib.install_checks import INSTALL_STEP_KEYS, evaluate_install_steps
+
+    steps_done, missing_steps, unknown_count = evaluate_install_steps(install_status or {})
+    complete = steps_done >= len(INSTALL_STEP_KEYS) and not unknown_count
+    return complete, steps_done, missing_steps, unknown_count
+
+
+def node_role_label(node_hostname: str, cluster_info: dict) -> str:
+    """SR-role suffix for a node heading, derived from sr_topology.
+
+    (review round 2, C32): the old headings hardcoded 'Node 1 (Primary
+    Site)' / 'Node 2 (Secondary Site)' from DISCOVERY ORDER - the labels
+    claimed replication roles nobody had checked. The role lives in
+    hana_db_status.sr_topology.sites (per-site role + member hosts);
+    a node absent from the topology, an 'unknown' role, or a missing
+    topology yields NO suffix - no false claim, ever.
+    """
+    db_status = cluster_info.get("hana_db_status") or {}
+    sites = (db_status.get("sr_topology") or {}).get("sites") or []
+    for site in sites:
+        if node_hostname in (site.get("hosts") or []):
+            role = str(site.get("role") or "").lower()
+            if role in ("primary", "secondary"):
+                return "(Primary Site)" if role == "primary" else "(Secondary Site)"
+            return ""
+    return ""
 
 
 def _strip_pkg_prefix(version_str):
@@ -175,24 +247,14 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
     warnings = summary.get("warning_count", 0)
     critical = summary.get("critical_count", 0)
 
-    # Check installation completeness
-    install_complete = True
-    steps_total = 7
+    # Check installation completeness - SAME three-state evaluation as
+    # the terminal (review round 2, C29/M4): the inlined naive count
+    # treated undetermined steps as incomplete while the terminal
+    # explained them as 'could not be determined'
     if install_status:
-        steps_done = sum(
-            1
-            for v in [
-                install_status.get("subscription_registered"),
-                install_status.get("repos_enabled"),
-                install_status.get("packages_installed"),
-                install_status.get("pcsd_running"),
-                install_status.get("cluster_configured"),
-                install_status.get("stonith_configured"),
-                install_status.get("hana_resources"),
-            ]
-            if v
-        )
-        install_complete = steps_done >= steps_total
+        install_complete, _steps_done, _missing, _unknown = install_completion(install_status)
+    else:
+        install_complete = True
 
     # Determine overall status considering both checks and installation
     hana_resource_state = cluster_info.get("hana_resource_state")
@@ -252,7 +314,7 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
         "RHEL Version": cluster_info.get("rhel_version", "N/A"),
         "Resource Agent": cluster_info.get("resource_agent", "N/A"),
         "Data Source": cluster_info.get("data_source", "Unknown"),
-        "Report Date": datetime.now().strftime("%d %B %Y, %H:%M"),
+        "Analysis Date": analysis_date_label(cluster_info),
         "Total Checks": str(total),
         "Passed": str(passed),
         "Failed": str(failed),
@@ -546,7 +608,9 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
 
     if verbose or node1_hostname or node1_ip_valid:
         if node1_hostname or node1_fqdn or node1_ip_valid:
-            pdf.sub_section("Node 1 (Primary Site)")
+            # Role suffix from sr_topology, never from discovery order
+            # (review round 2, C32) - no false role claims
+            pdf.sub_section(f"Node 1 {node_role_label(node1_hostname, cluster_info)}".strip())
             node1_info = {}
             if node1_hostname:
                 node1_info["Hostname"] = node1_hostname
@@ -559,7 +623,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
             pdf.ln(3)
 
         if node2_hostname or node2_fqdn or node2_ip_valid:
-            pdf.sub_section("Node 2 (Secondary Site)")
+            pdf.sub_section(f"Node 2 {node_role_label(node2_hostname, cluster_info)}".strip())
             node2_info = {}
             if node2_hostname:
                 node2_info["Hostname"] = node2_hostname
@@ -964,15 +1028,18 @@ def _render_check_results(pdf, results, cluster_running, verbose):
     pdf.add_page()
     pdf.chapter_title("Health Check Results")
 
-    passed_checks = [r for r in results if r.get("status") == "PASSED"]
-    failed_checks = [
-        r for r in results if r.get("status") == "FAILED" and r.get("severity") != "WARNING"
-    ]
-    warning_checks = [
-        r for r in results if r.get("severity") == "WARNING" and r.get("status") == "FAILED"
-    ]
-    error_checks = [r for r in results if r.get("status") == "ERROR"]
-    skipped_checks = [r for r in results if r.get("status") == "SKIPPED"]
+    # Shared partition (review round 2, C28): what the sections show
+    # and what the executive summary counts come from ONE definition -
+    # FAILED with WARNING or INFO severity is a warning, and INFO no
+    # longer leaks into the Failed list.
+    from ..lib.cluster_report import partition_check_findings
+
+    parts = partition_check_findings(results)
+    passed_checks = parts["passed"]
+    failed_checks = parts["failed"]
+    warning_checks = parts["warnings"]
+    error_checks = parts["errors"]
+    skipped_checks = parts["skipped"]
 
     if failed_checks or error_checks:
         pdf.sub_section("Failed Checks")
