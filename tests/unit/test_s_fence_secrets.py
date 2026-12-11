@@ -22,6 +22,8 @@ FENCE_PARAMS = """  ipaddr=10.0.0.5
   community=public
   auth_token=abc123
   api_key=XYZ
+  my_passphrase=SECRET2
+  idpass=SECRET3
 """
 
 
@@ -57,6 +59,13 @@ def test_fence_secret_keys_are_not_ingested(monkeypatch):
     )
     assert "auth_token" not in params
     assert "api_key" not in params
+    assert "my_passphrase" not in params, (
+        "security-review catch: the vocabulary fullmatch alone "
+        "regressed against the old 'pass'-substring filter - keys "
+        "like my_passphrase/idpass went from excluded to ingested. "
+        "The filter is the UNION of both checks, never the intersection"
+    )
+    assert "idpass" not in params
     # non-secret parameters still flow
     assert params.get("ipaddr") == "10.0.0.5"
     assert params.get("login") == "fenceuser"
