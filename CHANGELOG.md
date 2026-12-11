@@ -416,6 +416,19 @@
   0 failed) and the replay now asserts exit 0 AND that the analysis
   YAML parses back into the data model with the cluster nodes
   (the --report contract, end to end)
+- No silent exception swallows remain in the package (E1-Rest): all 47
+  'except Exception: pass' sites - data-optional parse guards in the
+  sosreport discovery, install status, interactive flows, engine
+  HADR reconstruction and CLI - now log their swallow at DEBUG with a
+  per-site context message. The operational behavior stays (swallow
+  and continue); only the silence is gone. A meta-test pins the
+  invariant so a new silent swallow cannot be introduced
+- SSH probe exceptions are WARNING-visible (E1-Rest/T7): the executor
+  turns ordinary connection failures into (False, reason) tuples, so
+  an EXCEPTION in a probe is never an ordinary 'host down' - it was
+  debug-invisible, which let corpus drift (and in the field, tool
+  bugs) masquerade as 'node unreachable'. check_ssh_access and the
+  machine-id probe log warnings now
 
 ## v3.0.0 (2026-12-10)
 

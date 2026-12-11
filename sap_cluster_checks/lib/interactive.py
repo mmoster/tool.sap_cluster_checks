@@ -18,7 +18,9 @@ except ImportError:
 
 from .utils import scan_for_resources, extract_sosreports_parallel
 from .installation import print_guide, print_suggestions
+import logging
 
+logger = logging.getLogger(__name__)
 # Input values recognized as a request for troubleshooting tips
 _SUGGEST_INPUTS = {"t", "tips", "suggest", "suggestion", "--suggest"}
 
@@ -74,9 +76,8 @@ def _show_suggest_tips(config_path: Path):
                 if v:
                     rhel_major = int(v)
                     break
-    except Exception:
-        pass
-
+    except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+        logger.debug("parsing RHEL major from config failed: %s", e)
     print_suggestions(step, rhel_major)
 
 
@@ -92,9 +93,8 @@ def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
             match = re.search(r"cluster_name:\s*(\S+)", content)
             if match:
                 return match.group(1)
-        except Exception:
-            pass
-
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("minion/config hostname parse failed: %s", e)
     # Try pcs status output
     pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
     if pcs_status.exists():
@@ -103,9 +103,8 @@ def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
             match = re.search(r"Cluster name:\s*(\S+)", content)
             if match:
                 return match.group(1)
-        except Exception:
-            pass
-
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("minion/config hostname parse failed: %s", e)
     return None
 
 
@@ -204,9 +203,8 @@ USAGE EXAMPLES
             existing_nodes = list(config.get("nodes", {}).keys())
             clusters_config = config.get("clusters", {})
             nodes_config = config.get("nodes", {})
-        except Exception:
-            pass
-
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("loading saved scan config failed: %s", e)
     # Group nodes by cluster (SOSreport-detected clusters first, then
     # configured clusters; leftovers land in "(unknown)")
     cluster_node_map = group_nodes_by_cluster(existing_nodes, nodes_config, clusters_config)

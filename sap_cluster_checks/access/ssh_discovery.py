@@ -565,9 +565,8 @@ class SSHDiscoveryMixin:
             )
             if result.returncode == 0:
                 return result.stdout.strip()
-        except Exception:
-            pass
-
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("local hostname fallback probe failed: %s", e)
         # Fallback to socket
         return socket.gethostname().split(".")[0]
 
@@ -1053,7 +1052,13 @@ class SSHDiscoveryMixin:
                     return True, try_user
                 logger.debug("SSH %s@%s failed: %s", try_user, hostname, output.strip()[:60])
             except Exception as e:
-                logger.debug("SSH %s@%s error: %s", try_user, hostname, e)
+                # E1/T7 (review round 2): the executor turns ordinary
+                # connection failures into (False, reason) tuples - an
+                # EXCEPTION here is never an ordinary 'host down' (it
+                # was corpus drift in the replay harness, a tool bug in
+                # the field) and was debug-invisible, which let a probe
+                # bug masquerade as 'node unreachable'
+                logger.warning("SSH probe to %s@%s raised unexpectedly: %s", try_user, hostname, e)
 
         return False, None
 
@@ -1071,7 +1076,7 @@ class SSHDiscoveryMixin:
             if success and output.strip():
                 return output.strip()[:32]  # machine-id is 32 chars
         except Exception as e:
-            logger.debug("Failed to get machine-id from %s: %s", hostname, e)
+            logger.warning("machine-id probe on %s raised unexpectedly: %s", hostname, e)
         return None
 
     def get_machine_id_ansible(self, hostname: str) -> Optional[str]:

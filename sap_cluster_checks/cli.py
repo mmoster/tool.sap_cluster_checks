@@ -217,8 +217,8 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                 stonith_raw = str((rc or {}).get("stonith", {}).get("raw", ""))
                 if "fence_sbd" in stonith_raw or "external/sbd" in stonith_raw:
                     return True
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("SBD fencing detection probe (E1-T7 family) failed: %s", e)
         if self.access_config:
             for info in self.access_config.nodes.values():
                 sos_path = info.get("sosreport_path")
@@ -385,9 +385,8 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         install_status = None
         try:
             install_status = self.check_install_status()
-        except Exception:
-            pass
-
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("report install-status probe failed: %s", e)
         # Determine if cluster is running
         # First check discovery-time status (from access discovery)
         cluster_running = cluster_config.get("cluster_running", True)
@@ -658,8 +657,8 @@ def _rhel_major_from_config(config_dir: Path) -> int:
                 m = re.search(r"(\d+)", str(rv))
                 if m:
                     return int(m.group(1))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("parsing RHEL major version failed: %s", e)
     return 9
 
 
@@ -1045,8 +1044,8 @@ Examples:
                     hc.access_config = type("Config", (), {"nodes": access_data.get("nodes", {})})()
                     hc.print_dynamic_install_guide()
                     sys.exit(0)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("dynamic install guide print failed: %s", e)
         # Fall back to static guide
         print_suggestions("install", _rhel_major_from_config(config_dir))
         sys.exit(0)
@@ -1106,9 +1105,8 @@ Examples:
                         ):
                             packages_missing = True
                             break
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("reading last report for packages-missing failed: %s", e)
             if packages_missing and "install" not in skip_steps:
                 print("Cluster packages not installed!")
                 print("Showing installation guide...\n")
@@ -1151,9 +1149,8 @@ Examples:
                         )()
                         hc.print_dynamic_install_guide()
                         sys.exit(0)
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("dynamic install guide print failed: %s", e)
         print_suggestions(step, _rhel_major_from_config(config_dir))
         sys.exit(0)
 
@@ -1376,8 +1373,8 @@ Examples:
         if temp_hosts_file:
             try:
                 os.unlink(temp_hosts_file.name)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("removing temp hosts file failed: %s", e)
 
     try:
         if args.access_only:

@@ -19,6 +19,9 @@ import os
 import re
 import tempfile
 from datetime import datetime
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class MenuContext:
@@ -212,8 +215,8 @@ def run_menu_loop(ctx) -> int:
                         # Clean up temp file
                         try:
                             os.unlink(tmp_hosts_path)
-                        except Exception:
-                            pass
+                        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                            logger.debug("removing temp hosts file failed: %s", e)
             except (EOFError, KeyboardInterrupt):
                 print("\n  Cancelled.")
         elif choice in ("4", "c"):

@@ -324,9 +324,8 @@ class SOSReportDiscoveryMixin:
                     # If we have normal cluster output, it was running
                     if "Cluster name:" in content or "nodes configured" in content:
                         return (True, "pcs status shows cluster was running")
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("pcs status cluster-running probe failed: %s", e)
         # Check crm_mon output
         crm_mon = sos_path / "sos_commands/pacemaker/crm_mon_-1"
         if crm_mon.exists():
@@ -339,9 +338,8 @@ class SOSReportDiscoveryMixin:
                 # Normal output indicates cluster was running
                 if "nodes configured" in content.lower() or "online" in content.lower():
                     return (True, "crm_mon shows cluster was running")
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("crm_mon cluster-running probe failed: %s", e)
         # Check systemd service status if available
         systemd_dir = sos_path / "sos_commands/systemd"
         if systemd_dir.exists():
@@ -352,9 +350,8 @@ class SOSReportDiscoveryMixin:
                         return (True, "systemctl shows pacemaker was running")
                     if "Active: inactive" in content or "Active: failed" in content:
                         return (False, "systemctl shows pacemaker was not running")
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("systemctl cluster-running probe failed: %s", e)
         # Default: unknown, assume running (to avoid false positives)
         return (True, "cluster status unknown from sosreport")
 
@@ -371,9 +368,8 @@ class SOSReportDiscoveryMixin:
                 match = re.search(r"cluster_name:\s*(\S+)", content)
                 if match:
                     return match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("brokering seed-host hostname failed: %s", e)
         # Try pcs status output
         pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
         if pcs_status.exists():
@@ -382,9 +378,8 @@ class SOSReportDiscoveryMixin:
                 match = re.search(r"Cluster name:\s*(\S+)", content)
                 if match:
                     return match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("hostname alias probe failed: %s", e)
         # Try crm_mon output
         crm_mon = sos_path / "sos_commands/pacemaker/crm_mon_-1"
         if crm_mon.exists():
@@ -394,9 +389,8 @@ class SOSReportDiscoveryMixin:
                 match = re.search(r"Cluster\s+(\S+)\s+status", content, re.IGNORECASE)
                 if match:
                     return match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("hostname alias probe failed: %s", e)
         return None
 
     def get_cluster_nodes_from_sosreport(self, sosreport_path: str) -> List[str]:
@@ -419,9 +413,8 @@ class SOSReportDiscoveryMixin:
                     nodes = name_matches
                 elif ring_matches:
                     nodes = ring_matches
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("corosync.conf node parse failed: %s", e)
         return nodes
 
     def _get_sosreport_hostname_aliases(self, sosreport_path: str) -> set:
@@ -442,9 +435,8 @@ class SOSReportDiscoveryMixin:
                 primary = hostname_file.read_text().strip().split(".")[0]
                 if primary:
                     aliases.add(primary)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("hostname alias resolution failed: %s", e)
         # Collect this node's IP addresses from network interface data
         node_ips = set()
         ip_addr_files = [
@@ -460,9 +452,8 @@ class SOSReportDiscoveryMixin:
                         if not match.startswith("127."):
                             node_ips.add(match)
                     break  # Use first available file
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("node IP probe failed: %s", e)
         if not node_ips:
             return aliases
 
@@ -481,9 +472,8 @@ class SOSReportDiscoveryMixin:
                             short = name.split(".")[0]
                             if short:
                                 aliases.add(short)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("short hostname aliases failed: %s", e)
         return aliases
 
     def _resolve_sosreport_aliases(
@@ -643,9 +633,8 @@ class SOSReportDiscoveryMixin:
                             ).strip()
 
                     break  # Found config, stop looking
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("reading cluster config from sosreport failed: %s", e)
         # Parse SAPHanaSR-showAttr for replication info (ANGI / Scale-Out only)
         sr_attr_paths = [
             sos_path / "sos_commands/sos_extras/sap_hana_ha/SAPHanaSR-showAttr",
@@ -676,9 +665,8 @@ class SOSReportDiscoveryMixin:
                         config["operation_mode"] = op_match.group(1)
 
                     break  # Found SR attr, stop looking
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("reading SAPHanaSR attributes failed: %s", e)
         # Extract site names from SAPHanaSR-showAttr --format script
         # Format: "0 Host/<hostname>/site="<SITE_NAME>""
         if not config.get("sites"):
@@ -691,9 +679,8 @@ class SOSReportDiscoveryMixin:
                         if site_names:
                             config["sites"] = site_names
                         break
-                    except Exception:
-                        pass
-
+                    except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                        logger.debug("parsing SR site names failed: %s", e)
         # Fallback: extract sites from CIB node attributes (hana_<sid>_site)
         # Works for both legacy and ANGI clusters
         if not config.get("sites"):
@@ -705,9 +692,8 @@ class SOSReportDiscoveryMixin:
                     site_names = [s for s in dict.fromkeys(site_matches) if not s.isdigit()]
                     if site_names:
                         config["sites"] = site_names
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("parsing SR site names failed: %s", e)
         # Set site1_name/site2_name from sites list
         sites = config.get("sites", [])
         if len(sites) >= 1 and not config.get("site1_name"):
@@ -735,9 +721,8 @@ class SOSReportDiscoveryMixin:
                         config[node_key] = node_name
                         if ring_match:
                             config[f"node{i + 1}_ip"] = ring_match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("corosync ring0_addr IP probe failed: %s", e)
         # Get RHEL version
         redhat_release = sos_path / "etc/redhat-release"
         if redhat_release.exists():
@@ -746,9 +731,8 @@ class SOSReportDiscoveryMixin:
                 match = re.search(r"release\s+(\d+\.?\d*)", content)
                 if match:
                     config["rhel_version"] = f"RHEL {match.group(1)}"
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("redhat-release version probe failed: %s", e)
         # Get Pacemaker version
         installed_rpms = sos_path / "installed-rpms"
         if installed_rpms.exists():
@@ -757,9 +741,8 @@ class SOSReportDiscoveryMixin:
                 match = re.search(r"pacemaker-(\d+\.\d+\.\d+)", content)
                 if match:
                     config["pacemaker_version"] = match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("pacemaker version probe failed: %s", e)
         return config
 
     def _discover_cluster_from_sosreports(

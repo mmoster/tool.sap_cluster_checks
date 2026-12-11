@@ -1289,8 +1289,8 @@ class RulesEngine:
             for m in sorted(matches):
                 try:
                     global_ini_content += Path(m).read_text(encoding="utf-8")
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("global.ini reconstruction read failed: %s", e)
         sections.append("=== GLOBAL_INI ===")
         sections.append(global_ini_content)
 
@@ -1302,8 +1302,8 @@ class RulesEngine:
             for m in sorted(matches):
                 try:
                     sudoers_content += Path(m).read_text(encoding="utf-8")
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("sudoers reconstruction read failed: %s", e)
         sections.append("=== SUDOERS ===")
         sections.append(sudoers_content)
 
@@ -1315,8 +1315,8 @@ class RulesEngine:
             for m in sorted(matches):
                 try:
                     provider_content += Path(m).read_text(encoding="utf-8")
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("provider file reconstruction read failed: %s", e)
         sections.append("=== PROVIDER_FILES ===")
         sections.append(provider_content)
 
@@ -1328,8 +1328,8 @@ class RulesEngine:
             for m in sorted(matches):
                 try:
                     packages_content += Path(m).read_text(encoding="utf-8")
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("packages reconstruction read failed: %s", e)
         sections.append("=== PACKAGES ===")
         sections.append(packages_content)
 
@@ -1341,8 +1341,8 @@ class RulesEngine:
             for m in sorted(matches):
                 try:
                     rhel_content += Path(m).read_text(encoding="utf-8")
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("redhat-release reconstruction read failed: %s", e)
         sections.append("=== RHEL ===")
         sections.append(rhel_content)
 
