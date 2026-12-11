@@ -430,14 +430,18 @@ class SSHDiscoveryMixin:
                         if len(parts) == 2:
                             key = parts[0].strip()
                             val = parts[1].strip()
-                            # Don't ingest secrets: shared vocabulary
-                            # with the executor's redaction (S5) - the
-                            # old "pass"-only filter stored community
-                            # strings and tokens whenever the probe
-                            # delivered them
+                            # Don't ingest secrets (S5): the UNION of
+                            # the executor's secret-key vocabulary
+                            # (community, token, api_key, ...) and the
+                            # legacy 'pass'-substring filter - the
+                            # vocabulary alone regressed on keys like
+                            # 'my_passphrase'/'idpass' that the old
+                            # filter kept out (security-review catch,
+                            # 2026-12-11). Never the intersection: the
+                            # strictest of both worlds.
                             from ..executor import is_secret_key
 
-                            if not is_secret_key(key):
+                            if not is_secret_key(key) and "pass" not in key.lower():
                                 params[key] = val
                 if params:
                     hana_info["stonith_params"] = params
