@@ -232,16 +232,31 @@ class HanaStatusMixin:
                     elif line.startswith("mode") and "=" in line:
                         role = line.split("=", 1)[1].strip()
                 if site_name:
+                    # C38: same role vocabulary as the live parser.
+                    # global.ini mode=primary on the takeover site;
+                    # sync/async/syncmem on secondaries.
+                    if role == "primary":
+                        norm_role, replication_mode = "primary", None
+                    elif role:
+                        norm_role, replication_mode = "secondary", role
+                    else:
+                        norm_role, replication_mode = "unknown", None
                     # Check if site already in list
                     existing = next((s for s in sites if s["name"] == site_name), None)
                     if existing:
                         if node_name not in existing["hosts"]:
                             existing["hosts"].append(node_name)
+                        # First-seen wins for role; keep the strongest
+                        # signal (a determined role beats unknown)
+                        if existing["role"] == "unknown" and norm_role != "unknown":
+                            existing["role"] = norm_role
+                            existing["replication_mode"] = replication_mode
                     else:
                         sites.append(
                             {
                                 "name": site_name,
-                                "role": role or "unknown",
+                                "role": norm_role,
+                                "replication_mode": replication_mode,
                                 "op_mode": "",
                                 "tier": None,
                                 "hosts": [node_name],
@@ -382,7 +397,19 @@ def parse_sr_topology(output: str) -> dict:
 
     # Build sites list, ordered by tier (primary first)
     for site_name in sorted(host_site_map, key=lambda s: site_tiers.get(s, 99)):
-        role = site_repl_mode.get(site_name, "unknown")
+        # C38 (review round 2): 'role' is the uniform ROLE vocabulary
+        # (primary/secondary/unknown) - the raw replication mode from
+        # 'Replication mode of <site>' moves to replication_mode.
+        # Consumers sort by role == 'primary' and derive secondaries by
+        # role != 'primary'; storing 'sync'/'syncmem' in role never
+        # labelled a real secondary.
+        raw_mode = site_repl_mode.get(site_name)
+        if raw_mode == "primary":
+            role, replication_mode = "primary", None
+        elif raw_mode:
+            role, replication_mode = "secondary", raw_mode
+        else:
+            role, replication_mode = "unknown", None
         op_mode = site_op_mode.get(site_name, "")
         tier = site_tiers.get(site_name)
         hosts = host_site_map[site_name]
@@ -391,6 +418,7 @@ def parse_sr_topology(output: str) -> dict:
             {
                 "name": site_name,
                 "role": role,
+                "replication_mode": replication_mode,
                 "op_mode": op_mode,
                 "tier": tier,
                 "hosts": hosts,

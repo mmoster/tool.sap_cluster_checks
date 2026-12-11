@@ -362,3 +362,28 @@ class TestSingleRunTimestamp:
             "filename, YAML filename and data timestamp came from "
             "independent now() calls and could straddle a minute boundary"
         )
+
+
+class TestNextStepsAccessSkip:
+    """C35 (Review Round 2): '--skip access' runs on a saved config and
+    succeeds, but print_next_steps saw an absent 'access' key and
+    claimed 'Access discovery failed' - a false failure about a step the
+    user deliberately skipped."""
+
+    def _print(self, capsys, results, skip_steps=None, tmp_path=None):
+        from sap_cluster_checks.cli import ClusterHealthCheck
+        from sap_cluster_checks.lib.next_steps import print_next_steps
+
+        assert tmp_path is not None, "test needs a tmp_path for the real check object"
+        check = ClusterHealthCheck(config_dir=str(tmp_path))
+        print_next_steps(check, results, skip_steps=skip_steps)
+        return capsys.readouterr().out
+
+    def test_skipped_access_does_not_claim_failure(self, capsys, tmp_path):
+        out = self._print(capsys, {}, skip_steps=["access"], tmp_path=tmp_path)
+        assert "Access discovery failed" not in out, "an explicitly skipped step is not a failure"
+
+    def test_real_access_failure_still_advertises_help(self, capsys, tmp_path):
+        # negative: a genuine failure must keep the hint
+        out = self._print(capsys, {}, skip_steps=[], tmp_path=tmp_path)
+        assert "Access discovery failed" in out

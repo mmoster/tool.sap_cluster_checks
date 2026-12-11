@@ -58,3 +58,38 @@ def test_simple_hostname_still_works(tmp_path, capsys):
     found = _Discovery(str(tmp_path)).discover_sosreports()
 
     assert list(found.keys()) == ["node1"]
+
+
+def test_recursive_scanner_avoids_phantom_nodes(tmp_path):
+    """C24 (Review Round 2): scan_sosreports_recursive still had the
+    parts[1] split that discover_sosreports explicitly fixed - the
+    recursive scan of a directory tree returned the phantom hostname
+    's4' for 'sosreport-s4-hana-12-...' and invented nodes for every
+    hyphenated hostname."""
+    _make_sosreport(
+        tmp_path / "tree",
+        "sosreport-s4-hana-12-12345667890-2026-12-11-abc",
+        "s4-hana-12",
+    )
+    (tmp_path / "tree").mkdir(exist_ok=True)
+
+    found = _Discovery(None).scan_sosreports_recursive(str(tmp_path / "tree"))
+
+    assert "s4" not in found, "the phantom fragment 's4' must never appear as a node"
+    assert found.get("s4-hana-12"), "the real hostname must be found via the shared resolver"
+
+
+def test_recursive_scanner_unresolvable_dir_yields_nothing(tmp_path):
+    """Negative: a directory name that resolves to NO hostname must not
+    fabricate an entry."""
+    base = tmp_path / "tree"
+    base.mkdir()
+    _make_sosreport(
+        base, "sosreport-some-label-only", hostname=None
+    )  # no numeric case ID, no etc/hostname, no crm_report collector
+
+    found = _Discovery(None).scan_sosreports_recursive(str(base))
+
+    assert "some" not in found and "sosreport" not in found, (
+        "an unresolvable name must map to nothing, not to a phantom"
+    )

@@ -606,9 +606,9 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         """Delegates to lib/steps.py."""
         return run_all_checks(self, force_rediscover, skip_steps)
 
-    def _print_next_steps(self, results: dict):
+    def _print_next_steps(self, results: dict, skip_steps: list = None):
         """Delegates to next_steps."""
-        return print_next_steps(self, results)
+        return print_next_steps(self, results, skip_steps=skip_steps)
 
 
 # Note: print_guide(), print_steps(), print_suggestions(), interactive_startup(),

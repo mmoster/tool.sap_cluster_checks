@@ -290,7 +290,7 @@ class HadrValidator:
         for expected_file in expected.provider_files:
             if expected_file not in actual.provider_files_found:
                 desc, cmd = generate_fix_for_missing_provider_file(
-                    expected_file, expected.arch_type
+                    expected_file, expected.arch_type, expected.topology
                 )
                 findings.append(
                     Finding(

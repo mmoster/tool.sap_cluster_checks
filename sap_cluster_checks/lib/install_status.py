@@ -227,13 +227,22 @@ class InstallStatusMixin:
                     # Default is true in pacemaker
                     status["stonith_enabled"] = True
 
-                # Check if a STONITH device is actually configured and running
-                if "stonith:" in content.lower() and "Started" in content:
-                    status["stonith_configured"] = True
-                elif "stonith:" in content.lower():
-                    # Device exists but not started
-                    status["stonith_configured"] = False
-                    status["stonith_disabled"] = True
+                # Check if a STONITH device is actually configured and
+                # running: the DEVICE line itself ('(stonith:...)' class
+                # marker) must carry 'Started'. The old check matched
+                # 'stonith:' anywhere plus ANY 'Started' line - an
+                # unrelated started resource flipped a stopped fence to
+                # 'configured' (review round 2, C20).
+                fence_lines = [
+                    line for line in content.lower().splitlines() if "(stonith:" in line
+                ]
+                if fence_lines:
+                    if any("started" in line for line in fence_lines):
+                        status["stonith_configured"] = True
+                    else:
+                        # Device exists but is stopped/disabled
+                        status["stonith_configured"] = False
+                        status["stonith_disabled"] = True
 
                 # Check HANA resources
                 if "SAPHana" in content:
@@ -264,15 +273,25 @@ class InstallStatusMixin:
             status["pacemaker_running"] = True
             status["corosync_running"] = True
 
-        # Check for HANA installation
+        # Check for HANA installation. /usr/sap is the install marker
+        # (like the live 'ls /usr/sap/*/HDB*' probe), and an actual HDB
+        # instance directory is the proof (a collected ASCS-only app
+        # server also has /usr/sap). A bare /hana/ mount is the SHARED
+        # filesystem, mounted cluster-wide including majority makers,
+        # and proved nothing (review round 2, C36).
         hana_check = sos_path / "usr/sap"
-        if not hana_check.exists():
+        if hana_check.exists():
+            status["hana_installed"] = any(hana_check.glob("*/HDB[0-9][0-9]"))
+        else:
             # Try alternative location in sos data
             proc_mounts = sos_path / "proc/mounts"
             if proc_mounts.exists():
                 try:
                     content = proc_mounts.read_text()
-                    status["hana_installed"] = "/usr/sap/" in content or "/hana/" in content.lower()
+                    # mount lines: '/dev/... /usr/sap xfs ...' - the
+                    # mountpoint is a whitespace-delimited field, so no
+                    # trailing slash
+                    status["hana_installed"] = bool(re.search(r"/usr/sap(\s|/)", content))
                 except Exception:
                     pass
 
@@ -411,11 +430,14 @@ class InstallStatusMixin:
             status["subscription_registered"] = True
             status["repos_enabled"] = True
         else:
-            # Check subscription status
+            # Check subscription status. Registered proof only (review
+            # round 2, C22): the bare 'Overall Status:' grep swallowed
+            # the UNREGISTERED 'Overall Status: Unknown', and the
+            # 'test -f *.repo' fallback claimed registration from any
+            # vendored repo file.
             success, output = self._execute_check_cmd(
                 "subscription-manager identity 2>/dev/null | grep -qE 'system identity|org ID' && echo 'registered' || "
-                "subscription-manager status 2>/dev/null | grep -qE 'Overall Status:' && echo 'registered' || "
-                "test -f /etc/yum.repos.d/*.repo && echo 'registered'",
+                "subscription-manager status 2>/dev/null | grep -qE 'Overall Status: (Current|Insufficient|Invalid)' && echo 'registered'",
                 node,
                 method,
                 user,
@@ -517,9 +539,13 @@ class InstallStatusMixin:
         )
         status["pacemaker_running"] = success and "active" in output
 
-        # Check cluster enabled (auto-start on boot)
+        # Check cluster enabled (auto-start on boot): BOTH units must be
+        # enabled (review round 2, C21) - the old 'grep -q enabled' was
+        # satisfied by either unit and called a cluster with disabled
+        # pacemaker 'enabled'. is-enabled prints one line per unit, and
+        # only pure 'enabled' lines count.
         success, output = self._execute_check_cmd(
-            "systemctl is-enabled corosync pacemaker 2>/dev/null | grep -q enabled && echo 'enabled'",
+            "[ \"$(systemctl is-enabled corosync pacemaker 2>/dev/null | grep -c '^enabled')\" = \"2\" ] && echo 'enabled'",
             node,
             method,
             user,

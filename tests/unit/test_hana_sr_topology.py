@@ -76,7 +76,10 @@ def test_ndc_scaleout_primary_site():
 
 def test_ndc_scaleout_secondary_site():
     dc2 = parse_sr_topology(NDC_SCALEOUT_SR_STATE)["sites"][1]
-    assert dc2["role"] == "syncmem"
+    # C38 (review round 2): role uses the uniform role vocabulary;
+    # the raw mode lives in replication_mode
+    assert dc2["role"] == "secondary"
+    assert dc2["replication_mode"] == "syncmem"
     assert dc2["op_mode"] == "logreplay_readaccess"
     assert dc2["tier"] == 2
     assert set(dc2["hosts"]) == {"ndc2hana01", "ndc2hana03", "ndc2hana02"}
@@ -138,3 +141,71 @@ def test_add_maintenance_sr_result_survives_failed_sr_query():
     assert results[0].status == CheckStatus.PASSED
     assert results[0].details["sr_state_output"] == ""
     assert results[0].details["maintenance_mode"] is True
+
+
+class TestUniformRoleSemantics:
+    """C38 (Review Round 2): 'role' meant different things in the two
+    topology paths - the live parser stored the raw replication mode
+    ('syncmem'/'sync'), the offline global.ini parser the mode line.
+    Both consumers sort by role == 'primary' and derive 'secondary' as
+    role != 'primary', so roles must be the uniform vocabulary
+    {primary, secondary, unknown}; the raw replication mode moves to
+    its own field so no information is lost."""
+
+    def test_secondary_site_reports_secondary_role(self):
+        dc2 = parse_sr_topology(NDC_SCALEOUT_SR_STATE)["sites"][1]
+        assert dc2["role"] == "secondary", (
+            "role is a ROLE, not a replication mode - consumers compare "
+            "against primary/secondary, never against 'syncmem'"
+        )
+        assert dc2["replication_mode"] == "syncmem", "the mode stays available"
+
+    def test_primary_reports_primary_and_no_replication_mode(self):
+        dc1 = parse_sr_topology(NDC_SCALEOUT_SR_STATE)["sites"][0]
+        assert dc1["role"] == "primary"
+        assert dc1["replication_mode"] is None, (
+            "'primary' is not a replication mode - the site replicates "
+            "outward, its own replication_mode is None"
+        )
+
+    def test_site_without_mode_stays_unknown(self):
+        output = "Host Mappings:\nh1 -> [SITEA] h2\nTier of SITEA: 1\nMapping: SITEA -> SITEB\n"
+        topology = parse_sr_topology(output)
+        site = topology["sites"][0]
+        assert site["role"] == "unknown"
+        assert site["replication_mode"] is None
+
+    def test_offline_global_ini_roles_match_live_vocabulary(self, tmp_path):
+        """The global.ini path (DB stopped) must produce the SAME role
+        vocabulary: mode=primary -> primary, mode=sync -> secondary,
+        absent mode -> unknown."""
+
+        from sap_cluster_checks.lib.hana_status import HanaStatusMixin
+
+        class _Engine:
+            def _execute_command_raw(self, cmd, node, method, user=None):
+                if "hana-a" in node:
+                    return True, "site_name=DC1\nmode=primary\nsite_id=1\n"
+                return True, "site_name=DC2\nmode=sync\nsite_id=2\n"
+
+        class _Host(HanaStatusMixin):
+            def __init__(self):
+                self.rules_engine = _Engine()
+                self._hana_db_status = {}
+                self._debug_print = lambda *a, **k: None
+
+        host = _Host()
+        host._query_sr_topology_offline(
+            {"hana-a": {"preferred_method": "ssh"}, "hana-b": {"preferred_method": "ssh"}},
+            sidadm="s4dadm",
+        )
+        sites = host._hana_db_status["sr_topology"]["sites"]
+        assert sites, "topology must be built from global.ini modes"
+        by_name = {s["name"]: s for s in sites}
+        assert by_name["DC1"]["role"] == "primary"
+        assert by_name["DC2"]["role"] == "secondary", (
+            "mode=sync on the secondary site maps to the secondary ROLE"
+        )
+        assert all(s["role"] in ("primary", "secondary", "unknown") for s in sites), (
+            "offline roles must use the same vocabulary as the live parser"
+        )

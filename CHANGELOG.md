@@ -174,6 +174,57 @@
   is THE shared reader - matching the writer's scheme, excluding
   config snapshots ('..._config.yaml'), state files and unrelated
   YAMLs (review round 2, C34)
+- The install-status heuristics stop claiming healthy states from
+  false positives: a fence device line must itself carry 'Started'
+  (unrelated started resources used to flip a stopped fence to
+  'configured'); boot autostart requires corosync AND pacemaker
+  enabled (either one used to count); 'Overall Status: Unknown' no
+  longer counts as subscription-registered and any stray .repo file
+  proves nothing; a /hana/ mount is the shared filesystem, not a
+  HANA installation - /usr/sap (with an HDB instance directory for
+  collected archives) is the marker, so majority makers and ASCS-only
+  app servers are no longer reported as HANA nodes
+  (review round 2, C20, C21, C22, C36)
+- scan_sosreports_recursive uses the same phantom-hostname resolver as
+  discover_sosreports (etc/hostname, filename segment before the case
+  ID, crm_report collector) - it still split parts[1] and invented
+  nodes like 's4' for hyphenated hostnames, and an unresolvable
+  directory now yields no entry at all (review round 2, C24)
+- CHK_CLONE_CONFIG fails closed instead of open: missing clone data is
+  no longer a PASSED - no SAPHana resources at all means SKIPPED
+  (not applicable), SAPHana resources with unreadable clone config
+  means FAILED at the rule's CRITICAL severity, and undeterminable
+  resource existence fails with the reason named
+  (review round 2, C25)
+- '--skip access' is no longer reported as 'Access discovery failed'
+  in NEXT STEPS - a deliberately skipped step is not a failure
+  (review round 2, C35)
+- '--ansible-group' works: the inventory parser now records each
+  host's group chain (its nested children groups plus implicit 'all')
+  in the host info - the group filter compared against a 'groups' key
+  the parser never produced and silently dropped every host unless
+  the group was literally 'all' (review round 2, C11)
+- The SR topology 'role' field uses the same vocabulary in both paths:
+  primary/secondary/unknown, with the raw replication mode
+  (sync/syncmem/async) in its own replication_mode field. The live
+  parser stored the replication mode in role and never labelled a
+  real secondary; the PDF's node role suffixes and topology table
+  benefit directly (review round 2, C38)
+- The HADR missing-provider-file fix recommends the package that
+  actually ships the files: resource-agents-sap-hana-scaleout on
+  legacy Scale-Out clusters, resource-agents-sap-hana on Scale-Up
+  (review round 2, C39)
+- The install guide's cluster-setup example matches the -i reference
+  and real clusters again: op monitor role=Unpromoted/Promoted (not
+  the removed Slave/Master spellings), 'with Promoted', and the
+  colocation score 2000 used by every captured cluster
+  (review round 2, C40)
+- 'Analyze all clusters together' no longer discards the extracted
+  cluster configuration: the merge guard required a pre-registered
+  cluster entry which the all-clusters and '(unknown)' selections
+  never created, so SID/VIP/STONITH data vanished silently. All
+  clusters get registered and the merge creates the entry when
+  missing; empty extractions create nothing (review round 2, C23)
 
 ## v3.0.0 (2026-12-10)
 

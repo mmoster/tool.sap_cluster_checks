@@ -241,7 +241,12 @@ def test_scan_sosreports_recursive(tmp_path):
     nested.mkdir(parents=True)
     _make_tree(tmp_path / "deep", "sosreport-hana-03-12345", hostname="hana-03")
     _make_tree(nested, "sosreport-hana-04-12345", hostname="hana-04")
-    _make_tree(tmp_path / "deep", "sosreport-simple-9", hostname=None)  # filename split fallback
+    # filename fallback via the shared resolver: segment before the
+    # numeric case ID (C24 - the old parts[1] split)
+    _make_tree(tmp_path / "deep", "sosreport-simple-12345678-abc", hostname=None)
+    # unresolvable name (no case ID, no etc/hostname, no collector):
+    # must yield NO entry rather than a parts[1] phantom
+    _make_tree(tmp_path / "deep", "sosreport-unresolvable-9", hostname=None)
     (tmp_path / "deep" / ".hidden").mkdir()
     (tmp_path / "deep" / "venv").mkdir()
 
@@ -249,8 +254,11 @@ def test_scan_sosreports_recursive(tmp_path):
 
     assert found["hana-03"] == str(tmp_path / "deep" / "sosreport-hana-03-12345")
     assert found["hana-04"] == str(nested / "sosreport-hana-04-12345")
-    # 'sosreport-simple-9' splits to 'simple' when etc/hostname is missing
-    assert found.get("simple") == str(tmp_path / "deep" / "sosreport-simple-9")
+    assert found.get("simple") == str(tmp_path / "deep" / "sosreport-simple-12345678-abc")
+    assert "unresolvable" not in found, (
+        "a name with no hostname source must map to nothing - the old "
+        "parts[1] split would have invented the node 'unresolvable'"
+    )
     assert not any(v.startswith(str(tmp_path / "deep" / ".hidden")) for v in found.values())
     assert not any("venv" in v for v in found.values())
 

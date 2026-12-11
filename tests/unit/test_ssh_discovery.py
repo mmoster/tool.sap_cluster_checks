@@ -695,3 +695,62 @@ def test_discover_hana_info_stonith_without_secondary_vip(tmp_path, monkeypatch)
     assert "stonith_device" not in info
     assert "stonith_type" not in info
     assert "sites" not in info
+
+
+class TestAnsibleGroupTracking:
+    """C11 (Review Round 2): '--group <name>' compared against a
+    'groups' key that the inventory parser never produced - the flag
+    silently filtered out EVERY host unless the group was literally
+    'all'. The parser now records each host's group chain (its nested
+    groups plus implicit 'all')."""
+
+    def _inventory(self):
+        return {
+            "all": {
+                "hosts": {"jump": {"ansible_host": "192.168.1.99"}},
+                "children": {
+                    "hana": {
+                        "hosts": {"hana-a": {}, "hana-b": {"ansible_user": "admin"}},
+                        "children": {
+                            "site1": {"hosts": {"hana-a": {}}},
+                        },
+                    },
+                    "web": {"hosts": {"web-1": {}}},
+                },
+            }
+        }
+
+    def test_parser_records_group_membership(self, tmp_path):
+        disc = _discovery(tmp_path)
+        hosts = disc._parse_ansible_inventory(self._inventory())
+        assert "hana" in hosts["hana-a"]["groups"], (
+            "hosts under the hana group must carry that group - the "
+            "--group filter needs membership data to work at all"
+        )
+        assert "site1" in hosts["hana-a"]["groups"], "nested child groups too"
+        assert "all" in hosts["hana-a"]["groups"]
+        assert "web" in hosts["web-1"]["groups"]
+        # regression pins on the earlier keys
+        assert hosts["hana-b"]["ansible_user"] == "admin"
+        assert hosts["jump"]["ansible_host"] == "192.168.1.99"
+        assert hosts["hana-a"]["ansible_host"] == "hana-a"  # fallback to hostname
+
+    def test_host_without_group_key_does_not_match_specific_group(self):
+        # negative: host info without groups (defense against old shape)
+        from sap_cluster_checks.access.discover_access import filter_hosts_by_group
+
+        hosts = {"old-style-host": {"ansible_host": "x"}}
+        filtered = filter_hosts_by_group(hosts, "hana")
+        assert filtered == {}, "a host with no group data cannot match"
+
+    def test_group_filter_selects_members_only(self):
+        from sap_cluster_checks.access.discover_access import filter_hosts_by_group
+
+        hosts = {
+            "hana-a": {"groups": ["all", "hana", "site1"]},
+            "web-1": {"groups": ["all", "web"]},
+        }
+        assert set(filter_hosts_by_group(hosts, "hana")) == {"hana-a"}
+        assert set(filter_hosts_by_group(hosts, "web")) == {"web-1"}
+        assert set(filter_hosts_by_group(hosts, "all")) == {"hana-a", "web-1"}
+        assert filter_hosts_by_group(hosts, "nonexistent") == {}
