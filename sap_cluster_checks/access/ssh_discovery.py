@@ -407,14 +407,20 @@ class SSHDiscoveryMixin:
         if stonith_name:
             hana_info["stonith_device"] = stonith_name
 
-        # Get STONITH device type (agent)
+        # Get STONITH device type (agent). Both output generations:
+        # legacy pcs prints '(stonith:external/sbd)', modern pcs
+        # 'Resource: x (class=stonith type=fence_xvm)' - the old grep
+        # matched only the legacy token and came up empty on modern
+        # clusters (C19, review round 2)
         stonith_type = run_ssh_cmd(
-            f"pcs stonith config {stonith_name} 2>/dev/null | grep -oE 'stonith:[a-z_]+' | head -1"
+            f"pcs stonith config {stonith_name} 2>/dev/null | "
+            f"grep -oE 'stonith:[a-z_]+|type=[a-zA-Z0-9_/.-]+' | head -1"
             if stonith_name
             else "echo ''"
         )
         if stonith_type:
-            hana_info["stonith_type"] = stonith_type.replace("stonith:", "")
+            stonith_type_clean = stonith_type.replace("stonith:", "").replace("type=", "")
+            hana_info["stonith_type"] = stonith_type_clean
 
         # Get fence device parameters (for VMware, Azure, etc.)
         if stonith_name:

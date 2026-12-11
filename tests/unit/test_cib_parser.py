@@ -634,3 +634,165 @@ class TestRunPcsCache:
                 "the cache replayed the failure as a success"
             )
             assert out2 == "recovered output"
+
+
+class TestResourceBlockIsolation:
+    """C18 (Review Round 2): attribute leakage across resource blocks.
+    A non-SAPHana definition line (alien Resource, fence clone, group)
+    never reset the capture context - its attribute lines (another
+    clone's clone-max!) leaked into the last SAPHana resource entry."""
+
+    OUTPUT = (
+        "  Clone: cln_SAPHanaCon_HDB00\n"
+        "    Meta Attributes: cln-meta\n"
+        "      clone-max=2\n"
+        "      promotable=true\n"
+        "    Resource: rsc_SAPHanaCon_HDB00 (class=ocf provider=heartbeat type=SAPHanaController)\n"
+        "      Attributes: inst\n"
+        "        SID=S4D\n"
+        "        InstanceNumber=00\n"
+        "  Resource: rsc_vip_primary (class=ocf provider=heartbeat type=IPaddr2)\n"
+        "    Attributes: vip-attrs\n"
+        "      ip=192.168.1.100\n"
+        "      cidr_netmask=24\n"
+        "  Clone: fence_xvmfence-clone\n"
+        "    Meta Attributes: fence-meta\n"
+        "      clone-max=99\n"
+    )
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_alien_blocks_do_not_leak_attributes(self, mock_exists, mock_run):
+        mock_run.return_value = _mock_run(self.OUTPUT)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_resource_config()
+        entry = result["sap_hana"]["cln_SAPHanaCon_HDB00"]
+        assert entry["clone-max"] == "2", (
+            "the alien fence clone's clone-max=99 must not overwrite the SAPHana clone's real value"
+        )
+        assert "ip" not in entry, "the VIP block's attributes must not leak in"
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_missing_clone_max_stays_missing(self, mock_exists, mock_run):
+        # negative: a SAPHana entry whose own block has NO clone-max must
+        # not acquire one from a later foreign block
+        output = self.OUTPUT.replace("      clone-max=2\n", "")
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_resource_config()
+        entry = result["sap_hana"]["cln_SAPHanaCon_HDB00"]
+        assert "clone-max" not in entry, (
+            "clone-max belongs only to the resource block that declares it"
+        )
+        assert entry["SID"] == "S4D"
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_real_tdc_shape_clean_parse(self, mock_exists, mock_run):
+        # positive: the real TDC RHEL10 shape (which interleaves VIP and
+        # filesystem clones around SAPHana resources) parses each entry
+        # with only its own attributes
+        output = (
+            "  Resource: rsc_vip_RH1_HDB02_primary (class=ocf provider=heartbeat type=IPaddr2)\n"
+            "    Attributes: vip\n"
+            "      ip=192.168.23.100\n"
+            "  Clone: cln_SAPHanaCon_RH1_HDB02\n"
+            "    Meta Attributes: clone-meta\n"
+            "      clone-max=6\n"
+            "    Resource: rsc_SAPHanaCon_RH1_HDB02 (class=ocf provider=heartbeat type=SAPHanaController)\n"
+            "      Attributes: inst\n"
+            "        SID=RH1\n"
+            "  Clone: cln_SAPHanaFil_RH1_HDB02\n"
+            "    Meta Attributes: fs-meta\n"
+            "      clone-max=6\n"
+            "    Resource: rsc_SAPHanaFil_RH1_HDB02 (class=ocf provider=heartbeat type=SAPHanaFilesystem)\n"
+            "      Attributes: fsprops\n"
+            "        SID=RH1\n"
+        )
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_resource_config()
+        entry = result["sap_hana"]["cln_SAPHanaCon_RH1_HDB02"]
+        assert entry["clone-max"] == "6"
+        assert entry["SID"] == "RH1"
+        assert "_agent_type" in entry
+
+
+class TestGetNodesJunkFree:
+    """C31 (Review Round 2): get_nodes added every token after any ':'
+    to the node list. Section-aware parsing handles the three real
+    renderings - flat ('Offline: n1 n2'), bulleted crm_mon-style
+    (' * Node n1 (1): online, feature set 3.20.1') and bracketed
+    ('Online: [ n1 n2 ]') - and drops junk tokens (brackets, state
+    words, feature-set numbers, section labels)."""
+
+    TDC_RENDER = (
+        "Pacemaker Nodes:\n"
+        " Online:\n"
+        " Standby:\n"
+        " Standby with resource(s) running:\n"
+        " Maintenance:\n"
+        " Offline: tdc1hana01 tdc1hana02 tdc1hana03 tdc2hana01 tdc2hana02 tdc2hana03 tdcmm01\n"
+        "Pacemaker Remote Nodes:\n"
+        " Online:\n"
+        " Offline:\n"
+    )
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_flat_render_yields_only_nodes(self, mock_exists, mock_run):
+        mock_run.return_value = _mock_run(self.TDC_RENDER)
+        parser = _make_parser(pcs_available=True)
+        result = parser.get_nodes()
+        assert sorted(result["nodes"]) == sorted(
+            [
+                "tdc1hana01",
+                "tdc1hana02",
+                "tdc1hana03",
+                "tdc2hana01",
+                "tdc2hana02",
+                "tdc2hana03",
+                "tdcmm01",
+            ]
+        )
+        assert "Pacemaker" not in result["nodes"]
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_bulleted_render_no_state_words_as_nodes(self, mock_exists, mock_run):
+        # negative: ' * Node hana-03 (1): online, feature set 3.20.1'
+        # contributed 'online', 'feature', 'set' and '3.20.1' as node
+        # names (all pass a plain hostname regex!)
+        output = (
+            "Node List:\n"
+            "  * Node hana-03 (1): online, feature set 3.20.1\n"
+            "  * Node hana-04 (2): online, feature set 3.20.1\n"
+        )
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+        result = parser.get_nodes()
+        assert sorted(result["nodes"]) == ["hana-03", "hana-04"]
+        for junk in ("online", "feature", "set", "3.20.1"):
+            assert junk not in result["nodes"]
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_bracket_render_no_brackets_as_nodes(self, mock_exists, mock_run):
+        output = "Online: [ node1 node2 ]\nStandby: [ ]\nOffline: [ ]\n"
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+        result = parser.get_nodes()
+        assert sorted(result["nodes"]) == ["node1", "node2"]
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_no_nodes_means_empty_list(self, mock_exists, mock_run):
+        # negative: an all-offline/empty render must not invent nodes
+        mock_run.return_value = _mock_run("Pacemaker Nodes:\n Online:\n Offline:\n")
+        parser = _make_parser(pcs_available=True)
+        result = parser.get_nodes()
+        assert result["nodes"] == []

@@ -290,3 +290,52 @@ class TestMultiValueConstraintFields:
             "clone-max=6 scale-out: both excluded nodes are majority makers in the plural field"
         )
         assert constraints["majority_maker"] == "tdcmm01"
+
+
+class TestVipNamePatterns:
+    """C30 (Review Round 2): the primary-VIP regex required
+    '^vip_<SID>_<digits>$' - real clusters name their VIPs
+    rsc_vip_<SID>_<INST>_primary, rsc_ip_<SID>..., vip_<SID>_<INST> and
+    suffixed variants. All of them were silently dropped from
+    sap_hana.virtual_ip."""
+
+    def test_tdc_real_vip_names_detected(self):
+        # The TDC RHEL 10 capture has rsc_vip_S4D_HDB00_primary (first)
+        # and rsc_vip_S4D_HDB00_readonly - the primary must win
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        assert config["sap_hana"].get("virtual_ip") == "192.168.100.124", (
+            "rsc_vip_* names are the SAP-role convention on real "
+            "clusters - the ^vip_ regex never matched them"
+        )
+        assert config["sap_hana"].get("vip_resource") == "rsc_vip_S4D_HDB00_primary"
+        # readonly must NOT overwrite the primary VIP (first-wins)
+        assert config["sap_hana"]["virtual_ip"] == "192.168.100.124"
+
+    def test_rsc_ip_names_count_as_vips(self):
+        config = _extract(
+            "Resources:\n"
+            "  Resource: rsc_ip_HA1_00 (class=ocf provider=heartbeat type=IPaddr2)\n"
+            "    Attributes: rsc_ip_HA1_00-instance_attributes\n"
+            "      ip=10.1.2.3\n"
+            "      cidr_netmask=24\n"
+        )
+        assert config["sap_hana"].get("virtual_ip") == "10.1.2.3"
+        assert config["sap_hana"].get("vip_resource") == "rsc_ip_HA1_00"
+
+    def test_legacy_vip_name_still_works(self):
+        # regression: the classic vip_S4D_HDB00 shape keeps working
+        config = _extract(
+            "Resources:\n"
+            "  Resource: vip_S4D_HDB00 (class=ocf provider=heartbeat type=IPaddr2)\n"
+            "    Attributes: vip_attrs\n"
+            "      ip=192.168.5.231\n"
+            "      cidr_netmask=24\n"
+            "  Clone: cln_SAPHanaCon_S4D_HDB00\n"
+            "    Meta Attributes: x\n"
+            "      clone-max=2\n"
+            "    Resource: rsc_SAPHanaCon_S4D_HDB00 (class=ocf provider=heartbeat type=SAPHanaController)\n"
+            "      Attributes: inst\n"
+            "        SID=S4D\n"
+        )
+        assert config["sap_hana"].get("virtual_ip") == "192.168.5.231"
+        assert config["sap_hana"].get("sid") == "S4D"

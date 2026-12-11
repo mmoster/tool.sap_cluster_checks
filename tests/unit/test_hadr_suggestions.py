@@ -50,3 +50,47 @@ def test_validator_passes_topology_to_suggestion():
     assert "expected.topology" in source, (
         "the topology needed for the package choice must come from the expected config"
     )
+
+
+class TestCaseInsensitiveGlobalIni:
+    """C5 (Review Round 2): HANA global.ini section names and keys are
+    case-insensitive (the validator's _ci_get documents that design),
+    but the collector's section filter matched 'ha_dr_provider_' with
+    startswith() - an admin's [HA_DR_PROVIDER_HANASR] section was
+    discarded entirely, and uppercase keys (PROVIDER= ...) never
+    matched the validator's lower-case reads."""
+
+    GLOBAL_INI_UPPER = (
+        "[HA_DR_PROVIDER_HANASR]\n"
+        "PROVIDER = HanaSR\n"
+        "PATH = /usr/share/sap-hana-ha/\n"
+        "EXECUTION_ORDER = 1\n"
+        "[TRACE]\n"
+        "HA_DR_HANASR = info\n"
+    )
+
+    def test_uppercase_sections_and_keys_are_collected(self):
+        from sap_cluster_checks.lib.hadr_provider.collector import _parse_ini_sections
+
+        sections = _parse_ini_sections(self.GLOBAL_INI_UPPER)
+        names = [n.lower() for n in sections]
+        assert any(n.startswith("ha_dr_provider_") for n in names), (
+            "the uppercase [HA_DR_PROVIDER_*] section was discarded - "
+            "HANA section names are case-insensitive by design"
+        )
+        assert "trace" in names, "the uppercase [TRACE] section must parse too"
+        hook_name = next(s for s in sections if s.lower().startswith("ha_dr_provider_"))
+        hook_section = sections[hook_name]
+        assert hook_section.get("provider") == "HanaSR", (
+            "keys are documented case-insensitive - PROVIDER must be readable as 'provider'"
+        )
+        assert hook_section.get("execution_order") == "1"
+
+    def test_lowercase_sections_still_parse(self):
+        # regression: the canonical shape keeps working
+        from sap_cluster_checks.lib.hadr_provider.collector import _parse_ini_sections
+
+        sections = _parse_ini_sections(
+            "[ha_dr_provider_hanasr]\nprovider = HanaSR\nexecution_order = 1\n"
+        )
+        assert sections["ha_dr_provider_hanasr"]["provider"] == "HanaSR"
