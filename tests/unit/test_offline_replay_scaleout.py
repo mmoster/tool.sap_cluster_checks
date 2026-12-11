@@ -82,8 +82,12 @@ def test_scaleout_full_check_offline(tmp_path, monkeypatch, capsys):
     assert code is not None, "the check flow ran to an exit"
     assert len(replayer.seen) >= 10, "the check really ran offline"
 
-    # The newest analysis YAML in the config dir carries the scale-out shape
-    reports = sorted(p for p in tmp_path.glob("2026*.yaml") if "config" not in p.name)
+    # The newest analysis YAML in the config dir carries the scale-out
+    # shape - find it via the SHARED reader (T6, review round 2: the
+    # old glob '2026*.yaml' was a time bomb - empty from 2027 on)
+    from sap_cluster_checks.report_generator import find_analysis_yamls
+
+    reports = find_analysis_yamls(tmp_path)
     assert reports, "an analysis YAML was written"
     report = yaml.safe_load(reports[-1].read_text())
 
