@@ -995,13 +995,10 @@ Examples:
         if result["action"] == "local":
             args.local = True
         elif result["action"] == "hosts":
-            # Create temp hosts file
-            import tempfile
+            # Create temp hosts file (registered for cleanup, E4)
+            from .lib.utils import write_temp_hosts_file
 
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as temp_file:
-                for host in result["hosts"]:
-                    temp_file.write(f"{host}\n")
-            args.hosts_file = temp_file.name
+            args.hosts_file = write_temp_hosts_file(result["hosts"])
         elif result["action"] == "hosts_file":
             args.hosts_file = result["hosts_file"]
         elif result["action"] == "sosreport":
@@ -1069,8 +1066,24 @@ Examples:
                 print("  ./sap_cluster_checks.py --suggest config")
                 sys.exit(1)
 
-            with open(status_file, "r", encoding="utf-8") as f:
-                status = yaml.safe_load(f)
+            try:
+                with open(status_file, "r", encoding="utf-8") as f:
+                    status = yaml.safe_load(f)
+            except yaml.YAMLError as e:
+                print(
+                    f"error: last run status file {status_file} is corrupt ({e})",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            # E3 (review round 2): safe_load returns None for an empty
+            # file - the old status.get() crashed with an AttributeError
+            if not isinstance(status, dict) or not status:
+                print(
+                    f"error: last run status file {status_file} is empty or "
+                    "unreadable - rerun a health check first",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
 
             # Check for package/command issues in the last report
             packages_missing = False
@@ -1250,13 +1263,11 @@ Examples:
     hosts_to_use = args.hosts or interactive_hosts
 
     if hosts_to_use and not hosts_file:
-        # Create temporary hosts file from command line or interactive input
-        import tempfile
+        # Create temporary hosts file from command line or interactive
+        # input (registered for cleanup, E4)
+        from .lib.utils import write_temp_hosts_file
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as temp_hosts_file:
-            for host in hosts_to_use:
-                temp_hosts_file.write(f"{host}\n")
-        hosts_file = temp_hosts_file.name
+        hosts_file = write_temp_hosts_file(hosts_to_use)
         if args.debug:
             print(f"[DEBUG] Created temp hosts file: {hosts_file}")
             print(f"[DEBUG] Hosts: {', '.join(hosts_to_use)}")
@@ -1272,9 +1283,11 @@ Examples:
     if args.delete_reports:
         delete_config(config_path)
         print("  Restarting health check...\n")
-        # Restart without -D flag to prevent loop
-        new_argv = [arg for arg in sys.argv if arg not in ["-D", "--delete-reports"]]
-        os.execv(sys.executable, [sys.executable] + new_argv)
+        # Single restart helper: temp-file cleanup (execv bypasses
+        # atexit, E4) and correct -m re-entry (E8)
+        from .lib.utils import restart_process_without_flags
+
+        restart_process_without_flags()
 
     # Handle list-rules action
     if args.list_rules:

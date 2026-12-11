@@ -145,6 +145,14 @@ def generate_report_from_yaml(
     with open(yaml_path, "r", encoding="utf-8") as f:
         data = _yaml_safe_load(f) or {}
 
+    # E3 (review round 2): an empty file must be a clean error - the
+    # old code either rendered a blank PDF (this function) or crashed
+    # with a NoneType TypeError (load_unified_yaml_report)
+    if not data:
+        raise ValueError(f"Analysis YAML '{yaml_path}' is empty - nothing to render")
+    if not isinstance(data, dict):
+        raise ValueError(f"Analysis YAML '{yaml_path}' does not contain a YAML mapping")
+
     results = data.pop("results", [])
     summary = data.pop("summary", {})
     install_status = data.pop("install_status", None)
@@ -181,6 +189,13 @@ def load_unified_yaml_report(yaml_path: str) -> tuple:
 
     with open(yaml_path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
+
+    # E3 (review round 2): safe_load returns None for an empty file -
+    # the old 'in data' check crashed with a NoneType TypeError
+    if not data:
+        raise ValueError(f"Analysis YAML '{yaml_path}' is empty - nothing to load")
+    if not isinstance(data, dict):
+        raise ValueError(f"Analysis YAML '{yaml_path}' does not contain a YAML mapping")
 
     # Check if this is the unified format (has version field)
     if "version" in data:

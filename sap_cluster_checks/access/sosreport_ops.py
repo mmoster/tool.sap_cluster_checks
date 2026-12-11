@@ -52,6 +52,10 @@ def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
     Returns:
         Dict mapping hostname -> sosreport path (or None if not found)
     """
+    # E5 (review round 2): an empty node list means nothing to check -
+    # ThreadPoolExecutor(max_workers=0) raised ValueError instead
+    if not nodes:
+        return {}
 
     def check_node(hostname: str) -> tuple:
         """Check if a node has a sosreport."""

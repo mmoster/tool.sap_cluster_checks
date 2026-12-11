@@ -27,7 +27,6 @@ from datetime import datetime
 import logging
 import os
 import re
-import sys
 
 import yaml
 
@@ -1460,9 +1459,11 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             elif response == "d":
                 delete_config(check.config_dir / AccessDiscovery.CONFIG_FILE)
                 print("  Restarting health check...\n")
-                # Restart without -D flag
-                new_argv = [arg for arg in sys.argv if arg not in ["-D", "--delete-reports"]]
-                os.execv(sys.executable, [sys.executable] + new_argv)
+                # Single restart helper: temp-file cleanup (execv
+                # bypasses atexit, E4) and correct -m re-entry (E8)
+                from .utils import restart_process_without_flags
+
+                restart_process_without_flags()
             elif response == "q":
                 break
             else:
