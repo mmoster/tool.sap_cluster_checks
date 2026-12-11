@@ -11,6 +11,9 @@ from pathlib import Path
 from .install_checks import make_status_dict
 
 from .. import executor
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class InstallStatusMixin:
@@ -35,9 +38,8 @@ class InstallStatusMixin:
                     status["rhel_version"] = f"RHEL {match.group(1)}"
                 else:
                     status["rhel_version"] = content[:50]
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("reading etc/redhat-release failed: %s", e)
         # Detect Pacemaker version from installed-rpms
         installed_rpms = sos_path / "installed-rpms"
         if installed_rpms.exists():
@@ -46,9 +48,8 @@ class InstallStatusMixin:
                 match = re.search(r"pacemaker-(\d+\.\d+\.\d+)", content)
                 if match:
                     status["pacemaker_version"] = match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("reading installed-rpms for pacemaker failed: %s", e)
         # Fallback: extract RHEL version and Pacemaker version from crm_report/sysinfo.txt
         # This file contains os-release data and package list when installed-rpms is absent
         if not status["rhel_version"] or not status["pacemaker_version"]:
@@ -69,9 +70,8 @@ class InstallStatusMixin:
                         if match:
                             status["pacemaker_version"] = match.group(1)
                     break
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("crm_report sysinfo pacemaker parse failed: %s", e)
         # Check if corosync.conf exists
         corosync_conf = sos_path / "etc/corosync/corosync.conf"
         status["corosync_conf_exists"] = corosync_conf.exists()
@@ -87,27 +87,24 @@ class InstallStatusMixin:
                 match = re.search(r"cluster_name:\s*(\S+)", content)
                 if match:
                     status["cluster_name"] = match.group(1)
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("corosync.conf cluster-name parse failed: %s", e)
         # Check packages from installed-rpms or sysinfo.txt fallback
         pkg_content = None
         installed_rpms = sos_path / "installed-rpms"
         if installed_rpms.exists():
             try:
                 pkg_content = installed_rpms.read_text()
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("reading installed-rpms failed: %s", e)
         # Fallback: sysinfo.txt has full package list when installed-rpms is absent
         if not pkg_content:
             sysinfo_path = sos_path / "sos_commands/pacemaker/crm_report/sysinfo.txt"
             if sysinfo_path.exists():
                 try:
                     pkg_content = sysinfo_path.read_text()
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("reading crm_report sysinfo.txt failed: %s", e)
         if pkg_content:
             try:
                 required_packages = ["pacemaker", "corosync", "pcs"]
@@ -136,9 +133,8 @@ class InstallStatusMixin:
 
                 status["missing_packages"] = missing
                 status["packages_installed"] = len(missing) == 0
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("package presence evaluation failed: %s", e)
         # Check pcs status output (try different filename variants)
         pcs_status = sos_path / "sos_commands/pacemaker/pcs_status_--full"
         if not pcs_status.exists():
@@ -245,9 +241,8 @@ class InstallStatusMixin:
                 # Check HANA resources
                 if "SAPHana" in content:
                     status["hana_resources"] = True
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("pcs status parse for HANA resources failed: %s", e)
         # Check systemctl output for service status
         systemctl_output = sos_path / "sos_commands/systemd/systemctl_list-units_--all"
         if systemctl_output.exists():
@@ -262,9 +257,8 @@ class InstallStatusMixin:
                         status["pacemaker_running"] = True
                     if "pcsd.service" in line and "running" in line_lower:
                         status["pcsd_running"] = True
-            except Exception:
-                pass
-
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("systemctl unit parse failed: %s", e)
         # Fallback: if systemd check didn't determine pacemaker_running,
         # infer from cluster_online (if nodes are online, pacemaker is running)
         if status.get("pacemaker_running") is None and status.get("cluster_online"):
@@ -290,9 +284,8 @@ class InstallStatusMixin:
                     # mountpoint is a whitespace-delimited field, so no
                     # trailing slash
                     status["hana_installed"] = bool(re.search(r"/usr/sap(\s|/)", content))
-                except Exception:
-                    pass
-
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("proc/mounts hana-install parse failed: %s", e)
         return status
 
     def _execute_check_cmd(self, cmd: str, node: str, method: str, user: str = None) -> tuple:

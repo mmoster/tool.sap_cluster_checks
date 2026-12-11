@@ -12,6 +12,9 @@ import os
 from pathlib import Path
 
 import yaml
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def show_config(config_path: Path, cluster_or_node: str = None, config_only: bool = False):
@@ -613,9 +616,8 @@ def delete_config(config_path: Path):
             os.remove(status_file)
             print(f"Deleted: {status_file.name}")
             deleted_count += 1
-        except Exception:
-            pass
-
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("deleting last-run status file failed: %s", e)
     # Check for health check report files
     report_pattern = str(config_dir / "health_check_report_*.yaml")
     report_files = glob.glob(report_pattern)
@@ -637,8 +639,8 @@ def delete_config(config_path: Path):
                 try:
                     os.remove(f)
                     deleted_count += 1
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("deleting report/config file failed: %s", e)
             print(f"Deleted {len(report_files)} report file(s)")
         else:
             print("Report files kept.")

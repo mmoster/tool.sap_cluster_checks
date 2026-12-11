@@ -666,9 +666,13 @@ def test_discovery_failures_log_instead_of_printing(tmp_path, monkeypatch, caplo
 
     monkeypatch.setattr(ssh_mod.executor, "run_ssh", boom)
     caplog.clear()
-    with caplog.at_level("DEBUG", logger=ssh_mod.logger.name):
+    with caplog.at_level("WARNING", logger=ssh_mod.logger.name):
         assert disc.check_ssh_access("hana-03") == (False, None)
-    assert any("error" in rec.message and "hana-03" in rec.message for rec in caplog.records)
+    # E1/T7 (review round 2): probe exceptions are never an ordinary
+    # 'host down' and must be WARNING-visible
+    assert any(
+        "raised unexpectedly" in rec.message and "hana-03" in rec.message for rec in caplog.records
+    )
 
 
 def test_discover_hana_info_stonith_without_secondary_vip(tmp_path, monkeypatch):
