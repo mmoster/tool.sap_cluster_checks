@@ -230,7 +230,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         return extract_cluster_config(self, cluster_name)
 
     def _build_cluster_report_data(
-        self, cluster_name: str = None, summary: dict = None
+        self, cluster_name: str = None, summary: dict = None, analysis_timestamp: str = None
     ) -> ClusterReportData:
         """
         Build unified ClusterReportData from current state.
@@ -388,9 +388,12 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
 
         # Build the unified report data
         report_data = ClusterReportData(
-            # Metadata
+            # Metadata - one timestamp per run: the caller (the report
+            # step) passes its captured datetime so the YAML filename,
+            # the PDF filename and the data timestamp cannot straddle a
+            # minute boundary (review round 2, C32)
             version=REPORT_VERSION,
-            timestamp=datetime.now().isoformat(),
+            timestamp=analysis_timestamp or datetime.now().isoformat(),
             # Data source
             data_source=data_source_info.get("description", "Unknown"),
             access_method=data_source_info.get("primary_method", "unknown"),
@@ -1052,12 +1055,12 @@ Examples:
 
             # Check for package/command issues in the last report
             packages_missing = False
-            # Find most recent report
-            import glob
+            # Find most recent report - via the shared naming scheme
+            # (review round 2, C34: the old glob matched nothing the
+            # writer ever wrote)
+            from .report_generator import find_analysis_yamls
 
-            reports = sorted(
-                glob.glob(str(config_dir / "health_check_report_*.yaml")), reverse=True
-            )
+            reports = find_analysis_yamls(config_dir)
             if reports:
                 try:
                     with open(reports[0], "r", encoding="utf-8") as f:

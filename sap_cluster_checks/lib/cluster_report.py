@@ -33,6 +33,48 @@ from .compat import dataclass, asdict
 REPORT_VERSION = "1.0.0"
 
 
+def is_warning_finding_severity(severity) -> bool:
+    """Is a FAILED check with this severity a warning, not a failure?
+
+    THE single definition shared by the engine summary, the terminal
+    summary and the PDF report (review round 2, C28): the executive
+    summary used to count every FAILED status while the report's own
+    Failed Checks section filtered WARNING out - the numbers
+    contradicted each other in the same document, and INFO-severity
+    findings leaked into the Failed list. A FAILED finding with
+    WARNING or INFO severity is a warning/informational outcome;
+    everything else (CRITICAL by enum definition) is a failure.
+
+    `severity` may be a Severity enum or its string value.
+    """
+    return str(getattr(severity, "value", severity)).upper() in ("WARNING", "INFO")
+
+
+def partition_check_findings(results: list) -> dict:
+    """Partition report results (dicts with status/severity keys) into
+    passed/failed/warnings/errors/skipped lists.
+
+    Same C28 rationale: the PDF check-results section filter and the
+    summary counts must come from this one partition or the report
+    contradicts itself.
+    """
+    return {
+        "passed": [r for r in results if r.get("status") == "PASSED"],
+        "failed": [
+            r
+            for r in results
+            if r.get("status") == "FAILED" and not is_warning_finding_severity(r.get("severity"))
+        ],
+        "warnings": [
+            r
+            for r in results
+            if r.get("status") == "FAILED" and is_warning_finding_severity(r.get("severity"))
+        ],
+        "errors": [r for r in results if r.get("status") == "ERROR"],
+        "skipped": [r for r in results if r.get("status") == "SKIPPED"],
+    }
+
+
 @dataclass
 class ClusterReportData:
     """

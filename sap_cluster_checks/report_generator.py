@@ -37,6 +37,39 @@ def _yaml_safe_load(stream):
     return _yaml_module.safe_load(stream)
 
 
+# One naming scheme for analysis YAMLs, shared by the writer
+# (steps.step_generate_report: '{YYYYMMDD_HHMMSS}_{cluster}.yaml') and
+# every reader (review round 2, C34). The rerun 'packages missing'
+# pre-check used to glob 'health_check_report_*.yaml' - a name the
+# writer never wrote - so it could never see the last report and never
+# detect package/command problems on reruns.
+_ANALYSIS_YAML_GLOB = (
+    "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]_*.yaml"
+)
+
+
+def find_analysis_yamls(config_dir) -> list:
+    """Analysis report YAMLs in config_dir, newest first.
+
+    Only files following the writer's naming scheme
+    ('{YYYYMMDD_HHMMSS}_{cluster}.yaml'). Config reference snapshots
+    ('{ts}_{cluster}_config.yaml', timestamps too), state files
+    (last_run_status.yaml, cluster_access_config.yaml) and unrelated
+    YAMLs do NOT match - they are not analysis reports.
+    """
+    from pathlib import Path
+
+    base = Path(config_dir)
+    if not base.is_dir():
+        return []
+    matches = [
+        f
+        for f in base.glob(_ANALYSIS_YAML_GLOB)
+        if f.is_file() and not f.name.endswith("_config.yaml")
+    ]
+    return sorted(matches, reverse=True)
+
+
 def generate_health_check_report(  # pylint: disable=redefined-outer-name
     results: List[Dict],
     summary: Dict,

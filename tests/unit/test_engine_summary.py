@@ -43,9 +43,12 @@ class TestGetSummary:
         summary = engine.get_summary()
         assert summary["total"] == 5
         assert summary["passed"] == 1
-        assert summary["failed"] == 2
+        # Unified 'failed' definition (review round 2, C28): FAILED
+        # with WARNING severity is a warning finding, not a failure
+        assert summary["failed"] == 1
         assert summary["skipped"] == 1
         assert summary["errors"] == 1
+        assert len(summary["warnings"]) == 1
 
     def test_critical_failures_collected(self):
         engine = RulesEngine()
