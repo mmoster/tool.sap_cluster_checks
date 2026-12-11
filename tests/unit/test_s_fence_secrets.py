@@ -86,3 +86,56 @@ def test_is_secret_key_matches_executor_vocabulary():
         assert executor.is_secret_key(key), f"{key} must count as a secret key"
     for key in ("ipaddr", "login", "ssl", "pcmk_host_map", "port", "ip"):
         assert not executor.is_secret_key(key), f"{key} is not a secret"
+
+
+class TestStonithTypeDiscovery:
+    """C19 (Review Round 2): the stonith-type probe grepped for the
+    legacy 'stonith:' token only - modern pcs prints
+    '(class=stonith type=fence_xvm)' and the probe came up empty, so
+    stonith_type silently disappeared from discovered configs."""
+
+    def _host_with_stonith_output(self, monkeypatch, stonith_config_output):
+        class _Host(SSHDiscoveryMixin):
+            def __init__(self):
+                self.config = SimpleNamespace(clusters={})
+                self.debug = False
+                self.SSH_TIMEOUT = 3
+
+        def fake_run_ssh(target, cmd, user="root", **kwargs):
+            if "pcs stonith status" in cmd:
+                return True, "  * myfence\t(stonith:fence_xvm):  Started node1\n"
+            if "pcs stonith config" in cmd and "grep" in cmd:
+                # simulate the remote pipeline: apply the shipped grep
+                import re as _re
+
+                m = _re.search(r"stonith:[a-z_]+|type=[a-zA-Z0-9_/.-]+", stonith_config_output)
+                return True, (m.group(0) + "\n") if m else ""
+            if "pcs stonith config" in cmd:
+                return True, stonith_config_output
+            return True, ""
+
+        monkeypatch.setattr(executor, "run_ssh", fake_run_ssh)
+        return _Host()
+
+    def test_modern_pcs_type_extracted(self, monkeypatch):
+        host = self._host_with_stonith_output(
+            monkeypatch,
+            "Resource: myfence (class=stonith type=fence_xvm)\n"
+            "  Attributes: myfence-instance_attributes\n"
+            "    ipport=1229\n"
+            "  Operations:\n"
+            "    monitor: myfence-monitor-interval-60s\n",
+        )
+        info = host.discover_hana_info("node1")
+        assert info.get("stonith_type") == "fence_xvm", (
+            "modern pcs (RHEL 9/10, pcs 0.11+) prints class=/type= - the "
+            "legacy 'stonith:' grep found nothing here"
+        )
+
+    def test_legacy_output_still_extracted(self, monkeypatch):
+        host = self._host_with_stonith_output(
+            monkeypatch,
+            " stonith-myfence (stonith:fence_ipmilan): \n",
+        )
+        info = host.discover_hana_info("node1")
+        assert info.get("stonith_type"), "legacy output keeps working"

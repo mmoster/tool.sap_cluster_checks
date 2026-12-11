@@ -304,6 +304,34 @@
   'auto-restart after update' (neither ever existed in the code) are
   replaced by the real behavior: a passive behind-notice, manual
   'git pull', and the menu auto-timeouts that do exist
+- Attribute lines no longer leak across resource blocks in
+  CIBParser.get_resource_config (C18): a non-SAPHana definition line
+  (alien resource, fence clone, group) never reset the capture
+  context, so a foreign clone's clone-max= overwrote the last SAPHana
+  resource's value. Definition lines now delimit the blocks; the
+  missing-own-clone-max case stays missing instead of inheriting one
+- The stonith-type probe understands modern pcs output (C19):
+  '(class=stonith type=fence_xvm)' joins the legacy 'stonith:'
+  token in the grep - stonith_type silently vanished from discovered
+  configs on RHEL 9/10 clusters
+- The primary-VIP name pattern matches real resource names (C30):
+  rsc_vip_<SID>_<INST>_primary, rsc_ip_<SID>... and the classic
+  vip_<SID>_<INST> (whose HDB-segment names the old pure-digits-tail
+  regex never matched either). Non-primary markers (readonly, slave,
+  secondary, ASCS/ERS) never become the primary; first-wins so a
+  suffixed VIP cannot overwrite the primary (TDC primary 124 vs
+  readonly 126)
+- CIBParser.get_nodes is section-aware and junk-free (C31): tokens
+  after ANY ':' became node names - bulleted ' * Node x (1): online,
+  feature set 3.20.1' lines contributed 'online'/'feature'/'3.20.1'
+  (all valid-looking hostnames) and bracketed lists contributed
+  '[' and ']'. The flat, bulleted and bracketed renderings parse by
+  their shapes; only plausible hostnames enter the list
+- The HADR global.ini collection is case-insensitive as designed
+  (C5): the section-prefix filter lowercased nothing, so admin-
+  written [HA_DR_PROVIDER_HANASR] sections were discarded before the
+  validator's case-insensitive lookup could ever see them; keys are
+  stored lowercased so PROVIDER=-style keys validate too
 
 ## v3.0.0 (2026-12-10)
 

@@ -398,8 +398,13 @@ class ConfigExtractor:
         }
         self.config["resources"]["vips"].append(vip_info)
 
-        # Detect SAP HANA VIPs - look for vip_<SID>_<Instance> or vip2_<SID>_<Instance> pattern
-        # Get SID if already detected
+        # Detect SAP HANA VIPs from the resource NAME (C30, review
+        # round 2): real clusters name their VIPs vip_<SID>_<INST>,
+        # rsc_vip_<SID>_<INST>_primary/_readonly, rsc_ip_<SID>... and
+        # vip2_... for the secondary. The old '^vip_<sid>_<digits>$'
+        # regex matched NONE of these (even the classic
+        # 'vip_S4D_HDB00' failed its pure-digits tail) and
+        # sap_hana.virtual_ip was never set on any real cluster.
         sid = self.config["sap_hana"].get("sid", "").lower()
         res_name_lower = resource["name"].lower()
 
@@ -410,10 +415,32 @@ class ConfigExtractor:
             if not sid or sid in res_name_lower:
                 self.config["sap_hana"]["secondary_vip"] = vip_info["ip"]
                 self.config["sap_hana"]["secondary_vip_resource"] = resource["name"]
-        # Primary HANA VIP: vip_<SID> pattern (not vip2, not ascs/ers/pas/aas)
-        elif re.match(r"^vip_[a-z0-9]+_\d+$", res_name_lower):
-            # Pattern: vip_<SID>_<InstanceNumber> - this is a HANA VIP
-            if not sid or sid in res_name_lower:
+            return
+
+        # Primary HANA VIP: a vip_/ip_ name segment, no role markers of
+        # clearly-non-primary IPs (ASCS/ERS/app-server/readonly/secondary)
+        PRIMARY_EXCLUDE_MARKERS = (
+            "ascs",
+            "ers",
+            "pas_",
+            "aas_",
+            "readonly",
+            "slave",
+            "secondary",
+            "_sec",
+        )
+        has_vip_token = re.search(r"(?:^|[._-])(?:vip|ip)[_0-9]", res_name_lower)
+        # If we know SID, the name must reference it (another SID's VIP
+        # never becomes this cluster's primary)
+        sid_matches = not sid or sid.lower() in res_name_lower
+        if (
+            has_vip_token
+            and sid_matches
+            and not any(m in res_name_lower for m in PRIMARY_EXCLUDE_MARKERS)
+        ):
+            # First-wins: pcs prints the primary VIP first; a later
+            # suffixed VIP (e.g. _readonly) must not overwrite it
+            if "virtual_ip" not in self.config["sap_hana"]:
                 self.config["sap_hana"]["virtual_ip"] = vip_info["ip"]
                 self.config["sap_hana"]["vip_resource"] = resource["name"]
 

@@ -303,34 +303,42 @@ class CIBParser:
         for i, line in enumerate(lines):
             stripped = line.strip()
 
-            # Only trigger on Clone:/Resource: definition lines, not on
-            # Meta Attributes/Operations lines that reference the resource name
-            if stripped.startswith("Clone:") and "SAPHana" in line:
-                if "Filesystem" in line:
-                    # SAPHanaFilesystem - stop capturing
+            # Definition lines (Clone:/Resource:/Group:) delimit resource
+            # blocks. Only trigger on Clone:/Resource: definition lines, not
+            # on Meta Attributes/Operations lines that reference the
+            # resource name.
+            if stripped.startswith(("Clone:", "Resource:", "Group:")):
+                is_saphana_block = "SAPHana" in line and "Filesystem" not in stripped
+                if not is_saphana_block:
+                    # C18 (review round 2): a NON-SAPHana definition line
+                    # (alien resource, fence clone, group) ends the
+                    # previous SAPHana block. Without the reset, the
+                    # foreign block's attribute lines - e.g. another
+                    # clone's clone-max - leaked into the last SAPHana
+                    # entry and corrupted its config.
                     current_resource = None
                     current_agent_type = None
-                else:
+                elif stripped.startswith("Clone:"):
                     # Clone definition - set current_resource, type comes later
                     current_resource = stripped.split(":")[1].strip().split()[0]
                     current_agent_type = None
-            elif stripped.startswith("Resource:") and "SAPHana" in line:
-                # Resource definition - get agent type from type= parameter
-                type_match = re.search(r"type=(SAPHana\w*)", line)
-                if type_match and "Filesystem" not in type_match.group(1):
-                    t = type_match.group(1)
-                    if "Topology" in t:
-                        current_agent_type = "SAPHanaTopology"
-                    elif "Controller" in t:
-                        current_agent_type = "SAPHanaController"
-                    else:
-                        current_agent_type = "SAPHana"
-                    # Keep clone name if already set (attributes span both levels)
-                    if current_resource is None:
-                        current_resource = stripped.split(":")[1].strip().split()[0]
-                    # Update agent type on existing entry
-                    if current_resource in result["sap_hana"]:
-                        result["sap_hana"][current_resource]["_agent_type"] = current_agent_type
+                elif stripped.startswith("Resource:"):
+                    # Resource definition - get agent type from type= parameter
+                    type_match = re.search(r"type=(SAPHana\w*)", line)
+                    if type_match and "Filesystem" not in type_match.group(1):
+                        t = type_match.group(1)
+                        if "Topology" in t:
+                            current_agent_type = "SAPHanaTopology"
+                        elif "Controller" in t:
+                            current_agent_type = "SAPHanaController"
+                        else:
+                            current_agent_type = "SAPHana"
+                        # Keep clone name if already set (attributes span both levels)
+                        if current_resource is None:
+                            current_resource = stripped.split(":")[1].strip().split()[0]
+                        # Update agent type on existing entry
+                        if current_resource in result["sap_hana"]:
+                            result["sap_hana"][current_resource]["_agent_type"] = current_agent_type
 
             # Extract key attributes
             if current_resource and "=" in line:
@@ -629,15 +637,43 @@ class CIBParser:
         result["success"] = True
         result["raw_output"] = output
 
-        # Parse node names from various formats
+        # Parse node names, section-aware (C31, review round 2): the
+        # old parser added every token after ANY ':' - bulleted
+        # ' * Node n (1): online, feature set 3.20.1' lines contributed
+        # the state words and feature-set numbers as node names, and
+        # bracketed lists contributed '[' and ']'. Three real shapes:
+        # flat ('Offline: n1 n2'), bulleted crm_mon-style, bracketed.
+        from ..executor import valid_hostname
+
+        seen = set()
+        nodes = []
         for line in output.split("\n"):
-            line = line.strip()
-            # Match patterns like "node1 node2 node3" after Online:/Offline:
-            if ":" in line:
-                parts = line.split(":", 1)
-                if len(parts) == 2:
-                    nodes = parts[1].strip().split()
-                    result["nodes"].extend(nodes)
+            stripped = line.strip()
+            if not stripped:
+                continue
+            # bulleted crm_mon-style: ' * Node <name> (<id>): <state>...'
+            m = re.match(r"\**\s*Node\s+(\S+)\s+\(\d+\):", stripped)
+            if m:
+                name = m.group(1)
+                if valid_hostname(name) and name not in seen:
+                    seen.add(name)
+                    nodes.append(name)
+                continue
+            if ":" not in stripped:
+                continue
+            head, tail = stripped.split(":", 1)
+            # only node-section labels contribute (Online/Standby -
+            # including 'Standby with resource(s) running' - plus
+            # Offline/Maintenance); label-only headers like
+            # 'Pacemaker Nodes:' never carry node names
+            if head.startswith(("Online", "Offline", "Standby", "Maintenance")):
+                for token in tail.split():
+                    token = token.strip("[]()")
+                    if valid_hostname(token) and token not in seen:
+                        seen.add(token)
+                        nodes.append(token)
+
+        result["nodes"] = nodes
 
         return result
 

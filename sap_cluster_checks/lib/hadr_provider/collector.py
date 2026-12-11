@@ -54,7 +54,13 @@ def _parse_ini_sections(text: str) -> Dict[str, Dict[str, str]]:
     """Parse INI-style text into {section_name: {key: value}}.
 
     Only returns sections whose name starts with ``ha_dr_provider_`` or
-    equals ``trace``.
+    equals ``trace``. HANA global.ini section names and keys are
+    case-insensitive (the validator's _ci_get documents that design):
+    the prefix filter lowercases before matching so admin-written
+    uppercase sections like [HA_DR_PROVIDER_HANASR] are collected
+    rather than discarded, and keys are stored lowercased so the
+    validator's lower-case reads (provider, execution_order, ...)
+    always find them (C5, review round 2).
     """
     sections: Dict[str, Dict[str, str]] = {}
     current_section = None
@@ -67,7 +73,7 @@ def _parse_ini_sections(text: str) -> Dict[str, Dict[str, str]]:
         section_match = re.match(r"^\[(.+)\]$", line)
         if section_match:
             name = section_match.group(1).strip()
-            if name.startswith("ha_dr_provider_") or name.lower() == "trace":
+            if name.lower().startswith("ha_dr_provider_") or name.lower() == "trace":
                 current_section = name
                 sections.setdefault(current_section, {})
             else:
@@ -77,7 +83,9 @@ def _parse_ini_sections(text: str) -> Dict[str, Dict[str, str]]:
         if current_section is not None:
             kv_match = re.match(r"^(\S+)\s*=\s*(.*)$", line)
             if kv_match:
-                sections[current_section][kv_match.group(1).strip()] = kv_match.group(2).strip()
+                sections[current_section][kv_match.group(1).strip().lower()] = kv_match.group(
+                    2
+                ).strip()
 
     return sections
 
