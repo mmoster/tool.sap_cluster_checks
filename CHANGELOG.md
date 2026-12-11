@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## v3.1.0 (2026-12-11)
+
+The Review Round 2 program, complete: every correctness finding fixed
+test-first with negative-path pins, the full security and
+error-visibility backlog closed, live-run performance roughly halved
+in wall time, and the architecture extended with the SAP workload seam
+(the ASCS/ERS direction: sap_hana clusters, sap_app application
+clusters, cost-optimized mixed clusters).
 
 ### Added
 
