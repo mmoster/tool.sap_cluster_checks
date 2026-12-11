@@ -527,3 +527,48 @@ class TestRunPcsRealCib:
             "a constraint-section header must render for a CIB with one location constraint"
         )
         assert "prefers node 'node1'" in output
+
+
+class TestMultipleExcludedNodes:
+    """C13 (Review Round 2): constraint sets can exclude MORE than one
+    node from HANA (real scale-outs run 2+ tie-breakers, and restructures
+    leave stale avoids behind). The parsers recorded only the first
+    matching node and broke out of the loop. Plural fields carry them
+    all (data-faithful); the legacy singular fields keep the first."""
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_two_avoided_nodes_both_reported(self, mock_exists, mock_run):
+        output = """Location Constraints:
+  resource pattern '.*SAPHana.*' avoids node 'dc1mm' with score INFINITY
+    resource-discovery=never
+  resource pattern '.*SAPHana.*' avoids node 'dc2mm' with score INFINITY
+    resource-discovery=never
+Colocation Constraints:
+Order Constraints:"""
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_constraints()
+        assert result["majority_makers"] == ["dc1mm", "dc2mm"], (
+            "every node excluded from topology AND controller must be "
+            "collected - the old loop broke after the first"
+        )
+        assert set(result["hana_excluded_nodes"]) == {"dc1mm", "dc2mm"}
+        assert result["majority_maker"] == "dc1mm", "legacy singular keeps the first"
+        assert result["majority_maker_info"]["node"] == "dc1mm"
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_report_summary_exposes_plurals(self, mock_exists, mock_run):
+        output = """Location Constraints:
+  resource pattern '.*SAPHana.*' avoids node 'dc1mm' with score INFINITY
+  resource pattern '.*SAPHana.*' avoids node 'dc2mm' with score INFINITY
+Colocation Constraints:
+Order Constraints:"""
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        summary_keys = parser.get_report_summary()
+        assert summary_keys["majority_makers"] == ["dc1mm", "dc2mm"]
+        assert set(summary_keys["hana_excluded_nodes"]) == {"dc1mm", "dc2mm"}

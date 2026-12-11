@@ -149,9 +149,12 @@ def extract_cluster_config(check, cluster_name: str = None) -> dict:
             "ssl_insecure": stonith.get("ssl_insecure", ""),
         }
 
-        # Majority maker
+        # Majority maker(s) - plural data-faithful (review round 2, C13);
+        # consumers filter by cluster membership before reporting
         if constraints.get("majority_maker"):
             result["majority_maker"] = constraints["majority_maker"]
+        if constraints.get("majority_makers"):
+            result["majority_makers"] = constraints["majority_makers"]
 
     # Per-node hardware (collected separately above - not part of the
     # ConfigExtractor output). Union: live hardware from the discovery

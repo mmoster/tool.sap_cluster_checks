@@ -833,6 +833,7 @@ class SSHDiscoveryMixin:
             # Stopped cluster: extract from cib.xml (same logic as SOSreport)
             # First try to copy cib.xml from remote and parse locally
             print("  Extracting configuration from cib.xml (cluster stopped)...")
+            tmp_path = None
             try:
                 import tempfile
 
@@ -849,55 +850,42 @@ class SSHDiscoveryMixin:
                 )
                 if success:
                     # Parse the cib.xml
-                    from ..lib.cib_parser import CIBParser
+                    from ..lib.cib_parser import (
+                        CIBParser,
+                        sap_hana_info_from_resource_config,
+                    )
 
                     parser = CIBParser.from_file(tmp_path)
                     if parser and parser.is_available():
                         cib_config = parser.get_resource_config()
                         if cib_config.get("success"):
-                            hana_cfg = cib_config.get("sap_hana", {})
-                            if hana_cfg:
-                                hana_info["sid"] = hana_cfg.get("sid")
-                                hana_info["instance_number"] = hana_cfg.get("instance_number")
-                                hana_info["resource_name"] = hana_cfg.get("resource_name")
-                                hana_info["resource_type"] = hana_cfg.get("resource_type")
-                                attrs = hana_cfg.get("attributes", {})
-                                if attrs.get("AUTOMATED_REGISTER"):
-                                    hana_info["automated_register"] = (
-                                        attrs["AUTOMATED_REGISTER"].lower() == "true"
-                                    )
-                                if attrs.get("PREFER_SITE_TAKEOVER"):
-                                    hana_info["prefer_site_takeover"] = (
-                                        attrs["PREFER_SITE_TAKEOVER"].lower() == "true"
-                                    )
-                                if attrs.get("DUPLICATE_PRIMARY_TIMEOUT"):
-                                    try:
-                                        hana_info["duplicate_primary_timeout"] = int(
-                                            attrs["DUPLICATE_PRIMARY_TIMEOUT"]
-                                        )
-                                    except ValueError:
-                                        pass
+                            # Shared consumer mapping (review round 2,
+                            # C15): this path once consumed a flat
+                            # 'sid'/'attributes' shape the producer never
+                            # emits and silently extracted nothing.
+                            hana_info.update(sap_hana_info_from_resource_config(cib_config))
 
                         # Get STONITH
                         stonith_config = parser.get_stonith()
                         if stonith_config.get("devices"):
                             hana_info["stonith_device"] = stonith_config["devices"][0]
 
-                        # Get VIPs from resource config
-                        if cib_config.get("vips"):
-                            vips = cib_config["vips"]
-                            if vips:
-                                hana_info["virtual_ip"] = vips[0].get("ip")
-                                hana_info["vip_resource"] = vips[0].get("name")
-                                if len(vips) > 1:
-                                    hana_info["secondary_vip"] = vips[1].get("ip")
-
-                # Clean up temp file
-                os.unlink(tmp_path)
+                        # VIPs are NOT available from get_resource_config
+                        # (no vips key in the producer form); the
+                        # pcs-config based VIP extraction only exists in
+                        # sosreport mode.
             except Exception as e:
                 logger.warning("Could not extract cib.xml config: %s", e)
                 # Fall back to discover_hana_info which may get partial info
                 hana_info = self.discover_hana_info(seed_host, ssh_user, cluster_nodes)
+            finally:
+                # Always remove the scp'd cib.xml - it lives in /tmp and
+                # carries the cluster's fence configuration
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
 
         if hana_info:
             sid = hana_info.get("sid", "")

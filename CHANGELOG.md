@@ -109,6 +109,26 @@
   cluster_retry_if continued). When every node is degraded, the first
   degraded result reports - never a misleading 'No accessible node'
   skip (review round 2, C8)
+- The stopped-cluster seed-host discovery actually extracts HANA
+  configuration from the scp'd cib.xml again: the remote path in
+  ssh_discovery consumed a flat 'sid'/'attributes' shape (plus a 'vips'
+  key) that CIBParser.get_resource_config never produced, so it
+  silently extracted nothing while its unit test - whose fake encoded
+  the broken shape - kept passing. The consumer mapping now lives once
+  in cib_parser (sap_hana_info_from_resource_config) and is shared
+  with extract_cluster_config_from_cib so the shapes cannot drift
+  again; the un-masked test fake mirrors the real producer form
+  (verified against a real TDC cib.xml render). The scp'd cib.xml is
+  also removed in a finally block now - it sits in /tmp and carries the
+  cluster's fence configuration (review round 2, C15)
+- More than one HANA-excluded node no longer falls through: both
+  parsers collect plural hana_excluded_nodes / majority_makers fields
+  (the old loops stopped at the first match), the report assembly
+  consumes the plurals but filters stale avoidance constraints of
+  removed nodes by cluster membership - the ndc restructure still
+  avoids the removed ndc2hana03, which must not surface as a phantom
+  majority maker. Legacy singular fields keep the first entry
+  (review round 2, C13)
 
 ## v3.0.0 (2026-12-10)
 
