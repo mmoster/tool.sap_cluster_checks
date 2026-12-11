@@ -23,10 +23,30 @@ Usage:
 Requires: pcs package installed locally (dnf install pcs)
 """
 
+import re
 import subprocess
 import shutil
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
+
+
+def pcs_selector_covers(selector: str, marker: str, is_pattern: bool) -> bool:
+    """Does a constraint's selector cover a resource matching `marker`?
+
+    Shared by CIBParser.get_constraints and ConfigExtractor's constraint
+    parsing so both apply identical selector semantics. Named constraints
+    use substring matching; pattern constraints are regexes tested against
+    the marker. Markers use the truncated ANGI forms (SAPHanaTop/
+    SAPHanaCon/SAPHanaFil) which are prefixes of the full agent names, so
+    both truncated (16-char Pacemaker resource name limit) and full names
+    match.
+    """
+    if is_pattern:
+        try:
+            return bool(re.search(selector, marker))
+        except re.error:
+            return False
+    return marker in selector
 
 
 class CIBParser:
@@ -142,11 +162,16 @@ class CIBParser:
         argv = ["pcs", "-f", str(self.cib_path)] + subcommand.split()
 
         try:
+            # capture_output captures stdout AND stderr; passing an
+            # explicit stderr= alongside it raises ValueError in
+            # subprocess.run, which made every real (unmocked) pcs call
+            # fail with "stdout and stderr arguments may not be used with
+            # capture_output" (found verifying the C1 fix against real TDC
+            # sosreports, 2026-12-11 - mocked tests never execute this).
             result = subprocess.run(
                 argv,
                 capture_output=True,
                 text=True,
-                stderr=subprocess.DEVNULL,
                 timeout=30,
                 check=False,
             )
@@ -336,13 +361,31 @@ class CIBParser:
         for line in output.split("\n"):
             line_stripped = line.strip()
 
-            # Detect sections
+            # Detect sections. pcs 0.11+ prints 'Order Constraints:',
+            # pcs <= 0.10 prints 'Ordering Constraints:' - both spellings
+            # are accepted (C1, Review Round 2). This parser re-renders
+            # cib.xml through the locally installed pcs, so the spelling
+            # follows the workstation's pcs version, not the cluster's.
             if line_stripped.startswith("Location Constraints:"):
                 current_section = "location"
             elif line_stripped.startswith("Colocation Constraints:"):
                 current_section = "colocation"
-            elif line_stripped.startswith("Ordering Constraints:"):
+            elif line_stripped.startswith(("Ordering Constraints:", "Order Constraints:")):
                 current_section = "order"
+            elif (
+                current_section
+                and line
+                and not line[0].isspace()
+                and "=" not in line_stripped
+                and ":" in line_stripped
+            ):
+                # Any other unindented top-level header ('Ticket
+                # Constraints:' in the pcs constraint renderer; 'Alerts:',
+                # 'Resources Defaults:', 'Cluster Properties:' when a full
+                # 'pcs config' dump reaches this parser) ends the current
+                # constraint section. Constraint lines are always indented
+                # and carry no bare ':' part, so they never hit this.
+                current_section = None
             elif line_stripped and current_section:
                 # Add to appropriate section
                 if current_section == "location":
@@ -395,18 +438,10 @@ class CIBParser:
 
                     def _covers(marker):
                         """Does this constraint's selector cover a resource
-                        matching the marker? Named constraints use substring
-                        matching; pattern constraints are regexes tested
-                        against the marker. Markers use the truncated ANGI
-                        forms (SAPHanaTop/SAPHanaCon/SAPHanaFil) which are
-                        prefixes of the full agent names, so both truncated
-                        (16-char Pacemaker limit) and full names match."""
-                        if is_pattern:
-                            try:
-                                return bool(re.search(selector, marker))
-                            except re.error:
-                                return False
-                        return marker in selector
+                        matching the marker? Semantics shared with
+                        ConfigExtractor via pcs_selector_covers (see its
+                        docstring for the truncation and pattern rules)."""
+                        return pcs_selector_covers(selector, marker, is_pattern)
 
                     # Check if this is a SAPHanaTopology constraint
                     if _covers("SAPHanaTop"):

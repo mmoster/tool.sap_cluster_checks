@@ -425,3 +425,105 @@ Ordering Constraints:"""
 
         result = parser.get_constraints()
         assert result["majority_maker"] is None
+
+
+class TestConstraintSectionHeaders:
+    """C1 (Review Round 2): pcs 0.11+ prints 'Order Constraints:', and
+    output containing further sections after the constraints ('Ticket
+    Constraints:' in the RHEL 8 pcs renderer, 'Alerts:'/'Resources
+    Defaults:'/'Cluster Properties:' in full 'pcs config' dumps) must
+    not leak into the colocation list."""
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_order_constraints_header_modern_spelling(self, mock_exists, mock_run):
+        output = """Location Constraints:
+Colocation Constraints:
+  Started resource 'rsc_vip_primary' with Promoted resource 'cln_SAPHanaCon_HDB00' (id: colocation-1)
+Order Constraints:
+  start resource 'cln_SAPHanaTop_S4D_HDB00' then start resource 'cln_SAPHanaCon_S4D_HDB00' (id: order-1)
+    symmetrical=0"""
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_constraints()
+        order_text = "\n".join(result["order"])
+        assert "start resource 'cln_SAPHanaTop_S4D_HDB00'" in order_text, (
+            "pcs 0.11+ prints 'Order Constraints:' - it must open the "
+            "order list, not stay in colocation"
+        )
+        colocation_text = "\n".join(result["colocation"])
+        assert "start resource" not in colocation_text, (
+            "with the modern header unmatched, order constraints "
+            "currently leak into the colocation list"
+        )
+
+    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
+    def test_ticket_constraints_section_stops_colocation(self, mock_exists, mock_run):
+        # RHEL 8 pcs renderer (syz/ANL corpus): sections run Location,
+        # Ordering, Colocation, Ticket
+        output = """Location Constraints:
+Ordering Constraints:
+Colocation Constraints:
+  Started resource 'rsc_a' with resource 'rsc_b' (id: colo-1)
+Ticket Constraints:
+  rsc_b loses ticket 't1' (id: ticket-1)"""
+        mock_run.return_value = _mock_run(output)
+        parser = _make_parser(pcs_available=True)
+
+        result = parser.get_constraints()
+        colocation_text = "\n".join(result["colocation"])
+        assert "rsc_a" in colocation_text
+        assert "ticket" not in colocation_text.lower(), (
+            "'Ticket Constraints:' is a separate section - its content "
+            "must not land in the colocation list"
+        )
+
+
+class TestRunPcsRealCib:
+    """Integration test (requires the pcs binary): _run_pcs must succeed
+    against a real cib.xml. Found while verifying the C1 fix against real
+    TDC sosreports (2026-12-11): capture_output=True combined with
+    stderr=subprocess.DEVNULL raises ValueError on every unmocked call,
+    so the whole CIBParser was failing against real input - mocked tests
+    never noticed."""
+
+    def test_run_pcs_succeeds_against_real_cib(self, tmp_path):
+        import shutil as _shutil
+
+        if not _shutil.which("pcs"):
+            import pytest
+
+            pytest.skip("pcs binary not available")
+
+        # A CIB with one location constraint; modern pcs renders empty
+        # sections completely blank, so the constraint is needed to prove
+        # real output flows through _run_pcs
+        cib = tmp_path / "cib.xml"
+        cib.write_text(
+            "<cib crm_feature_set='3.6.0' validate-with='pacemaker-3.6' "
+            "epoch='1' num_updates='0' admin_epoch='0'>"
+            "<configuration><crm_config/><nodes/>"
+            "<resources>"
+            "<primitive id='dummy' class='ocf' provider='heartbeat' type='Dummy'>"
+            "<operations>"
+            "<op id='dummy-monitor' name='monitor' interval='60s'/>"
+            "</operations></primitive>"
+            "</resources>"
+            "<constraints>"
+            "<rsc_location id='loc-1' rsc='dummy' node='node1' score='INFINITY'/>"
+            "</constraints>"
+            "</configuration><status/></cib>"
+        )
+        parser = _make_parser(str(cib), pcs_available=True)
+        # _make_parser patches shutil.which inside cib_parser; restore the
+        # real check for this integration test
+        parser._pcs_available = _shutil.which("pcs") is not None
+
+        success, output = parser._run_pcs("constraint", "constraints")
+        assert success, f"pcs -f cib.xml constraint must succeed, got: {output!r}"
+        assert "Location Constraints:" in output, (
+            "a constraint-section header must render for a CIB with one location constraint"
+        )
+        assert "prefers node 'node1'" in output

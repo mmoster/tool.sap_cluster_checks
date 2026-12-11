@@ -1,0 +1,98 @@
+Cluster Name: hana_scaleout_cluster
+Corosync Nodes:
+ tdc1hana01 tdc1hana02 tdc1hana03 tdc2hana01 tdc2hana02 tdc2hana03 tdcmm01
+Pacemaker Nodes:
+ tdc1hana01 tdc1hana02 tdc1hana03 tdc2hana01 tdc2hana02 tdc2hana03 tdcmm01
+
+Resources:
+  Resource: rsc_vip_S4D_HDB00_primary (class=ocf provider=heartbeat type=IPaddr2)
+    Attributes: rsc_vip_S4D_HDB00_primary-instance_attributes
+      cidr_netmask=24
+      ip=192.168.100.124
+      nic=enp1s0
+    Operations:
+      monitor: rsc_vip_S4D_HDB00_primary-monitor-interval-10s
+        interval=10s timeout=20s
+  Resource: rsc_vip_S4D_HDB00_readonly (class=ocf provider=heartbeat type=IPaddr2)
+    Attributes: rsc_vip_S4D_HDB00_readonly-instance_attributes
+      cidr_netmask=32
+      ip=192.168.100.126
+      nic=enp1s0
+    Meta Attributes: rsc_vip_S4D_HDB00_readonly-meta_attributes
+      target-role=Stopped
+    Operations:
+      monitor: rsc_vip_S4D_HDB00_readonly-monitor-interval-10s
+        interval=10s timeout=20s
+  Clone: cln_SAPHanaTop_S4D_HDB00
+    Meta Attributes: cln_SAPHanaTop_S4D_HDB00-meta_attributes
+      clone-max=6
+      clone-node-max=1
+      interleave=true
+    Resource: rsc_SAPHanaTop_S4D_HDB00 (class=ocf provider=heartbeat type=SAPHanaTopology)
+      Attributes: rsc_SAPHanaTop_S4D_HDB00-instance_attributes
+        InstanceNumber=00
+        SID=S4D
+      Operations:
+        monitor: rsc_SAPHanaTop_S4D_HDB00-monitor-interval-30
+          interval=30 timeout=300
+  Clone: cln_SAPHanaCon_S4D_HDB00
+    Meta Attributes: cln_SAPHanaCon_S4D_HDB00-meta_attributes
+      clone-max=6
+      clone-node-max=1
+      interleave=true
+      promotable=true
+    Resource: rsc_SAPHanaCon_S4D_HDB00 (class=ocf provider=heartbeat type=SAPHanaController)
+      Attributes: rsc_SAPHanaCon_S4D_HDB00-instance_attributes
+        AUTOMATED_REGISTER=false
+        DUPLICATE_PRIMARY_TIMEOUT=7200
+        InstanceNumber=00
+        PREFER_SITE_TAKEOVER=true
+        SID=S4D
+      Meta Attributes: rsc_SAPHanaCon_S4D_HDB00-meta_attributes
+        priority=100
+      Operations:
+        monitor: rsc_SAPHanaCon_S4D_HDB00-monitor-interval-61
+          interval=61 timeout=700
+
+Location Constraints:
+  resource pattern '.*SAPHana.*' avoids node 'tdcmm01' with score INFINITY (id: avoid-tdcmm01)
+    resource-discovery=never
+  resource pattern '.*vip_.*' avoids node 'tdcmm01' with score INFINITY (id: avoid-vip-tdcmm01)
+    resource-discovery=never
+Colocation Constraints:
+  Started resource 'rsc_vip_S4D_HDB00_primary' with Promoted resource 'cln_SAPHanaCon_S4D_HDB00' (id: colocation-rsc_vip_S4D_HDB00_primary-cln_SAPHanaCon_S4D_HDB00-2000)
+    score=2000
+Order Constraints:
+  start resource 'cln_SAPHanaTop_S4D_HDB00' then start resource 'cln_SAPHanaCon_S4D_HDB00' (id: order-cln_SAPHanaTop_S4D_HDB00-cln_SAPHanaCon_S4D_HDB00-mandatory)
+    symmetrical=0
+
+Alerts:
+  Alert: alert-hana-1
+    Path: /usr/bin/SAPHanaSR-alert-fencing
+    Receives:
+      nodes
+      fencing
+    Attributes: alert-hana-1-instance_attributes
+      alert_uptime_threshold=300
+
+Resources Defaults:
+  Meta Attrs: rsc_defaults-meta_attributes
+    migration-threshold=5000 (id: rsc_defaults-meta_attributes-migration-threshold)
+    resource-stickiness=1000 (id: rsc_defaults-meta_attributes-resource-stickiness)
+
+Operations Defaults:
+  Meta Attrs: op_defaults-meta_attributes
+    record-pending=true (id: op_defaults-meta_attributes-record-pending)
+    timeout=600 (id: op_defaults-meta_attributes-timeout)
+
+Cluster Properties: cib-bootstrap-options
+  cluster-infrastructure=corosync
+  cluster-name=hana_scaleout_cluster
+  dc-version=3.0.1-5.el10_2.1-ff52770
+  fencing-watchdog-timeout=0
+  have-watchdog=false
+  last-lrm-refresh=1796034138
+  maintenance-mode=false
+  priority-fencing-delay=30
+  stonith-enabled=True
+  stonith-timeout=90
