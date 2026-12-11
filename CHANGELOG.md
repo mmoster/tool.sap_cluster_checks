@@ -444,6 +444,23 @@
   new subprocesses, works live and offline. Full ASCS/ERS check suite
   is follow-up work; the extension map (comparison table, rule set
   proposal, RHEL-doc references) is docs/sap-app-cluster-architecture.md
+- Tautological tests pin real behavior (T5): the resource-state
+  display assertions re-implemented the production replace() on
+  literals - they now call the extracted format_resource_state
+  formatter (with None->unknown and unknown-enum robustness negatives);
+  the clone_max partial-config and empty-string tests asserted
+  'status in (PASSED, FAILED)', which matched whatever happened to
+  come out - they now pin PASSED exactly and the FAILED-undeterminable
+  outcome (the honest C25 result the membership assertion masked)
+- tests/unit/conftest.py ends the mini-harness duplication (T8/T10):
+  shared ssh_mock_host / sos_mock_host factories replace the
+  hand-rolled _Host classes in three test modules, and the last
+  sys.path hack (a sibling-constant import that pyproject's pythonpath
+  already covers) is gone - no test manipulates sys.path anymore
+- Synthetic test fixtures verified to RFC1918-only addresses (T9):
+  real hostnames and IPs appear solely in the intentionally-captured
+  replay corpora (their whole value); no synthetic test leaks lab
+  addresses
 
 ## v3.0.0 (2026-12-10)
 

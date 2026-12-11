@@ -18,13 +18,9 @@ from sap_cluster_checks.rules.engine import (
     RulesEngine,
 )
 
+# T8/T10 (review round 2): sibling import via the pyproject pythonpath -
+# the old sys.path.insert hack was never needed
 from test_engine_fallback import QUORUMTOOL_OUTPUT  # real captured shape
-
-# unittest-style import of a sibling helper module (pytest rootdir import)
-import sys  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).parent))
 
 
 def _engine_and_rule():
