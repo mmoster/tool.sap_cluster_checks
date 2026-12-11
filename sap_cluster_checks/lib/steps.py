@@ -299,7 +299,9 @@ def run_step(check, step_name: str) -> bool:
 
         check._debug_print(f"Phase {phase.phase} checks: {[r.check_id for r in rules_to_run]}")
 
-        # Run checks (parallel or sequential)
+        # Run checks through the thread-pool executor (M6, review
+        # round 2: the old comment claimed a sequential fallback mode
+        # that never existed in the code)
         spinner_msg = f"Running {len(rules_to_run)} {step_display.lower()} checks"
         if step_name == "sap" and phase.phase == 1:
             spinner_msg = "Checking if SAP HANA is installed"
@@ -974,6 +976,23 @@ INSTALL_STEP_KEYS = [
 from .install_checks import evaluate_install_steps  # noqa: E402  # pylint: disable=wrong-import-position
 
 
+def results_count_line(check_results: list) -> str:
+    """One-line counts of the run's results - THE same definition as the
+    summary section and the report (M7, review round 2): the second
+    summary in the run output used to re-count with its own filter
+    (every FAILED status) and could disagree with the summary printed
+    right before it; WARNING-severity findings get their own slot.
+    """
+    counts = summarize_check_results(check_results)
+    line = (
+        f"PASSED: {counts['passed']:3d}  FAILED: {counts['failed']:3d}"
+        f"  SKIPPED: {counts['skipped']:3d}  ERROR: {counts['errors']:3d}"
+    )
+    if counts["warning_count"]:
+        line += f"  WARN: {counts['warning_count']:3d}"
+    return line
+
+
 def summarize_check_results(results: list) -> dict:
     """Pure: summary counts from check result objects (or anything with
     .status/.severity).
@@ -1137,22 +1156,16 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                         print(f"  ({r.message})")
                     break
 
-    # Show health check results summary
+    # Show health check results summary - the SAME count definition as
+    # the summary section and the report (M7, review round 2)
     if check.check_results:
         all_results = check.check_results
-        passed = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.PASSED]
-        failed_checks = [
-            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.FAILED
-        ]
-        skipped = [
-            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
-        ]
-        errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]
-
+        # All FAILED results for the maintenance-mode branch below,
+        # from the shared summary definition (no second ad-hoc filter)
+        m_counts = summarize_check_results(all_results)
+        failed_checks = m_counts["critical_failures"] + m_counts["warnings"]
         print("\nHealth Check Results:")
-        print(
-            f"  PASSED:  {len(passed):3d}  FAILED: {len(failed_checks):3d}  SKIPPED: {len(skipped):3d}  ERROR: {len(errors):3d}"
-        )
+        print(f"  {results_count_line(check.check_results)}")
 
         # Show data source information
         if check.rules_engine:

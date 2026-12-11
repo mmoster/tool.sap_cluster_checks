@@ -366,6 +366,34 @@
   own packaging, not a user resource - no longer listed. former_results
   also recognize the writer's '{YYYYMMDD_HHMMSS}_{cluster}.yaml'
   analysis naming (C34 alignment) alongside the legacy name
+- The 'Health Check Results' line comes from the same summary
+  definition as everything else (M7): one run printed three
+  independently computed summaries, and the second one re-counted
+  with its own filter (every FAILED status), disagreeing with the
+  summary printed right before it. results_count_line shares
+  summarize_check_results and gives WARNING-severity findings their
+  own slot; the maintenance-mode branch derives its list from the
+  same counts
+- Dead code removed (M2): the RuleDefinition 'requires' field (no
+  schema key, no YAML rule used it, no consumer enforced it), the
+  unreachable TimeoutExpired handler in _run_sos_cmd (the executor
+  turns timeouts into (False, reason) itself), the month-stale
+  'TODO: Add CHK_*.yaml rules' comment over a 22-rule directory, and
+  the never-filled 'operations' list in resource dicts (the
+  Operations: section steering stays - it stops operation lines
+  polluting the instance attributes)
+- The sos-extensions probe key 'sos_extras_installed' is renamed
+  sos_installed (M8): it checks the BASE sos package with
+  'rpm -q sos' - 'sos-extras' is not a package, extras.d is a
+  deployed config directory. Note: the whole sos-extensions trio
+  (check/configure/remove) has no callers in the live flow and
+  awaits an explicit keep-or-remove decision
+- The README's PDF color recipe describes the real mechanism (M5):
+  the documented 'PdfColors = RedHatColors / NeutralColors' aliases
+  never existed - the colors live in the PdfColors class in
+  report/theme.py and editing a value takes effect everywhere
+- The 'parallel or sequential' comment over the thread-pool
+  executor claimed a sequential mode that never existed (M6)
 
 ## v3.0.0 (2026-12-10)
 

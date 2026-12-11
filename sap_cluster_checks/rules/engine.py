@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import shlex
-import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import Enum
@@ -79,7 +78,6 @@ class RuleDefinition:
     parser: Dict[str, Any] = None
     validation_logic: Dict[str, Any] = None
     topology_filter: Any = None  # str, list of str, or None (all topologies)
-    requires: str = None  # Check ID that must pass before this check runs
     raw_yaml: Dict[str, Any] = None
 
     def __post_init__(self):
@@ -106,7 +104,6 @@ def get_rhel_major(access_config, default=9):
 class RulesEngine:
     """Engine for loading and executing health check rules."""
 
-    # TODO: Add CHK_*.yaml health check rules to this directory
     DEFAULT_RULES_PATH = str(Path(__file__).parent / "health_checks")
     CMD_TIMEOUT = 15  # Reduced from 30 to avoid long waits
     MAX_WORKERS = 5
@@ -403,7 +400,6 @@ class RulesEngine:
                     parser=data.get("parser", {}),
                     validation_logic=data.get("validation_logic", {}),
                     topology_filter=data.get("topology_filter"),
-                    requires=data.get("requires"),
                     raw_yaml=data,
                 )
                 self.rules.append(rule)
@@ -619,13 +615,13 @@ class RulesEngine:
         # clean paths unchanged and quotes paths with spaces/metacharacters.
         full_cmd = sos_cmd.replace("{file}", shlex.quote(file_path))
 
-        # Execute locally (trusted pipeline through the unified executor)
+        # Execute locally (trusted pipeline through the unified executor;
+        # its internal error boundary turns timeouts and failures into
+        # (False, reason) tuples - no outer timeout handler needed)
         try:
             from .. import executor
 
             return executor.run_local_shell(full_cmd, timeout=self.CMD_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return False, f"Command timed out after {self.CMD_TIMEOUT}s"
         except Exception as e:
             return False, str(e)
 
