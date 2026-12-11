@@ -145,6 +145,23 @@ class RulesEngine:
         self._non_hana_nodes: set = set()
         # Nodes in standby (from CHK_NODE_STATUS)
         self._standby_nodes: set = set()
+        # P3: cached CIB resource summary - none until first successful
+        # parse; invalidated on rerun and on access-config changes
+        self._resources_config_cache: Optional[Dict[str, Any]] = None
+        # P1: cached preflight availability probes, keyed
+        # (node, method, user, command); cleared on rerun (reset_run_state)
+        self._command_probe_cache: Dict[Tuple, bool] = {}
+
+    def set_access_config(self, access_config: dict):
+        """Refresh the access snapshot AND invalidate the resource cache.
+
+        Called by load_rules_engine when an interactive-menu rerun
+        reuses the engine: the fresh discovery may see new sosreport
+        paths, so the cached CIB summary belongs to the old world
+        (review round 2, C14/P3).
+        """
+        self.access_config = access_config or {}
+        self._resources_config_cache = None
 
     def reset_run_state(self):
         """Clear all per-run state for a fresh analysis on this instance.
@@ -166,6 +183,8 @@ class RulesEngine:
         self._detected_topology = None
         self._non_hana_nodes = set()
         self._standby_nodes = set()
+        self._resources_config_cache = None
+        self._command_probe_cache = {}
 
     def set_hana_resource_state(self, state: str):
         """Set the HANA resource state detected by CHK_RESOURCE_STATUS."""
@@ -315,8 +334,16 @@ class RulesEngine:
         - SOSreport directory
         - Live system (if cluster stopped but cib.xml exists)
 
-        Returns dict with report summary from CIBParser.
+        P3 (review round 2): the result is cached for the run - every
+        caller (report builder, steps, per-rule hana_nodes_only paths)
+        used to re-run 6-7 'pcs -f cib' subprocesses for the SAME cib
+        (~25 subprocesses per run). Failures ('available': False) stay
+        uncached so a cib appearing later is still picked up; the cache
+        is invalidated by reset_run_state (rerun) and set_access_config.
         """
+        if self._resources_config_cache is not None:
+            return self._resources_config_cache
+
         # Find cib.xml from sosreport or live system
         nodes = self.access_config.get("nodes", {})
         parser = None
@@ -338,7 +365,10 @@ class RulesEngine:
             return {"available": False}
 
         # Use unified parser to get report summary
-        return parser.get_report_summary()
+        summary = parser.get_report_summary()
+        if summary.get("available"):
+            self._resources_config_cache = summary
+        return summary
 
     def load_rules(self) -> List[RuleDefinition]:
         """Load all CHK_*.yaml rule files."""
@@ -452,7 +482,12 @@ class RulesEngine:
         return None  # Command cannot be transformed
 
     def _execute_command_raw(
-        self, cmd: str, node: str = None, method: str = "ssh", user: str = None
+        self,
+        cmd: str,
+        node: str = None,
+        method: str = "ssh",
+        user: str = None,
+        timeout: int = None,
     ) -> Tuple[bool, str]:
         """Execute a command without fallback logic (internal use).
 
@@ -460,27 +495,39 @@ class RulesEngine:
         no local shell). The local methods run tool-authored commands
         (rule YAML, discovery strings) through executor.run_local_shell -
         the documented exception for pipelines that must run locally.
+        `timeout` (seconds, P5) overrides the engine-wide CMD_TIMEOUT -
+        None keeps the default.
         """
+        effective_timeout = timeout if timeout is not None else self.CMD_TIMEOUT
         try:
             if node and method == "ssh":
                 ssh_user = user or os.environ.get("USER", "root")
                 # executor.run_ssh passes the command verbatim as a single
                 # argv element (no quote escaping) and prefixes 'sudo ' for
                 # non-root users, matching the previous behavior here
-                return executor.run_ssh(node, cmd, user=ssh_user, timeout=self.CMD_TIMEOUT)
+                return executor.run_ssh(node, cmd, user=ssh_user, timeout=effective_timeout)
             if node and method == "ansible":
-                return executor.run_ansible(node, cmd, timeout=self.CMD_TIMEOUT)
+                return executor.run_ansible(node, cmd, timeout=effective_timeout)
             # local method (and anything without a node): trusted,
             # tool-authored commands
-            return executor.run_local_shell(cmd, timeout=self.CMD_TIMEOUT)
+            return executor.run_local_shell(cmd, timeout=effective_timeout)
         except Exception as e:
             return False, str(e)
 
     def _execute_command(
-        self, cmd: str, node: str = None, method: str = "ssh", user: str = None
+        self,
+        cmd: str,
+        node: str = None,
+        method: str = "ssh",
+        user: str = None,
+        timeout: int = None,
     ) -> Tuple[bool, str]:
         """Execute a command locally, via SSH, or via Ansible.
-        Uses pcs -f cib.xml if cluster is not running but cib.xml exists."""
+        Uses pcs -f cib.xml if cluster is not running but cib.xml exists.
+        `timeout` (seconds, P5) overrides the engine-wide CMD_TIMEOUT -
+        None keeps the default."""
+        effective_timeout = timeout if timeout is not None else self.CMD_TIMEOUT
+
         # For pcs commands, pre-check if cluster is running
         # If not running but cib.xml exists, use -f cib.xml from the start
         if "pcs " in cmd and node:
@@ -490,10 +537,12 @@ class RulesEngine:
                 # Transform pcs command to use -f cib.xml
                 transformed_cmd = self._transform_pcs_for_cib(cmd)
                 if transformed_cmd:
-                    return self._execute_command_raw(transformed_cmd, node, method, user)
+                    return self._execute_command_raw(
+                        transformed_cmd, node, method, user, timeout=effective_timeout
+                    )
 
         # Execute the original command
-        return self._execute_command_raw(cmd, node, method, user)
+        return self._execute_command_raw(cmd, node, method, user, timeout=effective_timeout)
 
     def _sosreport_dir_for_node(self, sos_base: Path, node: str) -> Optional[Path]:
         """Resolve the sosreport directory for `node` under `sos_base`.
@@ -1465,12 +1514,35 @@ class RulesEngine:
             if cmd_name in builtins or cmd_name.startswith("/"):
                 return True, "builtin/path"
 
-            # Check if command exists (locally or on remote node)
+            # Check if command exists (locally or on remote node).
+            # P1 (review round 2): probe results are cached per run,
+            # keyed (node, method, user, command) like _cluster_running
+            # - every rule used to re-open an SSH session for the same
+            # probe. MISS results are cached too: a remote command's
+            # availability does not change mid-run, and the misses are
+            # exactly the repeated per-rule cost. Cleared by
+            # reset_run_state (C14).
+            probe_key = (node, method, user, cmd_name)
+            if probe_key in self._command_probe_cache:
+                cached = self._command_probe_cache[probe_key]
+                return (
+                    (True, f"{cmd_name} available")
+                    if cached
+                    else (
+                        False,
+                        f"Commands not found on {node}: {cmd_name}",
+                    )
+                )
+
             check_cmd = f"command -v {cmd_name} >/dev/null 2>&1 && echo 'OK' || echo 'MISSING'"
             success, output = self._execute_command(check_cmd, node, method, user)
 
             if success and "OK" in output:
+                self._command_probe_cache[probe_key] = True
                 return True, f"{cmd_name} available"
+            if success:
+                # echo MISSING - the probe answered; the command is absent
+                self._command_probe_cache[probe_key] = False
 
         # If we get here, either all commands were builtins (which is fine) or none were found
         all_cmds = [extract_cmd_name(p) for p in fallback_parts if extract_cmd_name(p)]
@@ -1632,7 +1704,19 @@ class RulesEngine:
                         )
 
             if not data_collected:
-                success, output = self._execute_command(cmd, node, method, user)
+                # P5 (review round 2): an optional per-rule timeout in
+                # source_definitions replaces the global CMD_TIMEOUT for
+                # this rule's collection; the whole SSH session is what
+                # it bounds. Rules without the key keep the existing
+                # call shape (keyword-free), so monkeypatched executors
+                # in tests keep working.
+                rule_timeout = rule.source_definitions.get("timeout")
+                if rule_timeout is not None:
+                    success, output = self._execute_command(
+                        cmd, node, method, user, timeout=rule_timeout
+                    )
+                else:
+                    success, output = self._execute_command(cmd, node, method, user)
                 self._record_method(node, method)
                 if not success:
                     # Live collection failed - the archive is the fallback

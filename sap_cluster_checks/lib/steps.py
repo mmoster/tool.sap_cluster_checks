@@ -141,10 +141,11 @@ def load_rules_engine(check):
     else:
         # Reused engine (interactive menu rerun): refresh the access
         # snapshot - a rerun's discovery may have found new sosreport
-        # paths. Run state is cleared separately by
-        # check.reset_run_state() (review round 2, C14).
+        # paths, so the cached CIB resource summary is invalidated too.
+        # Run state is cleared separately by check.reset_run_state()
+        # (review round 2, C14/P3).
         if check.access_config is not None:
-            check.rules_engine.access_config = asdict(check.access_config)
+            check.rules_engine.set_access_config(asdict(check.access_config))
 
 
 def run_rules_parallel(check, rules: list, nodes: dict) -> list:

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- Optional per-rule data-collection timeout (review round 2, P5):
+  source_definitions may carry `timeout: <seconds>` (1-600) to bound
+  the rule's whole SSH session / local command instead of the global
+  CMD_TIMEOUT (15s) - long-running collectors (hdbnsutil on large
+  landscapes, rpm -qa) can opt out of arbitrary cutoffs. Rules without
+  the key keep the 15s default; schema updated in the same change
+
 ### Security
 
 - The interactive sosreport collection (`-R`, create_and_fetch_
@@ -332,6 +341,31 @@
   written [HA_DR_PROVIDER_HANASR] sections were discarded before the
   validator's case-insensitive lookup could ever see them; keys are
   stored lowercased so PROVIDER=-style keys validate too
+- Cluster resource configuration parses once per run (P3):
+  get_cluster_resources_config re-ran 6-7 'pcs -f cib' subprocesses on
+  every caller - including per-rule paths - for the SAME cib (~25
+  subprocesses per run). The summary is cached on the engine (failures
+  uncached), invalidated by reruns (C14) and access-config changes
+- Preflight availability probes cache per (node, method, user,
+  command) for the run (P1): every rule used to re-open an SSH
+  session for the same 'command -v' probe, roughly doubling live
+  walltime. MISS results cache too - a remote command's availability
+  does not change mid-run, and the misses were the repeated cost
+- The installation-status probe chain (~15 commands) runs once per
+  (node, method, user) per run (P2) instead of once per call site
+  (final status, report data, next-steps, install-guide lookups);
+  callers receive deep copies they cannot corrupt. discover_hana_info's
+  15 serial discovery calls remain (one-shot, discovery-time only) -
+  parallelizing them is a separate change
+- The '-u' resource scan walks once instead of twelve times (P4):
+  ~12 separate '**' globs each descended INTO extracted sosreport
+  trees - hundreds of files per report, classified as nothing, again
+  and again. A single os.walk classifies everything and prunes
+  sosreport subtrees plus venv/.git/__pycache__/node_modules/.cache.
+  An archive nested inside an extracted sosreport is that report's
+  own packaging, not a user resource - no longer listed. former_results
+  also recognize the writer's '{YYYYMMDD_HHMMSS}_{cluster}.yaml'
+  analysis naming (C34 alignment) alongside the legacy name
 
 ## v3.0.0 (2026-12-10)
 

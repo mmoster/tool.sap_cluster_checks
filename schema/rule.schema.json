@@ -84,6 +84,12 @@
           "items": { "type": "string", "minLength": 1 },
           "description": "Fallback sos_paths tried in order when sos_path does not match."
         },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "Per-rule data-collection timeout in seconds (the whole SSH session / local command). Defaults to the engine-wide CMD_TIMEOUT (15) when absent. Long-running collectors (hdbnsutil on large landscapes, rpm -qa) may need more."
+        },
         "sos_cmd": {
           "type": "string",
           "minLength": 1,

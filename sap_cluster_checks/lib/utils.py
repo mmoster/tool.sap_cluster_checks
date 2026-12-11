@@ -10,6 +10,7 @@ This module contains helper functions for:
 import itertools
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -114,10 +115,29 @@ def write_protected(path, data, mode: int = 0o600):
             os.close(fd)
 
 
+# P4 (review round 2): scan_for_resources ran ~12 separate '**' glob
+# walks (each descending INTO extracted sosreport trees - hundreds of
+# files per report, classified as nothing, again and again). One walk,
+# pruned subtrees.
+_SCAN_ARCHIVE_SUFFIXES = (".tar.xz", ".tar.gz", ".tar.bz2", ".tgz", ".txz")
+# C34 alignment: the writer names analysis YAMLs {YYYYMMDD_HHMMSS}_{cluster}.yaml
+_SCAN_ANALYSIS_YAML_RE = re.compile(r"^\d{8}_\d{6}_.+\.yaml$")
+_SCAN_SKIP_DIRS = {"venv", ".git", "__pycache__", "node_modules", ".cache"}
+
+
 def scan_for_resources(base_dir: str = ".") -> dict:
     """
     Scan current directory and subdirectories for sosreports, inventory files, and former results.
     Returns dict with found resources.
+
+    P4 (review round 2): a single os.walk classifies everything in one
+    pass instead of ~12 '**' globs over the whole tree (the results/
+    workspace can hold 160 MB of archives and PDFs). Extracted
+    sosreport subtrees ('sosreport-*' dirs) and junk trees (venv, .git,
+    __pycache__, node_modules, .cache) are pruned from DESCENT: they
+    never classify anything. Note: an archive nested inside an
+    extracted sosreport is that report's own packaging, not a user
+    resource - it is not listed.
     """
     base_path = Path(base_dir).resolve()
     results = {
@@ -125,63 +145,62 @@ def scan_for_resources(base_dir: str = ".") -> dict:
         "sosreports_extracted": [],  # sosreport-* directories
         "inventory_files": [],  # ansible inventory files (hosts, inventory.*)
         "hosts_files": [],  # hosts.txt, *_hosts.txt
-        "former_results": [],  # health_check_report_*.yaml
+        "former_results": [],  # analysis + legacy report files
         "config_files": [],  # cluster_access_config.yaml
         "pdf_reports": [],  # *.pdf reports
     }
 
-    # Scan for sosreports (compressed)
-    archive_patterns = [
-        "**/sosreport-*.tar.xz",
-        "**/sosreport-*.tar.gz",
-        "**/sosreport-*.tar.bz2",
-        "**/sosreport-*.tgz",
-        "**/sosreport-*.txz",
-    ]
-    for pattern in archive_patterns:
-        for f in base_path.glob(pattern):
-            results["sosreports_compressed"].append(str(f))
+    if not base_path.is_dir():
+        return results
 
-    # Scan for sosreports (extracted directories)
-    for d in base_path.glob("**/sosreport-*"):
-        if d.is_dir() and (d / "etc").exists():
-            results["sosreports_extracted"].append(str(d))
+    for root, dirs, files in os.walk(base_path):
+        # Prune descent into junk trees and extracted sosreports. The
+        # sosreport dir itself is recorded if it is a real extraction.
+        for d in list(dirs):
+            full = Path(root) / d
+            if d in _SCAN_SKIP_DIRS:
+                dirs.remove(d)
+                continue
+            if d.startswith("sosreport-"):
+                if (full / "etc").is_dir():
+                    results["sosreports_extracted"].append(str(full))
+                dirs.remove(d)
 
-    # Scan for inventory files
-    inventory_patterns = [
-        "**/inventory",
-        "**/inventory.ini",
-        "**/inventory.yaml",
-        "**/inventory.yml",
-        "**/ansible/hosts",
-        "**/hosts.ini",
-    ]
-    for pattern in inventory_patterns:
-        for f in base_path.glob(pattern):
-            if f.is_file():
-                results["inventory_files"].append(str(f))
+        root_path = Path(root)
+        parent_dir = root_path.name
+        for f in files:
+            full = root_path / f
+            if f.startswith("sosreport-") and f.endswith(_SCAN_ARCHIVE_SUFFIXES):
+                results["sosreports_compressed"].append(str(full))
+            elif f in (
+                "inventory",
+                "inventory.ini",
+                "inventory.yaml",
+                "inventory.yml",
+                "hosts.ini",
+            ) or (f == "hosts" and parent_dir == "ansible"):
+                results["inventory_files"].append(str(full))
+            elif f == "hosts.txt" or f.endswith("_hosts.txt"):
+                results["hosts_files"].append(str(full))
+            elif f == "cluster_access_config.yaml":
+                results["config_files"].append(str(full))
+            elif f == "last_run_status.yaml":
+                results["former_results"].append(str(full))
+            elif f.startswith("health_check_report_") and f.endswith(".yaml"):
+                # legacy report-YAML naming, kept for old workspaces
+                results["former_results"].append(str(full))
+            elif _SCAN_ANALYSIS_YAML_RE.match(f) and not f.endswith("_config.yaml"):
+                # the writer's analysis naming (C34 alignment)
+                results["former_results"].append(str(full))
+            elif f.endswith(".pdf") and (
+                f.startswith("health_check_report_") or "_health_check_report_" in f
+            ):
+                # covers legacy 'health_check_report_*.pdf' and the
+                # writer's '{date}_health_check_report_{cluster}_{time}.pdf'
+                results["pdf_reports"].append(str(full))
 
-    # Scan for hosts files
-    for f in base_path.glob("**/hosts.txt"):
-        results["hosts_files"].append(str(f))
-    for f in base_path.glob("**/*_hosts.txt"):
-        results["hosts_files"].append(str(f))
-
-    # Scan for former results
-    for f in base_path.glob("**/health_check_report_*.yaml"):
-        results["former_results"].append(str(f))
-    for f in base_path.glob("**/health_check_report_*.pdf"):
-        results["pdf_reports"].append(str(f))
-    for f in base_path.glob("**/*_health_check_report_*.pdf"):
-        results["pdf_reports"].append(str(f))
-
-    # Scan for config files
-    for f in base_path.glob("**/cluster_access_config.yaml"):
-        results["config_files"].append(str(f))
-    for f in base_path.glob("**/last_run_status.yaml"):
-        results["former_results"].append(str(f))
-
-    # Remove duplicates and sort
+    # Remove duplicates and sort (one file can match one class only,
+    # but the classification is order-stable regardless)
     for key in results:
         results[key] = sorted(list(set(results[key])))
 
