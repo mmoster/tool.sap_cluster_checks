@@ -209,3 +209,88 @@ class TestPackageDetection:
         result = _parse_rpm_output(rpm_out)
         assert result["packages_installed"] is False
         assert "pcs" in result["missing_packages"]
+
+
+class TestSosreportOfflineNodes:
+    """C3 (Review Round 2): the sosreport install-status path must parse
+    'Offline:' - otherwise a cluster with offline nodes is reported as
+    'all nodes online'. Shapes from the corpus:
+
+    - bracket form (pcs status nodes): 'Offline: [ node3 ]'
+    - non-bracket form: 'Offline: node3'
+    - RHEL 10 'pcs status --full' Node List: '* Node tdc1hana01 (1): online'
+      with offline peers as '* Node X (N): offline'
+    - PCSD Status lines ('tdc1hana01: Online') are pcsd daemon states and
+      must never be counted as cluster node states.
+    """
+
+    def _status(self, tmp_path, pcs_status_text, filename="pcs_status_--full"):
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+        pcs_dir = tmp_path / "sos_commands" / "pacemaker"
+        pcs_dir.mkdir(parents=True)
+        (pcs_dir / filename).write_text(pcs_status_text)
+        return InstallStatusMixin().check_install_status_sosreport("node1", str(tmp_path))
+
+    def test_offline_bracket_format_breaks_cluster_online(self, tmp_path):
+        status = self._status(
+            tmp_path,
+            "Cluster name: test\nPacemaker Nodes:\n Online: [ node1 node2 ]\n Offline: [ node3 ]\n",
+        )
+        assert status["offline_nodes"] == ["node3"], (
+            "the sosreport path must parse 'Offline: [ ... ]' like the live path does"
+        )
+        assert status["cluster_online"] is False, (
+            "a cluster with an offline node must not be reported as 'all nodes online'"
+        )
+
+    def test_offline_nonbracket_format_parsed(self, tmp_path):
+        status = self._status(
+            tmp_path,
+            "Cluster name: test\n Online: node1 node2\n Standby: \n Offline: node3\n",
+        )
+        assert status["offline_nodes"] == ["node3"]
+        assert status["cluster_online"] is False
+
+    def test_rhel10_node_list_offline_variant(self, tmp_path):
+        # RHEL 10 'pcs status --full' shape (TDC capture, 2026-12-11):
+        # Node List lines carry the cluster node state, PCSD Status lines
+        # below must not be mistaken for them.
+        status = self._status(
+            tmp_path,
+            "Cluster name: tdc\n"
+            "  * 7 nodes configured\n"
+            "\n"
+            "Node List:\n"
+            "  * Node tdc1hana01 (1): online, feature set 3.20.1\n"
+            "  * Node tdc2hana01 (4): online, feature set 3.20.1\n"
+            "  * Node tdcmm01 (7): offline\n"
+            "\n"
+            "PCSD Status:\n"
+            "  tdc1hana01: Online\n"
+            "  tdcmm01: Online\n",
+        )
+        assert status["cluster_nodes"] == ["tdc1hana01", "tdc2hana01"]
+        assert status["offline_nodes"] == ["tdcmm01"], (
+            "'Node X (N): offline' lines must populate offline_nodes"
+        )
+        assert status["cluster_online"] is False
+
+    def test_all_online_stays_online(self, tmp_path):
+        # regression guard: an all-online cluster must stay 'online' after
+        # the Offline parsing is added - including on the RHEL 10 shape,
+        # where PCSD Status lines must not create phantom offline entries
+        status = self._status(
+            tmp_path,
+            "Cluster name: tdc\n"
+            "Node List:\n"
+            "  * Node tdc1hana01 (1): online\n"
+            "  * Node tdcmm01 (7): online\n"
+            "\n"
+            "PCSD Status:\n"
+            "  tdc1hana01: Online\n"
+            "  tdcmm01: Online\n",
+        )
+        assert status["cluster_nodes"] == ["tdc1hana01", "tdcmm01"]
+        assert status["offline_nodes"] == []
+        assert status["cluster_online"] is True

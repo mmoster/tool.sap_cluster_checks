@@ -1,0 +1,261 @@
+"""ConfigExtractor constraint/meta/property parsing against real pcs shapes.
+
+Review Round 2 backlog, Batch 1 (parsing family):
+
+- C1: pcs 0.11+ prints 'Order Constraints:' (not 'Ordering Constraints:').
+      On RHEL 10 'pcs config' the constraint block is followed by further
+      unindented top-level sections ('Alerts:', 'Resources Defaults:',
+      'Operations Defaults:', 'Cluster Properties:') which must not leak
+      into the constraint lists.
+- C2: constraint selectors use 16-char truncated ANGI resource names
+      (rsc_SAPHanaCon_*) or regex patterns ('.*SAPHana.*'); literal
+      'SAPHanaController' substring checks never fire on those.
+      constraints['majority_maker'] is documented as 'only set if
+      clone-max >= 4 (Scale-Out)' but was never set at all.
+- C37: a resource's 'Meta Attributes:' header contains the substring
+      'Attributes:' and must not open the instance-attribute section;
+      property parsing must stop at the plural 'Resources Defaults:'.
+
+The RHEL 10 fixture is a trimmed capture from the TDC scale-out cluster
+(sosreport-tdc1hana01, 2026-12-11): 6 HANA nodes, clone-max=6, majority
+maker tdcmm01 avoided by '.*SAPHana.*' and '.*vip_.*' patterns.
+"""
+
+from pathlib import Path
+
+from sap_cluster_checks.lib.config_extractor import ConfigExtractor
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _extract(pcs_config_text):
+    """Run ConfigExtractor over a pcs config text via its sosreport path."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pcs_dir = Path(tmp) / "sos_commands" / "pacemaker"
+        pcs_dir.mkdir(parents=True)
+        (pcs_dir / "pcs_config").write_text(pcs_config_text)
+        extractor = ConfigExtractor.from_sosreport(tmp)
+        assert extractor is not None, "from_sosreport must find the pcs_config file"
+        return extractor.get_config()
+
+
+def _extract_fixture(name):
+    return _extract((FIXTURES / name).read_text())
+
+
+# Inline: 16-char truncated named selectors (12-char ANGI agent names are
+# cut to SAPHanaCon/SAPHanaTop by the Pacemaker 16-char resource limit)
+TRUNCATED_SELECTORS = """Cluster Name: rh1_clu
+Corosync Nodes:
+ ndc1hana01 ndc1hana02 ndc1hana03
+Pacemaker Nodes:
+ ndc1hana01 ndc1hana02 ndc1hana03
+
+Resources:
+  Clone: cln_SAPHanaCon_RH1_HDB02
+    Meta Attributes: cln_SAPHanaCon_RH1_HDB02-meta_attributes
+      clone-max=3
+    Resource: rsc_SAPHanaCon_RH1_HDB02 (class=ocf provider=heartbeat type=SAPHanaController)
+      Attributes: rsc_SAPHanaCon_RH1_HDB02-instance_attributes
+        SID=RH1
+        InstanceNumber=02
+  Clone: cln_SAPHanaTop_RH1_HDB02
+    Meta Attributes: cln_SAPHanaTop_RH1_HDB02-meta_attributes
+      clone-max=3
+    Resource: rsc_SAPHanaTop_RH1_HDB02 (class=ocf provider=heartbeat type=SAPHanaTopology)
+      Attributes: rsc_SAPHanaTop_RH1_HDB02-instance_attributes
+        SID=RH1
+        InstanceNumber=02
+
+Location Constraints:
+  resource 'rsc_SAPHanaCon_RH1_HDB02' avoids node 'ndc1hana03' with score INFINITY
+  resource 'rsc_SAPHanaTop_RH1_HDB02-cluster' avoids node 'ndc1hana03' with score INFINITY
+Colocation Constraints:
+Ordering Constraints:
+"""
+
+# Inline: properties section followed by the modern plural defaults
+# section - the boundary case the singular-only stop condition misses
+PROPS_BEFORE_PLURAL_DEFAULTS = """Cluster Name: mixed_layout
+
+Cluster Properties:
+  no-quorum-policy=stop
+  stonith-enabled=true
+  dc-version=2.1.7-5.2.el9_4-0f7f88312
+  cluster-infrastructure=corosync
+
+Resources Defaults:
+  Meta Attrs: rsc_defaults-meta_attributes
+    migration-threshold=5000
+    resource-stickiness=1000
+
+Operations Defaults:
+  Meta Attrs: op_defaults-meta_attributes
+    timeout=600
+"""
+
+# Inline: scale-up cluster (clone-max=2) with an app-server node avoided
+# by full-name selectors - excluded node detected, but no majority maker
+SCALE_UP_APP_SERVER = """Cluster Name: ha1_clu
+Corosync Nodes:
+ node1 node2 appserver1
+Pacemaker Nodes:
+ node1 node2 appserver1
+
+Resources:
+  Clone: cln_SAPHanaTop_HA1_00
+    Meta Attributes: cln_SAPHanaTop_HA1_00-meta_attributes
+      clone-max=2
+    Resource: rsc_SAPHanaTop_HA1_00 (class=ocf provider=heartbeat type=SAPHanaTopology)
+      Attributes: rsc_SAPHanaTop_HA1_00-instance_attributes
+        SID=HA1
+        InstanceNumber=00
+  Clone: cln_SAPHanaCon_HA1_00
+    Meta Attributes: cln_SAPHanaCon_HA1_00-meta_attributes
+      clone-max=2
+    Resource: rsc_SAPHanaCon_HA1_00 (class=ocf provider=heartbeat type=SAPHanaController)
+      Attributes: rsc_SAPHanaCon_HA1_00-instance_attributes
+        SID=HA1
+        InstanceNumber=00
+        AUTOMATED_REGISTER=true
+        PREFER_SITE_TAKEOVER=true
+        DUPLICATE_PRIMARY_TIMEOUT=7200
+
+Location Constraints:
+  resource 'cln_SAPHanaTopology_HA1_00-clone' avoids node 'appserver1' with score INFINITY
+  resource 'cln_SAPHanaController_HA1_00-clone' avoids node 'appserver1' with score INFINITY
+Colocation Constraints:
+Ordering Constraints:
+"""
+
+
+class TestOrderConstraintSections:
+    def test_rhel10_order_header_lands_in_order_list(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        order = config["constraints"]["order"]
+        order_text = "\n".join(order)
+        assert "start resource 'cln_SAPHanaTop_S4D_HDB00'" in order_text, (
+            "pcs 0.11+ prints 'Order Constraints:' - the order constraint "
+            "must be classified into constraints['order']"
+        )
+        assert "symmetrical=0" in order_text, (
+            "order constraint sub-attributes belong to the order list"
+        )
+
+    def test_rhel10_order_not_flooded_into_colocation(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        colocation_text = "\n".join(config["constraints"]["colocation"])
+        assert "start resource" not in colocation_text, (
+            "order constraints must not land in the colocation list on RHEL 10 pcs output"
+        )
+
+    def test_rhel10_later_sections_do_not_flood_colocation(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        # Everything after 'Colocation Constraints:' in the RHEL 10 layout:
+        # order constraints, Alerts, Resources Defaults, Operations
+        # Defaults, and Cluster Properties content.
+        all_constraints = "\n".join(
+            config["constraints"]["location"]
+            + config["constraints"]["colocation"]
+            + config["constraints"]["order"]
+        )
+        assert "alert_uptime_threshold" not in all_constraints, (
+            "Alerts: section content must not leak into the constraints"
+        )
+        assert "migration-threshold" not in all_constraints, (
+            "Resources Defaults: content must not leak into the constraints"
+        )
+        assert "cluster-infrastructure" not in all_constraints, (
+            "Cluster Properties: content must not leak into the constraints"
+        )
+
+    def test_legacy_ordering_header_still_parsed(self):
+        # pcs <= 0.10 spelling (fixture from the legacy-format corpus)
+        config = _extract_fixture("pcs_constraint_output.txt")
+        order_text = "\n".join(config["constraints"]["order"])
+        assert len(config["constraints"]["order"]) >= 1 and order_text.strip(), (
+            "the legacy 'Ordering Constraints:' header must keep working"
+        )
+
+
+class TestMajorityMakerConstraints:
+    def test_tdc_scale_out_pattern_constraints(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        constraints = config["constraints"]
+        assert config["sap_hana"]["clone_max"] == 6, (
+            "every real pcs layout prints the clone's Meta Attributes "
+            "block BEFORE the enclosed Resource: line - clone-max must "
+            "still be extracted once the clone type is known"
+        )
+        assert constraints["hana_excluded_node"] == "tdcmm01", (
+            "'.*SAPHana.*' pattern avoids must classify as "
+            "SAPHanaTopology AND SAPHanaController exclusions"
+        )
+        assert constraints["majority_maker"] == "tdcmm01", (
+            "in a clone-max=6 scale-out the excluded node is the majority "
+            "maker; the field is documented as 'only set if clone-max >= 4'"
+        )
+
+    def test_scale_up_excluded_node_is_not_majority_maker(self):
+        config = _extract(SCALE_UP_APP_SERVER)
+        constraints = config["constraints"]
+        assert config["sap_hana"]["clone_max"] == 2
+        assert constraints["hana_excluded_node"] == "appserver1", (
+            "full-name selectors keep working for legacy output"
+        )
+        assert constraints["majority_maker"] is None, (
+            "a clone-max=2 scale-up excluded node is an app server, not a majority maker"
+        )
+
+    def test_truncated_named_selectors_classified(self):
+        config = _extract(TRUNCATED_SELECTORS)
+        assert config["constraints"]["hana_excluded_node"] == "ndc1hana03", (
+            "16-char truncated resource names (rsc_SAPHanaCon_...) must be "
+            "recognized as SAPHanaController/SAPHanaTopology exclusions"
+        )
+
+
+class TestResourceMetaAttributes:
+    def test_resource_meta_not_in_instance_attributes(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        controller = config["sap_hana"]["controller"]
+        assert "priority" not in controller["attributes"], (
+            "'Meta Attributes:' contains the substring 'Attributes:' - the "
+            "meta header must not extend the instance-attribute section, "
+            "so priority=100 must not appear in instance attributes"
+        )
+        # the real instance attributes are still there
+        assert controller["attributes"]["SID"] == "S4D"
+        assert controller["attributes"]["AUTOMATED_REGISTER"] == "false"
+
+    def test_resource_meta_attributes_stored(self):
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        controller = config["sap_hana"]["controller"]
+        assert controller["meta_attributes"].get("priority") == "100", (
+            "resource meta attributes must be captured separately in meta_attributes"
+        )
+
+
+class TestPropertySectionBoundary:
+    def test_properties_stop_at_plural_resources_defaults(self):
+        config = _extract(PROPS_BEFORE_PLURAL_DEFAULTS)
+        properties = config["properties"]
+        assert "no-quorum-policy" in properties, "real properties still parse"
+        assert "migration-threshold" not in properties, (
+            "pcs >= 0.11 prints 'Resources Defaults:' (plural) - the "
+            "property parser must stop there, not swallow the defaults"
+        )
+        assert "resource-stickiness" not in properties
+
+    def test_rhel10_trailing_properties_still_parse(self):
+        # RHEL 10 layout: 'Cluster Properties:' is the LAST section
+        config = _extract_fixture("pcs_config_tdc_rhel10.txt")
+        assert config["properties"]["stonith-enabled"] == "True"
+        assert config["stonith"]["enabled"] is True, (
+            "stonith-enabled=True (pcs 3.0 quirks-case) must map to True"
+        )
+        assert config["properties"]["dc-version"].startswith("3.0.1")
+        assert config["cluster"]["pacemaker_version"] == "3.0.1"
+        assert config["cluster"]["rhel_version"] == "RHEL 10"

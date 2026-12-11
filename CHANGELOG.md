@@ -30,6 +30,43 @@
   by the custom-filename option alias `("5", "p")` and dead since the
   finding-29 rework, which also sent the 20-second auto-save into the
   filename prompt (review round 2, C12)
+- Constraint parsing in both ConfigExtractor (the pcs_config text
+  path) and CIBParser accepts the modern pcs spellings: pcs 0.11+
+  prints `Order Constraints:` where pcs <= 0.10 printed `Ordering
+  Constraints:`, and RHEL 10 `pcs config` follows the constraints with
+  `Alerts:`, `Resources Defaults:`, `Operations Defaults:` and
+  `Cluster Properties:` sections. Previously order constraints - and,
+  on modern output, everything after the colocation section including
+  the cluster properties - leaked into the colocation list
+  (review round 2, C1)
+- Majority-maker detection in ConfigExtractor now handles the real
+  selector forms: 16-char truncated ANGI resource names
+  (rsc_SAPHanaCon_*, matching CIBParser's semantics via the new shared
+  pcs_selector_covers helper) and regex patterns like
+  `.*SAPHana.*`. The documented `constraints.majority_maker` field
+  (only set for Scale-Out, clone-max >= 4) is now actually set, and
+  clone-max itself is finally extracted from real pcs config: every
+  pcs layout prints the clone's Meta Attributes block before the
+  enclosed Resource line that identifies the agent type, so the
+  previous eager type lookup always missed (found verifying against
+  real TDC scale-out sosreports, review round 2, C2)
+- Resource-level `Meta Attributes:` blocks no longer extend the
+  instance-attribute section: the meta header contains the substring
+  `Attributes:` and was caught by the generic branch first, so meta
+  values like `priority=100` or `target-role=Stopped` leaked into
+  instance attributes. Meta attributes are captured into their own
+  `meta_attributes` field now (review round 2, C37)
+- The sosreport install-status check parses `Offline:` again like the
+  live path does (bracket and Node List forms); previously a cluster
+  with offline nodes was reported as `all nodes online`
+  (review round 2, C3)
+- CIBParser works against real (unmocked) pcs invocations again:
+  subprocess.run forbids combining capture_output=True with
+  stderr=subprocess.DEVNULL, so every real call raised ValueError and
+  returned failure - the whole CIB-based constraint discovery was
+  silently dead; mocked unit tests never execute the real call
+  (found verifying the C1 fix against real TDC sosreports; an
+  integration test now pins a real pcs render)
 
 ## v3.0.0 (2026-12-10)
 

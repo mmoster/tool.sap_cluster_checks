@@ -150,10 +150,13 @@ class InstallStatusMixin:
                     "Cluster name:" in content or "nodes configured" in content
                 )
 
-                # Check for online/standby nodes - handle both formats:
+                # Check for online/standby/offline nodes - handle both formats:
                 # Old format: "Online: [ node1 node2 ]", "Standby: [ node3 ]"
-                # New format: "Node nodename (id): online|standby"
-                if "Online:" in content:
+                # New format: "Node nodename (id): online|standby|offline"
+                # 'Offline:' must be parsed as well - without it a cluster
+                # with offline nodes is reported as 'all nodes online'
+                # (C3, Review Round 2; the live path already parses it).
+                if "Online:" in content or "Offline:" in content:
                     match = re.search(r"Online:\s*\[\s*(.*?)\s*\]", content)
                     if match:
                         status["cluster_nodes"] = [
@@ -166,6 +169,23 @@ class InstallStatusMixin:
                             for n in standby_match.group(1).split()
                             if n and not re.match(r"\(\d+\)", n)
                         ]
+                    offline_match = re.search(r"Offline:\s*\[\s*(.*?)\s*\]", content)
+                    if offline_match:
+                        status["offline_nodes"] = [
+                            n
+                            for n in offline_match.group(1).split()
+                            if n and not re.match(r"\(\d+\)", n)
+                        ]
+                    else:
+                        # [ \t]* instead of \s* to avoid crossing newlines
+                        # (same as the live path)
+                        offline_match = re.search(r"Offline:[ \t]*(.+?)(?:\n|$)", content)
+                        if offline_match:
+                            status["offline_nodes"] = [
+                                n.strip()
+                                for n in offline_match.group(1).split()
+                                if n.strip() and ":" not in n
+                            ]
 
                 # New pcs status format: "Node nodename (id): online|standby"
                 # Also handles crm_mon format: "Node nodename: online|standby"
@@ -179,10 +199,17 @@ class InstallStatusMixin:
                     content,
                     re.IGNORECASE,
                 )
+                node_offline = re.findall(
+                    r"Node\s+(\S+?)(?:\s+\(\d+\))?:\s+offline",
+                    content,
+                    re.IGNORECASE,
+                )
                 if node_online:
                     status["cluster_nodes"] = node_online
                 if node_standby:
                     status["standby_nodes"] = node_standby
+                if node_offline:
+                    status["offline_nodes"] = node_offline
 
                 status["cluster_online"] = (
                     bool(status.get("cluster_nodes"))

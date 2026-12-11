@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 from .. import executor
+from .cib_parser import pcs_selector_covers
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 
@@ -175,6 +176,7 @@ class ConfigExtractor:
         }
 
         self._clone_type_map = {}  # Maps clone name -> resource type category
+        self._clone_meta_map = {}  # Clone name -> parsed clone-level meta attributes
 
         self._parse_cluster_info()
         self._parse_resources()
@@ -277,19 +279,26 @@ class ConfigExtractor:
                 i += 1
                 continue
 
-            # Detect Attributes section
-            if "Attributes:" in stripped and current_resource:
-                current_section = "attributes"
-                i += 1
-                continue
-
-            # Detect Meta Attributes section
+            # Detect Meta Attributes section - MUST be checked before the
+            # generic 'Attributes:' branch below: the meta header contains
+            # 'Attributes:' as a substring and would otherwise extend the
+            # instance-attribute section (C37, Review Round 2)
             if "Meta Attributes:" in stripped:
-                current_section = "meta"
-                # Check if this is clone meta or resource meta
                 if current_resource is None and current_clone:
                     # Clone-level meta attributes
                     self._parse_clone_meta(lines, i, current_clone)
+                    current_section = None
+                elif current_resource:
+                    # Resource-level meta attributes
+                    current_section = "meta"
+                else:
+                    current_section = None
+                i += 1
+                continue
+
+            # Detect Attributes section (instance attributes)
+            if "Attributes:" in stripped and current_resource:
+                current_section = "attributes"
                 i += 1
                 continue
 
@@ -322,11 +331,42 @@ class ConfigExtractor:
                         except ValueError:
                             pass
 
+            # Parse resource-level meta attribute values
+            elif current_section == "meta" and current_resource and "=" in stripped:
+                meta_match = re.match(r"(\S+)=(.+)", stripped)
+                if meta_match:
+                    current_resource["meta_attributes"][meta_match.group(1)] = meta_match.group(
+                        2
+                    ).strip()
+
             i += 1
 
         # Process pending VIP resources (now that attributes are parsed)
         for vip_resource in pending_vips:
             self._store_vip_resource(vip_resource)
+
+        # Apply stored clone-level meta attributes now that the block scan
+        # has filled _clone_type_map: every real pcs layout (RHEL 8
+        # through 10) prints the clone's Meta Attributes block BEFORE the
+        # enclosed Resource: line, so the clone type is only known after
+        # the whole block has been seen. Applying it at parse time always
+        # missed and clone_max was never extracted from real configs.
+        for clone_name, clone_meta in self._clone_meta_map.items():
+            clone_type = self._clone_type_map.get(clone_name)
+            if clone_type == "saphana":
+                if "clone-max" in clone_meta:
+                    self.config["sap_hana"]["clone_max"] = int(clone_meta["clone-max"])
+                if "promotable" in clone_meta:
+                    self.config["sap_hana"]["promotable"] = (
+                        clone_meta["promotable"].lower() == "true"
+                    )
+                if "interleave" in clone_meta:
+                    self.config["sap_hana"]["interleave"] = (
+                        clone_meta["interleave"].lower() == "true"
+                    )
+            elif clone_type == "topology":
+                if "clone-max" in clone_meta:
+                    self.config["sap_hana"]["topology_clone_max"] = int(clone_meta["clone-max"])
 
     def _store_saphana_resource(self, res_type: str, resource: dict, clone_name: str):
         """Store SAP HANA resource configuration."""
@@ -335,6 +375,7 @@ class ConfigExtractor:
             "clone_name": clone_name,
             "type": resource["type"],
             "attributes": resource["attributes"],
+            "meta_attributes": resource["meta_attributes"],
         }
 
         # Set main resource info
@@ -391,18 +432,12 @@ class ConfigExtractor:
                 clone_meta[match.group(1)] = match.group(2)
             i += 1
 
-        # Identify clone type by the resource agent type, not the clone name
-        clone_type = self._clone_type_map.get(clone_name)
-        if clone_type == "saphana":
-            if "clone-max" in clone_meta:
-                self.config["sap_hana"]["clone_max"] = int(clone_meta["clone-max"])
-            if "promotable" in clone_meta:
-                self.config["sap_hana"]["promotable"] = clone_meta["promotable"].lower() == "true"
-            if "interleave" in clone_meta:
-                self.config["sap_hana"]["interleave"] = clone_meta["interleave"].lower() == "true"
-        elif clone_type == "topology":
-            if "clone-max" in clone_meta:
-                self.config["sap_hana"]["topology_clone_max"] = int(clone_meta["clone-max"])
+        # Store for deferred application: at this point the clone's type
+        # is unknown - every real pcs layout prints the clone's Meta
+        # Attributes block BEFORE the enclosed Resource: line that carries
+        # the agent type. The block is applied once _parse_resources has
+        # filled _clone_type_map (see the end of _parse_resources).
+        self._clone_meta_map[clone_name] = clone_meta
 
     def _parse_stonith(self):
         """Extract STONITH/fencing configuration."""
@@ -483,10 +518,25 @@ class ConfigExtractor:
             if stripped.startswith("Colocation Constraints:"):
                 current_section = "colocation"
                 continue
-            if stripped.startswith("Ordering Constraints:"):
+            # pcs 0.11+ prints 'Order Constraints:', pcs <= 0.10 prints
+            # 'Ordering Constraints:' - both spellings must open the order
+            # section (C1, Review Round 2)
+            if stripped.startswith(("Ordering Constraints:", "Order Constraints:")):
                 current_section = "order"
                 continue
-            if stripped.startswith("Ticket Constraints:") or stripped.startswith("Resources:"):
+            # Any other unindented top-level header ends the constraints
+            # block: RHEL 10 'pcs config' follows the constraints with
+            # 'Alerts:', 'Resources Defaults:', 'Operations Defaults:',
+            # 'Cluster Properties:', older renderers with 'Ticket
+            # Constraints:' and 'Resources:'. Constraint lines are always
+            # indented and carry '=', so they never match this (C1).
+            if (
+                current_section
+                and line
+                and not line[0].isspace()
+                and "=" not in stripped
+                and ":" in stripped
+            ):
                 current_section = None
                 continue
 
@@ -499,20 +549,48 @@ class ConfigExtractor:
                     and "avoids node" in stripped
                     and "INFINITY" in stripped
                 ):
-                    match = re.search(r"avoids node '([^']+)'", stripped)
+                    match = re.search(
+                        r"resource (?:pattern )?'([^']+)'.*avoids node '([^']+)'",
+                        stripped,
+                    )
                     if match:
-                        node = match.group(1)
-                        if "SAPHanaController" in stripped:
+                        selector = match.group(1)
+                        node = match.group(2)
+                        is_pattern = "resource pattern" in stripped
+
+                        def _covers(marker):
+                            """Selector semantics shared with CIBParser:
+                            handles 16-char truncated ANGI resource names
+                            (rsc_SAPHanaCon_*) and pattern selectors like
+                            '.*SAPHana.*' (C2, Review Round 2)."""
+                            return pcs_selector_covers(selector, marker, is_pattern)
+
+                        # SAPHanaController exclusion (or a generic SAPHana
+                        # pattern - filesystem-only avoidance must not count)
+                        if _covers("SAPHanaCon") or (
+                            _covers("SAPHana")
+                            and not _covers("SAPHanaTop")
+                            and not _covers("SAPHanaFS")
+                            and not _covers("SAPHanaFil")
+                        ):
                             nodes_excluded_from_controller.add(node)
-                        if "SAPHanaTopology" in stripped:
+                        # SAPHanaTopology exclusion
+                        if _covers("SAPHanaTop"):
                             nodes_excluded_from_topology.add(node)
 
         # A node excluded from BOTH SAPHanaTopology AND SAPHanaController
         # is either an app server (Scale-Up) or majority maker (Scale-Out)
-        # The distinction depends on clone-max which is checked later
+        # The distinction depends on clone-max which is checked here
         excluded_from_both = nodes_excluded_from_controller & nodes_excluded_from_topology
         if excluded_from_both:
             constraints["hana_excluded_node"] = sorted(excluded_from_both)[0]
+            # Scale-Out only (see the field docstring above): cli.py
+            # re-checks the cluster type before promoting this node to a
+            # majority maker, but a Scale-Up app server must never be
+            # flagged here (C2, Review Round 2).
+            clone_max = self.config["sap_hana"].get("clone_max") or 0
+            if clone_max >= 4:
+                constraints["majority_maker"] = sorted(excluded_from_both)[0]
 
         self.config["constraints"] = constraints
 
@@ -531,9 +609,18 @@ class ConfigExtractor:
                 continue
 
             if in_properties:
-                # Stop at next section
-                if stripped.startswith("Resource Defaults:") or stripped.startswith(
-                    "Operation Defaults:"
+                # Stop at the next top-level section: pcs >= 0.11 prints
+                # 'Resources Defaults:'/'Operations Defaults:' (plural),
+                # pcs <= 0.10 'Resource Defaults:'/'Operation Defaults:'
+                # (singular). Any other unindented header without '='
+                # ('Alerts:', 'Fences:', ...) also ends the block. Property
+                # lines are always indented and carry '=', so this cannot
+                # truncate the property values (C37, Review Round 2).
+                if (
+                    line
+                    and not line[0].isspace()
+                    and "=" not in stripped
+                    and not stripped.startswith("Cluster Properties:")
                 ):
                     break
 
