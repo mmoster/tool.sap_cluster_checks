@@ -59,6 +59,18 @@
         { "type": "null" }
       ]
     },
+    "workload_filter": {
+      "description": "Only run when the detected SAP workload matches (sap_hana or sap_app). String, list of strings, or null for all workloads. sap_hana: SAPHana/SAPHanaController/SAPHanaTopology clusters; sap_app: SAP application server instances (ASCS/ERS/PAS/AAS) managed by SAPInstance/SAPStartSrv agents. Cost-optimized S/4HANA clusters carry both, so rules of either kind run there.",
+      "anyOf": [
+        { "enum": ["sap_hana", "sap_app"] },
+        {
+          "type": "array",
+          "items": { "enum": ["sap_hana", "sap_app"] },
+          "minItems": 1
+        },
+        { "type": "null" }
+      ]
+    },
     "source_definitions": {
       "type": "object",
       "additionalProperties": false,

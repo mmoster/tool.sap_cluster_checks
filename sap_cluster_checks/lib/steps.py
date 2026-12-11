@@ -381,7 +381,7 @@ def post_phase_hook(check, step_name: str, phase: int, results: list, nodes: dic
 
 
 def post_config_phase1(check, results: list):
-    """After config phase 1: extract topology, apply retroactive filtering."""
+    """After config phase 1: extract topology and SAP workloads."""
     # Extract topology from CHK_CLUSTER_TYPE result
     cluster_type_result = next((r for r in results if r.check_id == "CHK_CLUSTER_TYPE"), None)
     if cluster_type_result and cluster_type_result.details:
@@ -391,6 +391,28 @@ def post_config_phase1(check, results: list):
             if check.rules_engine:
                 check.rules_engine.set_detected_topology(topology)
             check._debug_print(f"Detected topology: {topology}")
+
+    # Extract SAP workloads (sap_hana / sap_app) from the cluster's
+    # resource configuration - the ASCS/ERS extension seam
+    # (lib/sap_workloads.py). The resource summary is P3-cached, so this
+    # adds no subprocess. No workloads detected = no SAP resources (or
+    # detection not possible): rules with a workload_filter then simply
+    # all run, exactly like before the seam existed.
+    if getattr(check, "rules_engine", None) is not None:
+        try:
+            resource_config = check.rules_engine.get_cluster_resources_config()
+            resource_text = resource_config.get("raw_output") or ""
+            from .sap_workloads import detect_workloads
+
+            workloads = detect_workloads(resource_text)
+        except Exception as e:  # noqa: BLE001 - boundary is logged
+            logger.debug("SAP workload detection from resource config failed: %s", e)
+            workloads = set()
+        check._detected_workloads = workloads
+        if check.rules_engine is not None:
+            check.rules_engine.set_detected_workloads(workloads)
+        if workloads:
+            check._debug_print(f"Detected SAP workloads: {', '.join(sorted(workloads))}")
 
     # Extract architecture type from CHK_PACKAGE_CONSISTENCY result
     pkg_result = next((r for r in results if r.check_id == "CHK_PACKAGE_CONSISTENCY"), None)
