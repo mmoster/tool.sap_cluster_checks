@@ -34,6 +34,15 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
+    # E3 family (found by the T1-Rest negative test): an empty or
+    # non-mapping config (half-written by a crash) must render an
+    # honest message, never a NoneType traceback
+    if not isinstance(config, dict):
+        print(f"Configuration file {config_path} is empty or unreadable.")
+        print("Re-run discovery to regenerate it:")
+        print("  ./sap_cluster_checks.py --force hana01")
+        return False
+
     clusters = config.get("clusters", {})
     all_nodes = config.get("nodes", {})
 

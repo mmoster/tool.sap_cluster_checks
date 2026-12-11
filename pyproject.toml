@@ -25,7 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 pdf = ["fpdf2"]
-test = ["pytest", "ruff", "jsonschema"]
+test = ["pytest", "ruff", "jsonschema", "fpdf2"]
 
 [project.scripts]
 sap-hc = "sap_cluster_checks.cli:main"
