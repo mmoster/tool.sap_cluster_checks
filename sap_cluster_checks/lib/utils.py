@@ -8,12 +8,15 @@ This module contains helper functions for:
 """
 
 import itertools
+import logging
 import os
 import subprocess
 import sys
 import threading
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+logger = logging.getLogger(__name__)
 
 # Get script directory for git operations
 SCRIPT_DIR = Path(__file__).parent.parent.resolve()
@@ -242,8 +245,10 @@ def check_for_updates(script_dir: Path = None):
             if behind_int > 0:
                 print(f"\n[INFO] A newer version is available ({behind_count} commit(s) behind).")
                 print("  To update, run: git pull")
-    except Exception:
-        pass  # Silently ignore any errors in update check
+    except Exception as e:  # noqa: BLE001 - boundary is logged
+        # Update check is low-stakes; a failure must still leave a
+        # diagnostic trace instead of a bare silent pass (E1)
+        logger.debug("Update check failed (ignored): %s", e)
 
 
 class Spinner:

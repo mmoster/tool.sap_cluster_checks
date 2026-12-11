@@ -187,17 +187,24 @@ class CheckDispatch:
         step = self._steps.get(step_name)
         return step.step_number if step else 0
 
-    def validate_against_rules(self, loaded_rules: List[RuleDefinition]) -> List[str]:
+    def validate_against_rules(
+        self, loaded_rules: List[RuleDefinition], known_gates: set = None
+    ) -> List[str]:
         """Cross-reference manifest vs loaded YAML rules. Return warnings."""
         warnings = []
         loaded_ids = {r.check_id for r in loaded_rules}
 
         # Checks in manifest but not in loaded rules
         manifest_ids = set()
+        manifest_gates = set()
         for step in self._steps.values():
             for phase in step.phases:
+                if phase.gate:
+                    manifest_gates.add(phase.gate)
                 for chk in phase.checks:
                     manifest_ids.add(chk.check_id)
+                    if getattr(chk, "gate", None):
+                        manifest_gates.add(chk.gate)
 
         for cid in sorted(manifest_ids - loaded_ids):
             warnings.append(
@@ -208,5 +215,16 @@ class CheckDispatch:
             warnings.append(
                 f"Rule file '{cid}' exists but is not referenced in the dispatch manifest"
             )
+
+        # Gate names must match a registered gate: an unknown gate fails
+        # OPEN at runtime (checks run that should be gated) and was
+        # completely silent before - name the drift here
+        # (review round 2, E1)
+        if known_gates is not None:
+            for gate in sorted(manifest_gates - set(known_gates)):
+                warnings.append(
+                    f"Dispatch manifest gates '{gate}' but no such gate is "
+                    "registered - it fails open at runtime; fix the name"
+                )
 
         return warnings

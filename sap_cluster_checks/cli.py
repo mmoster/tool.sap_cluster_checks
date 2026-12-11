@@ -92,17 +92,32 @@ class GateRegistry:
         """Register a gate function by name."""
         self._gates[name] = fn
 
+    def names(self):
+        """Names of all registered gates (for manifest validation)."""
+        return set(self._gates)
+
     def evaluate(self, name):
         """Evaluate a gate. Returns True if gate passes (check should run).
 
-        Returns True for unknown gates (fail-open) to avoid silently skipping checks.
+        Returns True for unknown gates (fail-open) to avoid silently
+        skipping checks - but never SILENTLY: an unknown gate name is a
+        manifest/registration drift bug and a crashing gate function is
+        a tool bug; both log a warning so gating remains diagnosable
+        (review round 2, E1). The manifest loader additionally validates
+        gate names against this registry (validate_against_rules).
         """
         fn = self._gates.get(name)
         if fn is None:
+            logger.warning(
+                "Gate '%s' is not registered - failing open. Fix the gate "
+                "name in check_dispatch.yaml or register the gate.",
+                name,
+            )
             return True
         try:
             return bool(fn())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - the boundary is logged
+            logger.warning("Gate '%s' raised - failing open: %s: %s", name, type(e).__name__, e)
             return True
 
 
@@ -601,6 +616,10 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         if cluster_type != "Scale-Out":
             return []
         return [mm for mm in candidates if not node_list or mm in node_list]
+
+    def gate_names(self) -> set:
+        """Names of the registered dispatch gates (for manifest validation)."""
+        return self._gate_registry.names()
 
     def run_all_checks(self, force_rediscover: bool = False, skip_steps: list = None) -> int:
         """Delegates to lib/steps.py."""

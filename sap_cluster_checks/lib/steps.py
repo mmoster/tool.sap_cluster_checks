@@ -133,7 +133,10 @@ def load_rules_engine(check):
                 )
 
         # Validate dispatch manifest against loaded rules
-        warnings = check.dispatch.validate_against_rules(check.rules_engine.rules)
+        valid_gates = check.gate_names() if hasattr(check, "gate_names") else None
+        warnings = check.dispatch.validate_against_rules(
+            check.rules_engine.rules, known_gates=valid_gates
+        )
         for w in warnings:
             print(f"  [WARN] {w}")
     else:
@@ -1009,6 +1012,29 @@ def summarize_check_results(results: list) -> dict:
     }
 
 
+def final_install_status(check) -> tuple:
+    """Final installation-status probe (E1, review round 2).
+
+    Fail-closed crash handling: the old inline 'except Exception: pass'
+    left install_complete at its True initial value, so a CRASHED probe
+    reported the cluster as fully configured. A crash now makes every
+    step undeterminable (never 'missing') and logs the failure.
+
+    Returns (install_complete, steps_done, missing_steps, unknown_steps,
+    install_status).
+    """
+    try:
+        install_status = check.check_install_status()
+    except Exception as e:  # noqa: BLE001 - the boundary is logged
+        logger.warning(
+            "Installation status probe failed - treating all steps as undeterminable: %s", e
+        )
+        return False, 0, [], len(INSTALL_STEP_KEYS), {}
+    steps_done, missing_steps, unknown_steps = evaluate_install_steps(install_status)
+    install_complete = steps_done >= len(INSTALL_STEP_KEYS) and not unknown_steps
+    return install_complete, steps_done, missing_steps, unknown_steps, install_status
+
+
 def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = None) -> int:
     """
     Run all health checks in sequence.
@@ -1465,12 +1491,9 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
     unknown_steps = 0
     install_status = {}
     if not needs_install:
-        try:
-            install_status = check.check_install_status()
-            steps_done, missing_steps, unknown_steps = evaluate_install_steps(install_status)
-            install_complete = steps_done >= steps_total and not unknown_steps
-        except Exception:
-            pass
+        install_complete, steps_done, missing_steps, unknown_steps, install_status = (
+            final_install_status(check)
+        )
 
     # Determine overall status
     if failed or has_failures:
