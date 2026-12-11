@@ -1,10 +1,13 @@
 """Next-steps advice printed after a health check run: which steps
 failed, what to fix, and where to find the detailed guides."""
 
+import logging
 import re
 
 from ..rules.engine import CheckStatus, Severity
 from .installation import get_redhat_doc_urls
+
+logger = logging.getLogger(__name__)
 
 # Essential cluster commands - if these are missing, installation is needed
 ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
@@ -76,6 +79,7 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
         errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]
         cluster_not_running = False
         cluster_not_created = False
+        cluster_state_undetermined = False
         install_status = None
         if len(errors) >= 3 and not packages_missing and not essential_cmd_missing:
             # Many errors with packages installed - check if cluster exists
@@ -89,9 +93,12 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
                 elif not install_status.get("pacemaker_running"):
                     # Cluster config exists (corosync.conf or cib.xml) but not running
                     cluster_not_running = True
-            except Exception:
-                # Fallback - assume cluster might not be running
-                cluster_not_running = True
+            except Exception as e:  # noqa: BLE001 - the boundary is logged
+                # E7 (review round 2): a crashed probe does not KNOW the
+                # cluster is down - the old fallback claimed
+                # 'cluster not running' from an exception
+                logger.warning("Next steps: install status probe failed: %s", e)
+                cluster_state_undetermined = True
 
         if packages_missing or essential_cmd_missing:
             print("""
@@ -131,6 +138,21 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
             print("""  ║                                                               ║
   ║  Run ./sap_cluster_checks.py -i for detailed guide          ║
   ╚═══════════════════════════════════════════════════════════════╝
+""")
+        elif cluster_state_undetermined:
+            # E7 (review round 2): the probe crashed - the cluster state
+            # is UNDETERMINABLE, so assert nothing and name the check
+            print("""
+  [!] CLUSTER STATE COULD NOT BE DETERMINED
+
+  The installation status probe failed, so this report cannot tell
+  whether the cluster is configured or running. Check manually:
+
+    pcs cluster status
+    systemctl status corosync pacemaker
+
+  Many ERROR results above may simply mean the cluster is down - but
+  that has not been verified.
 """)
         elif cluster_not_running:
             print("""

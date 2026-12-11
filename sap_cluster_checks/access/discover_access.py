@@ -99,8 +99,11 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         if self.config_path.exists() and allow_reuse and not self.force_rediscover:
             print(f"Loading existing config from {self.config_path}")
             print("  (SAP_HA_CHECK_REUSE_CONFIG is set)")
-            with open(self.config_path, "r", encoding="utf-8") as f:
-                data = yaml.safe_load(f) or {}
+            try:
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    data = yaml.safe_load(f)
+                if not isinstance(data, dict):
+                    raise ValueError("file does not contain a YAML mapping")
                 config = AccessConfig(**data)
                 # Clear old nodes if hosts file specified (fresh discovery for those hosts)
                 if self.hosts_file:
@@ -108,6 +111,11 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                         print("  [DEBUG] Clearing old nodes for fresh cluster discovery")
                     config.nodes = {}
                 return config
+            except (yaml.YAMLError, TypeError, ValueError, OSError) as e:
+                # E3 (review round 2): one corrupt/half-written saved
+                # config crashed every start with REUSE_CONFIG set -
+                # fall back to fresh discovery instead of bricking
+                print(f"  [WARN] Saved config is unreadable ({e}) - starting fresh discovery")
         if self.force_rediscover:
             print("Starting fresh discovery (--force)")
         return AccessConfig()

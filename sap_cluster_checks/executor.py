@@ -289,6 +289,26 @@ def run_local(argv: List[str], timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, st
         return False, str(exc)
 
 
+def _failed_output(stdout: str, stderr: str) -> str:
+    """Output for a FAILED execution: stdout plus the stderr reason.
+
+    E2 (review round 2): ssh/scp/ansible write their diagnostics to
+    stderr - 'Permission denied (publickey)', 'Connection timed out',
+    scp's 'No such file or directory'. Returning stdout-only turned
+    every access error into a generic 'command produced no output
+    (service down)'. Success paths NEVER call this - parsed output
+    stays pure stdout.
+    """
+    stdout_text = stdout or ""
+    stderr_text = (stderr or "").strip()
+    if not stderr_text:
+        return stdout_text
+    stdout_stripped = stdout_text.strip()
+    if stdout_stripped:
+        return f"{stdout_stripped}\n{stderr_text}"
+    return stderr_text
+
+
 def run_local_shell(cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
     """Run a trusted command through the LOCAL shell.
 
@@ -308,7 +328,10 @@ def run_local_shell(cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str
             universal_newlines=True,
             timeout=timeout,
         )
-        return result.returncode == 0, result.stdout
+        if result.returncode == 0:
+            return True, result.stdout
+        # E2: local pipeline failures carry their stderr (pcs errors)
+        return False, _failed_output(result.stdout, result.stderr)
     except subprocess.TimeoutExpired:
         return False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
@@ -346,7 +369,19 @@ def run_ssh(
             universal_newlines=True,
             timeout=timeout,
         )
-        success, output = result.returncode == 0, result.stdout
+        if result.returncode == 0:
+            success, output = True, result.stdout
+        else:
+            success = False
+            if result.returncode == 255:
+                # E2: exit 255 means ssh ITSELF failed (auth, network,
+                # key problems) and the reason is on stderr. Other
+                # non-zero codes mean the REMOTE command failed - those
+                # keep pure stdout so 'unreachable' stays distinguishable
+                # from 'command not installed' (E1 heuristic).
+                output = _failed_output(result.stdout, result.stderr)
+            else:
+                output = result.stdout
     except subprocess.TimeoutExpired:
         success, output = False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
@@ -394,7 +429,12 @@ def run_scp(
             universal_newlines=True,
             timeout=timeout,
         )
-        success, output = result.returncode == 0, result.stdout
+        if result.returncode == 0:
+            success, output = True, result.stdout
+        else:
+            # E2: scp prints its reasons ('No such file or directory')
+            # on stderr - failures carry them
+            success, output = False, _failed_output(result.stdout, result.stderr)
     except subprocess.TimeoutExpired:
         success, output = False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
@@ -429,7 +469,10 @@ def run_ansible(host: str, remote_cmd: str, timeout: int = DEFAULT_TIMEOUT) -> T
         # (same cleanup the rules engine applied)
         if output and "|" in output and ">>" in output:
             output = output.split(">>", 1)[-1].strip()
-        return result.returncode == 0, output
+        if result.returncode == 0:
+            return True, output
+        # E2: ansible failures ('UNREACHABLE!') diagnose on stderr
+        return False, _failed_output(output, result.stderr)
     except subprocess.TimeoutExpired:
         return False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract

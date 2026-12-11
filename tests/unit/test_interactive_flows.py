@@ -319,7 +319,8 @@ def test_usage_scan_extract_finds_nothing_valid(tmp_path, monkeypatch, capsys):
 
 def test_usage_scan_delete_former_results(tmp_path, monkeypatch, capsys):
     extracted = _seed_resources(tmp_path)
-    _input(monkeypatch, ["d"])
+    # E6: the delete option asks for confirmation first
+    _input(monkeypatch, ["d", "y"])
 
     result = run_usage_scan(base_dir=str(tmp_path))
     # Deletion cleaned reports/config/pdf, then continued with the
@@ -335,7 +336,8 @@ def test_usage_scan_delete_former_results(tmp_path, monkeypatch, capsys):
 
 def test_usage_scan_delete_then_manual_hosts(tmp_path, monkeypatch):
     (tmp_path / "last_run_status.yaml").write_text("status: ok\n")
-    _input(monkeypatch, ["d", "hana01 hana02"])
+    # E6: 'd' now asks for confirmation before deleting
+    _input(monkeypatch, ["d", "y", "hana01 hana02"])
 
     result = run_usage_scan(base_dir=str(tmp_path))
     assert result == {"action": "hosts", "hosts": ["hana01", "hana02"]}
@@ -405,7 +407,8 @@ def test_usage_scan_delete_continue_with_compressed(tmp_path, monkeypatch, capsy
     gate) and continue with the extracted directory."""
     _make_archive(tmp_path, "sosreport-a-1.tar.xz")
     (tmp_path / "last_run_status.yaml").write_text("status: ok\n")
-    _input(monkeypatch, ["d"])
+    # E6: confirm the deletion prompt
+    _input(monkeypatch, ["d", "y"])
 
     result = run_usage_scan(base_dir=str(tmp_path))
     assert result == {"action": "sosreport", "sosreport_dir": str(tmp_path)}
@@ -423,3 +426,46 @@ def test_usage_scan_analyze_extracts_compressed_first(tmp_path, monkeypatch):
         "sosreport_dir": str(tmp_path),
     }
     assert (tmp_path / "sosreport-a-1" / "etc" / "hostname").exists()
+
+
+def test_usage_scan_delete_option_requires_confirmation(tmp_path, monkeypatch, capsys):
+    """E6 (Review Round 2): '-u' option d deleted every former result,
+    config and PDF IMMEDIATELY - the post-run menu's delete asks
+    [y/N]. Declining must keep the files and continue with the existing
+    configuration."""
+    _seed_resources(tmp_path)
+    victims = [
+        tmp_path / "last_run_status.yaml",
+        tmp_path / "cluster_access_config.yaml",
+        tmp_path / "health_check_report_1.pdf",
+    ]
+
+    # choose 'd', then decline (Enter = N)
+    _input(monkeypatch, ["d", ""])
+    result = run_usage_scan(base_dir=str(tmp_path))
+    for f in victims:
+        assert f.exists(), f"declining the delete prompt must keep {f.name}"
+    assert result == {"action": "continue", "config_dir": str(tmp_path)}, (
+        "declining falls back to the continue-with-config behavior"
+    )
+    out = capsys.readouterr().out
+    # the fake input() does not echo the prompt, but the decline must
+    # be explicit about keeping the files
+    assert "Cancelled - keeping existing files" in out
+
+
+def test_usage_scan_delete_option_confirmed_deletes(tmp_path, monkeypatch, capsys):
+    _seed_resources(tmp_path)
+    victims = [
+        tmp_path / "last_run_status.yaml",
+        tmp_path / "cluster_access_config.yaml",
+        tmp_path / "health_check_report_1.pdf",
+    ]
+
+    _input(monkeypatch, ["d", "y"])
+    run_usage_scan(base_dir=str(tmp_path))
+
+    for f in victims:
+        assert not f.exists(), f"confirmed delete must remove {f.name}"
+    out = capsys.readouterr().out
+    assert "Deleted" in out

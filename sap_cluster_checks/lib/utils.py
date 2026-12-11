@@ -18,6 +18,75 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# E4 (review round 2): temp files must not leak
+# ---------------------------------------------------------------------------
+
+_TEMP_FILES_TO_DELETE = []
+
+
+def register_temp_file_for_cleanup(path) -> None:
+    """Register a temp file for deletion at process exit (E4).
+
+    Temp hosts files carry the customer's cluster hostnames into /tmp;
+    they were written with NamedTemporaryFile(delete=False) and never
+    removed. Note this covers normal exits (atexit) - the execv restart
+    paths additionally call cleanup_temp_files() explicitly because
+    execv bypasses atexit handlers.
+    """
+    import atexit
+
+    _TEMP_FILES_TO_DELETE.append(str(path))
+    atexit.register(cleanup_temp_files)
+
+
+def cleanup_temp_files() -> None:
+    """Delete all registered temp files. Never raises (E4).
+
+    Called by atexit and explicitly before every os.execv restart.
+    """
+    while _TEMP_FILES_TO_DELETE:
+        path = _TEMP_FILES_TO_DELETE.pop()
+        try:
+            os.unlink(path)
+        except OSError:
+            pass  # already gone - cleanup of the rest continues
+
+
+def write_temp_hosts_file(hosts) -> str:
+    """Write a temp hosts file and register it for cleanup (E4).
+
+    THE single writer for the interactive/command-line hosts flows - a
+    single registration point so no call site can forget cleanup.
+    """
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tmp:
+        for host in hosts:
+            tmp.write(f"{host}\n")
+    register_temp_file_for_cleanup(tmp.name)
+    return tmp.name
+
+
+def restart_process_without_flags(flags=("-D", "--delete-reports")) -> None:
+    """Re-exec this program with the given flags removed (E8).
+
+    THE one restart helper (both the cli -D path and the menu's delete
+    option go through it):
+    - cleans the registered temp files first - os.execv bypasses
+      atexit handlers, so an E4 cleanup registered there would never
+      run (E4)
+    - restarts correctly under 'python -m sap_cluster_checks': naively
+      exec'ing the __main__.py FILE breaks relative imports (E8); when
+      argv[0] is the module's __main__.py, re-enter via -m
+    """
+    cleanup_temp_files()
+    new_argv = [arg for arg in sys.argv if arg not in flags]
+    if new_argv and str(new_argv[0]).endswith(("__main__.py", "__main__.pyc")):
+        new_argv = ["-m", "sap_cluster_checks"] + new_argv[1:]
+    os.execv(sys.executable, [sys.executable] + new_argv)
+
+
 # Get script directory for git operations
 SCRIPT_DIR = Path(__file__).parent.parent.resolve()
 

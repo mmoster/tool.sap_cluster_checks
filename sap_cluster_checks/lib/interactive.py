@@ -534,7 +534,29 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
         return None
 
     if choice == "d":
-        # Delete former results and continue
+        # Delete former results and continue - with the SAME kind of
+        # confirmation the post-run menu's delete option has (E6,
+        # review round 2): 'd' used to delete every saved result,
+        # config and PDF immediately, no prompt.
+        to_delete = (
+            resources["former_results"] + resources["config_files"] + resources["pdf_reports"]
+        )
+        try:
+            confirm = (
+                input(f"\n  Delete {len(to_delete)} result/config/PDF file(s)? [y/N]: ")
+                .strip()
+                .lower()
+            )
+        except (EOFError, KeyboardInterrupt):
+            confirm = ""
+        if confirm not in ("y", "yes"):
+            print("  Cancelled - keeping existing files.")
+            # Behave like the 'c' (continue) choice from here
+            if n_config > 0:
+                config_dir = os.path.dirname(resources["config_files"][0])
+                return {"action": "continue", "config_dir": config_dir}
+            return None
+
         print("\n  Deleting former results and config...")
         deleted = 0
         for f in resources["former_results"] + resources["config_files"] + resources["pdf_reports"]:

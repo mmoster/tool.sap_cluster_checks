@@ -242,6 +242,36 @@
   executor returns the transport reason in the output, remote command
   failures have empty stdout, and every transport-level probe failure
   is summarized in a warning)
+- Failed ssh/scp/ansible executions carry their stderr reason (E2):
+  an SSH key problem surfaced as the generic 'command produced no
+  output (service down)'. run_ssh appends stderr only for transport
+  failures (exit code 255 - ssh itself failed); remote command
+  failures keep pure stdout so 'unreachable' stays distinguishable
+  from 'command not installed'. scp, ansible and local shell failures
+  carry their stderr unconditionally; success output stays pure
+  stdout
+- Empty or corrupt YAML files produce clean errors instead of
+  tracebacks (E3): --report on an empty analysis YAML renders nothing
+  silently no more, --suggest auto no longer crashes with an
+  AttributeError on an empty last_run_status.yaml, and a corrupt
+  saved access config under SAP_HA_CHECK_REUSE_CONFIG falls back to
+  fresh discovery instead of bricking every start
+- Temp hosts files no longer leak in /tmp and the -D restart survives
+  python -m (E4/E8): the interactive and command-line hosts flows
+  register their temp files for cleanup (at exit), both execv restart
+  sites go through one restart_process_without_flags helper that
+  cleans up explicitly (execv bypasses atexit) and re-enters via
+  'python -m sap_cluster_checks' when started that way - exec'ing the
+  __main__.py file broke relative imports
+- The '-u' delete option asks for confirmation like the post-run
+  menu's delete (E6): it used to delete every saved result, config
+  and PDF immediately; declining keeps the files and continues with
+  the existing configuration
+- NEXT STEPS no longer claims 'cluster not running' from a crashed
+  probe (E7): the undeterminable state is named as such with manual
+  verification commands (E7)
+- check_sosreports_on_nodes with an empty node list returns an empty
+  dict instead of a ThreadPoolExecutor ValueError (E5)
 
 ## v3.0.0 (2026-12-10)
 
