@@ -198,3 +198,59 @@ def test_cluster_ready_with_recent_age_marker_still_warns(tmp_path):
 
     assert result.status == CheckStatus.FAILED
     assert "less than 5 minutes" in result.message
+
+
+def test_sosreport_node_without_archive_skips_not_runs_locally(tmp_path, monkeypatch):
+    """C26 (Review Round 2): a node whose preferred method is sosreport
+    but has no archive (no sosreport_path and no sosreport_directory)
+    must SKIP. The old dispatch fell through to the live branch, and for
+    method='sosreport' _execute_command matches none of the ssh/ansible
+    branches and runs the live command LOCALLY on the admin machine -
+    reporting the workstation's data as the node's check result."""
+    engine, rule = _quorum_engine_and_rule()
+
+    calls = []
+
+    def fake_exec(cmd, node, method, user=None):
+        calls.append(cmd)
+        # Simulated LOCAL execution result - plausible but from the wrong
+        # machine entirely
+        return True, QUORUMTOOL_OUTPUT
+
+    monkeypatch.setattr(engine, "_execute_command", fake_exec)
+
+    nodes = {"node1": {"preferred_method": "sosreport"}}
+    results = engine.run_check(rule, nodes)
+
+    assert results[0].status == CheckStatus.SKIPPED, (
+        "sosreport-mode without an archive must be SKIPPED, not executed"
+    )
+    assert calls == [], "the live command must never run on the admin machine"
+
+
+def test_sosreport_base_without_nodes_report_is_skipped(tmp_path, monkeypatch):
+    """C7 fallout: the archive base exists but holds no report for this
+    node after token-boundary matching - data simply was not collected
+    for that node, which is a SKIPPED (like a missing file), not an
+    ERROR."""
+    engine, rule = _quorum_engine_and_rule()
+    # base exists and holds a sosreport - but for a DIFFERENT node
+    base = tmp_path / "reports"
+    base.mkdir()
+    other = base / "sosreport-othernode-prod-2026-12-11-zzzzzz"
+    (other / "etc").mkdir(parents=True)
+    monkeypatch.setattr(
+        engine,
+        "_execute_command",
+        lambda cmd, node, method, user=None: (_ for _ in ()).throw(
+            AssertionError("live command must not run for a sosreport node")
+        ),
+    )
+
+    result = engine._run_check_on_node(rule, "node1", method="sosreport", sos_base=str(base))
+
+    assert result.status == CheckStatus.SKIPPED, (
+        "'No sosreport directory for node' means data was never captured "
+        "for this node - same class as a missing file in the report"
+    )
+    assert "SOSreport" in result.message

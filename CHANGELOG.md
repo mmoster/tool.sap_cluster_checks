@@ -67,6 +67,48 @@
   silently dead; mocked unit tests never execute the real call
   (found verifying the C1 fix against real TDC sosreports; an
   integration test now pins a real pcs render)
+- Node-to-sosreport-directory resolution is shared and token-boundary
+  matched: the three drifting copies in RulesEngine
+  (_run_sos_cmd/_read_sosreport/_resolve_node_sosreport_dir) matched
+  by bare substring, so node 'hana1' silently read 'sosreport-...-
+  hana10-...' data. The single helper now requires the node name as a
+  delimited token and deterministically picks the newest capture when
+  several exist (iterdir order was filesystem-dependent)
+  (review round 2, C7/A3)
+- Checks whose node prefers sosreport analysis but has no archive are
+  SKIPPED. They used to fall through to the live command, which for
+  method 'sosreport' executes LOCALLY on the admin machine (no
+  ssh/ansible branch matches) and reported the workstation's data as
+  the node's result. A per-node report directory missing from the
+  base is a SKIPPED too, like a missing file (review round 2, C26)
+- The severity of a FAILED check is the highest severity among the
+  failed expectations, not the rule's overall severity as an implicit
+  floor: CHK_NODE_STATUS is CRITICAL overall but its standby
+  expectation declares WARNING, and a standby-only failure reports
+  WARNING - the per-expectation severity config was effectively dead
+  (review round 2, C9)
+- CHK_MAJORITY_MAKER no longer passes vacuously. match_mode 'any' plus
+  package-only expectations passed on any first-accessible node
+  without HANA packages while never verifying the parsed constraint
+  keys - a Scale-Out cluster with no majority maker protection at all
+  still PASSED. The verdict now requires the SAPHana avoidance
+  constraints (CRITICAL) and warns when resource-discovery=never is
+  missing (WARNING - the ndc reference cluster ships without it). The
+  package keys stay parsed for the report but cannot drive a
+  cluster-scope verdict (review round 2, C10)
+- The interactive menu rerun starts from a clean analysis state: only
+  check_results was reset, so standby nodes, majority makers,
+  detected topology, HANA resource state and the rules engine's
+  accumulated results and data-source provenance from run 1 leaked
+  into run 2's report. reset_run_state() on both the check and a
+  reused engine clears them, and a reused engine refreshes its
+  access-config snapshot (review round 2, C14)
+- Cluster-scope checks fail over to the next node when the current
+  node's result is SKIPPED or ERROR instead of reporting the first
+  node's failure as the cluster verdict (previously only
+  cluster_retry_if continued). When every node is degraded, the first
+  degraded result reports - never a misleading 'No accessible node'
+  skip (review round 2, C8)
 
 ## v3.0.0 (2026-12-10)
 

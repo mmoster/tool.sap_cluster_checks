@@ -80,14 +80,21 @@ parser:
 
 validation_logic:
   scope: cluster  # Majority maker config is cluster-wide
-  match_mode: any  # At least one check should pass
+  # ALL protections must exist (review round 2, C10): the earlier
+  # match_mode 'any' plus package-only not_exists expectations passed
+  # vacuously on any first-accessible node without HANA packages - it
+  # never verified the constraints, so a Scale-Out cluster with no
+  # majority maker protection at all still PASSED. The package keys
+  # stay parsed (report details) but cannot drive the verdict: they
+  # describe one node while this check runs with cluster scope on the
+  # first accessible node, where HANA packages are always present on
+  # HANA nodes.
+  match_mode: all
   expectations:
-    # Ideal: majority maker has no SAP HANA packages
-    - key: has_sap_hana_ha
-      operator: not_exists
-      value: true
-      message: "Majority maker has sap-hana-ha package - verify location constraints prevent HANA resources"
-    - key: has_resource_agents_scaleout
-      operator: not_exists
-      value: true
-      message: "Majority maker has resource-agents-sap-hana-scaleout - verify location constraints prevent HANA resources"
+    - key: location_constraint
+      operator: exists
+      message: "No SAPHana avoidance location constraints found - majority maker is not protected from HANA resources"
+    - key: resource_discovery_never
+      operator: exists
+      severity: WARNING
+      message: "resource-discovery=never missing on the avoidance constraints - orphaned resource messages possible on the avoided node"

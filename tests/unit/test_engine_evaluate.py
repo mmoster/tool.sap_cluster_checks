@@ -516,3 +516,82 @@ class TestGtIfExistsOperator:
             {"key": "age", "operator": "gt", "value": "300"},
         )
         assert passed is False
+
+
+class TestFailureSeverityAggregation:
+    """C9 (Review Round 2): the severity of a FAILED check is the highest
+    severity among the FAILED expectations - not the rule's own severity
+    as an implicit floor. CHK_NODE_STATUS is CRITICAL overall, but its
+    standby expectation explicitly declares WARNING: a standby-only
+    failure must report WARNING, or the per-expectation severity config
+    is dead."""
+
+    def test_standby_only_failure_reports_warning_not_critical(self, monkeypatch):
+        import contextlib
+        import io
+
+        from sap_cluster_checks.rules.engine import CheckStatus, RulesEngine, Severity
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            engine = RulesEngine()
+            engine.load_rules()
+        rule = next(r for r in engine.rules if r.check_id == "CHK_NODE_STATUS")
+
+        monkeypatch.setattr(
+            engine,
+            "_check_command_available",
+            lambda *args, **kwargs: (True, "OK"),
+        )
+        monkeypatch.setattr(
+            engine,
+            "_execute_command",
+            lambda cmd, node, method, user=None: (
+                True,
+                "* Online: [ node1 node2 ]\n* Standby: [ node2 ]\nSTANDBY_NODE_LIST=node2\n",
+            ),
+        )
+
+        result = engine._run_check_on_node(rule, "node1", method="ssh")
+
+        assert result.status == CheckStatus.FAILED, (
+            "standby_nodes not_exists fails, so the check FAILS"
+        )
+        assert result.severity == Severity.WARNING, (
+            "only the WARNING-declared standby expectation failed - the "
+            "CRITICAL rule severity must not act as a floor (the failed "
+            "expectations' highest severity defines the report)"
+        )
+
+    def test_critical_expectation_failure_still_critical(self, monkeypatch):
+        import contextlib
+        import io
+
+        from sap_cluster_checks.rules.engine import CheckStatus, RulesEngine, Severity
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            engine = RulesEngine()
+            engine.load_rules()
+        rule = next(r for r in engine.rules if r.check_id == "CHK_NODE_STATUS")
+
+        monkeypatch.setattr(
+            engine,
+            "_check_command_available",
+            lambda *args, **kwargs: (True, "OK"),
+        )
+        # Offline nodes: the offline_nodes expectation (no own severity,
+        # inherits the CRITICAL rule default) fails
+        monkeypatch.setattr(
+            engine,
+            "_execute_command",
+            lambda cmd, node, method, user=None: (
+                True,
+                "* Online: [ node1 ]\n* Offline: [ node2 ]\n",
+            ),
+        )
+
+        result = engine._run_check_on_node(rule, "node1", method="ssh")
+        assert result.status == CheckStatus.FAILED
+        assert result.severity == Severity.CRITICAL, (
+            "an expectation without its own severity inherits the rule's "
+            "CRITICAL and still reports CRITICAL"
+        )

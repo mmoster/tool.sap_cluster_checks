@@ -146,6 +146,27 @@ class RulesEngine:
         # Nodes in standby (from CHK_NODE_STATUS)
         self._standby_nodes: set = set()
 
+    def reset_run_state(self):
+        """Clear all per-run state for a fresh analysis on this instance.
+
+        Called by ClusterHealthCheck.reset_run_state when the interactive
+        menu reruns the checks on the same engine (review round 2, C14):
+        results, node-state detections and data-source provenance from
+        the previous run must not leak into the next report. Loaded
+        rules and access config stay - reloading them would only
+        re-read the same files.
+        """
+        self.results = []
+        self._cluster_running = {}
+        self._cib_available = {}
+        self._access_methods_used = {}
+        self._used_cib_xml = False
+        self._mixed_fallback_nodes = set()
+        self._hana_resource_state = "unknown"
+        self._detected_topology = None
+        self._non_hana_nodes = set()
+        self._standby_nodes = set()
+
     def set_hana_resource_state(self, state: str):
         """Set the HANA resource state detected by CHK_RESOURCE_STATUS."""
         self._hana_resource_state = state
@@ -461,6 +482,38 @@ class RulesEngine:
         # Execute the original command
         return self._execute_command_raw(cmd, node, method, user)
 
+    def _sosreport_dir_for_node(self, sos_base: Path, node: str) -> Optional[Path]:
+        """Resolve the sosreport directory for `node` under `sos_base`.
+
+        THE single implementation behind _run_sos_cmd, _read_sosreport
+        and _resolve_node_sosreport_dir - previously three drifting
+        copies (review round 2, C7/A3), all matching by bare substring:
+        node 'hana1' resolved 'sosreport-hana10-...' and silently read
+        the wrong node's data.
+
+        Precedence:
+        1. sos_base is itself a sosreport (contains etc/) - single-report
+           mode: one archive covers the whole analysis
+        2. an exact name match <sos_base>/<node>
+        3. directories whose name contains the node as a delimited token
+           (dash/underscore/dot or string boundary); newest capture wins
+           if several exist (iterdir order is filesystem-dependent)
+        """
+        if (sos_base / "etc").exists():
+            return sos_base
+        if not sos_base.is_dir():
+            return None
+        exact = sos_base / node
+        if exact.is_dir():
+            return exact
+        token = re.escape(node)
+        pattern = re.compile(rf"(?:^|[._-]){token}(?:[._-]|$)")
+        candidates = sorted(
+            (item for item in sos_base.iterdir() if item.is_dir() and pattern.search(item.name)),
+            reverse=True,
+        )
+        return candidates[0] if candidates else None
+
     def _run_sos_cmd(
         self, sos_cmd: str, sos_cmd_file: str, node: str, sos_base: str
     ) -> Tuple[bool, str]:
@@ -480,16 +533,11 @@ class RulesEngine:
         # Find the file in the sosreport
         sos_base_path = Path(sos_base)
 
-        # Determine the node's sosreport directory
-        if (sos_base_path / "etc").exists():
-            node_sos = sos_base_path
-        else:
-            node_sos = sos_base_path / node
-            if not node_sos.exists():
-                for item in sos_base_path.iterdir():
-                    if item.is_dir() and node in item.name:
-                        node_sos = item
-                        break
+        # Determine the node's sosreport directory (shared resolver,
+        # token-boundary matching - see _sosreport_dir_for_node)
+        node_sos = self._sosreport_dir_for_node(sos_base_path, node)
+        if node_sos is None:
+            return False, f"No sosreport directory for node '{node}' under {sos_base}"
 
         # Find the file (supports glob patterns)
         if "*" in sos_cmd_file or "?" in sos_cmd_file:
@@ -525,18 +573,11 @@ class RulesEngine:
 
         sos_base_path = Path(sos_base)
 
-        # If sos_base is a direct sosreport path (contains etc/ dir), use it directly
-        if (sos_base_path / "etc").exists():
-            node_sos = sos_base_path
-        else:
-            # Build full path - sos_base is a directory containing sosreports
-            node_sos = sos_base_path / node
-            if not node_sos.exists():
-                # Try to find matching sosreport directory
-                for item in sos_base_path.iterdir():
-                    if item.is_dir() and node in item.name:
-                        node_sos = item
-                        break
+        # Resolve the node's sosreport directory (shared resolver,
+        # token-boundary matching - see _sosreport_dir_for_node)
+        node_sos = self._sosreport_dir_for_node(sos_base_path, node)
+        if node_sos is None:
+            return False, f"No sosreport directory for node '{node}' under {sos_base}"
 
         # Check if sos_path contains glob patterns
         if "*" in sos_path or "?" in sos_path:
@@ -1121,15 +1162,9 @@ class RulesEngine:
             return None
 
         sos_base_path = Path(sos_base)
-        if (sos_base_path / "etc").exists():
-            return sos_base_path
-
-        node_sos = sos_base_path / node
-        if not node_sos.exists():
-            for item in sos_base_path.iterdir():
-                if item.is_dir() and node in item.name:
-                    return item
-        return node_sos if node_sos.exists() else None
+        # Shared resolver with token-boundary matching (C7/A3) - see
+        # _sosreport_dir_for_node for the precedence rules.
+        return self._sosreport_dir_for_node(sos_base_path, node)
 
     def _reconstruct_hadr_from_extras(self, node: str) -> Optional[str]:
         """Reconstruct combined HADR output from individual sos_extras files.
@@ -1497,7 +1532,22 @@ class RulesEngine:
         source_defs = rule.source_definitions
 
         # Get data based on access method
-        if method == "sosreport" and sos_base:
+        if method == "sosreport":
+            if not sos_base:
+                # A sosreport-preferred node without an archive must SKIP.
+                # Falling through to the live command executes it LOCALLY
+                # on the admin machine (method 'sosreport' matches none of
+                # the ssh/ansible branches in _execute_command) and reports
+                # the workstation's data as the node's result (review
+                # round 2, C26).
+                return CheckResult(
+                    check_id=rule.check_id,
+                    description=rule.description,
+                    status=CheckStatus.SKIPPED,
+                    severity=Severity.INFO,
+                    message="SOSreport analysis requested but no sosreport archive available for this node",
+                    node=node,
+                )
             success, output = self._collect_from_sosreport(rule, node, sos_base)
         else:
             cmd = source_defs.get("live_cmd")
@@ -1550,9 +1600,13 @@ class RulesEngine:
             if custom_check and method == "sosreport":
                 output = ""
             elif method == "sosreport" and (
-                "File not found" in output or "No files matching" in output
+                "File not found" in output
+                or "No files matching" in output
+                or "No sosreport directory" in output
             ):
                 # Missing file in sosreport = data not collected, not an error
+                # (same for a missing per-node report directory, a C7
+                # resolution failure)
                 return CheckResult(
                     check_id=rule.check_id,
                     description=rule.description,
@@ -1627,13 +1681,19 @@ class RulesEngine:
             check_failed = len(failed_expectations) > 0
 
         if check_failed:
-            # Use highest severity from failed expectations
-            max_severity = rule.severity
+            # Highest severity among the FAILED expectations - not the
+            # rule's own severity as an implicit floor (review round 2,
+            # C9): a rule may be declared CRITICAL overall while single
+            # expectations declare WARNING (CHK_NODE_STATUS standby).
+            # Starting from the rule severity would make the per-
+            # expectation severity config dead. Expectations without
+            # their own severity already inherited rule.severity above.
+            max_severity = "INFO"
             for fe in failed_expectations:
                 if fe["severity"] == "CRITICAL":
                     max_severity = "CRITICAL"
                     break
-                if fe["severity"] == "WARNING" and max_severity != "CRITICAL":
+                if fe["severity"] == "WARNING":
                     max_severity = "WARNING"
 
             # In non-strict mode, downgrade optional checks from CRITICAL to WARNING
@@ -1708,6 +1768,7 @@ class RulesEngine:
         if scope == "cluster":
             retry_key = rule.validation_logic.get("cluster_retry_if")
             fallback_result = None
+            first_degraded = None
             for node_name, node_info in nodes.items():
                 method = node_info.get("preferred_method")
                 if method:
@@ -1724,9 +1785,22 @@ class RulesEngine:
                         if parsed.get(retry_key):
                             fallback_result = result
                             continue  # Try next node
+                    # A SKIPPED/ERROR on this node is not a cluster
+                    # verdict (review round 2, C8): sosreport nodes can
+                    # individually lack the archive, and live collection
+                    # can fail on one host while a peer answers fine.
+                    # Fail over to the next node; if every node is
+                    # degraded, the first degraded result reports below -
+                    # never a misleading 'no accessible node' skip.
+                    if result.status in (CheckStatus.SKIPPED, CheckStatus.ERROR):
+                        if first_degraded is None:
+                            first_degraded = result
+                        continue
                     return [result]
             if fallback_result:
                 return [fallback_result]
+            if first_degraded:
+                return [first_degraded]
             # No accessible node
             return [
                 CheckResult(

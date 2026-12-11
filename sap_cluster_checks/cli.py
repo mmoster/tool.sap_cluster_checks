@@ -555,6 +555,29 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         """Delegates to lib/steps.py."""
         return step_generate_report(self)
 
+    def reset_run_state(self):
+        """Clear all state that belongs to a single analysis run.
+
+        The interactive menu reruns run_all_checks on the same instance;
+        without this reset the rerun inherits the previous run's
+        detection state (review round 2, C14): standby nodes and
+        majority makers from run 1 leak into run 2's report even when
+        the cluster changed in between, and rules-engine results and
+        data-source provenance accumulate twice.
+        """
+        self.check_results = []
+        self.majority_makers = []
+        self._standby_nodes = []
+        self._detected_topology = None
+        self._detected_arch_type = None
+        self._hana_resource_state = "unknown"
+        self._hana_installed = False
+        self._hana_db_status = {}
+        self._install_results = []
+        self._hana_nodes = {}
+        if self.rules_engine is not None:
+            self.rules_engine.reset_run_state()
+
     def run_all_checks(self, force_rediscover: bool = False, skip_steps: list = None) -> int:
         """Delegates to lib/steps.py."""
         return run_all_checks(self, force_rediscover, skip_steps)

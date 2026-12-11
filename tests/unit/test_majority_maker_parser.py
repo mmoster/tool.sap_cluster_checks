@@ -159,3 +159,114 @@ def test_glob_topology_attr_resolves_unknown_landscape():
 def test_glob_topology_marker_absent_parses_none():
     parsed = _parse("CHK_CLUSTER_TYPE.yaml", LIVE_RESTRUCTURED)
     assert parsed.get("sr_topology_attr") is None
+
+
+class TestMajorityMakerVerdict:
+    """C10 (Review Round 2): match_mode 'any' plus expectations that only
+    inspected the HANA packages made the check PASS on the first
+    accessible node whenever that node had no packages - even when the
+    cluster has NO SAPHana avoidance constraints and NO
+    resource-discovery protection at all, which is exactly the
+    misconfiguration this check exists to catch. The verdict must
+    require the parsed constraint keys (YAML-only fix: match_mode all,
+    exists on location_constraint and resource_discovery_never; the
+    resource-discovery expectation warns, per the rule description -
+    the ndc reference cluster ships without it)."""
+
+    def _engine_and_rule(self):
+        import contextlib
+        import io
+
+        from sap_cluster_checks.rules.engine import RulesEngine
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            engine = RulesEngine()
+            engine.load_rules()
+        rule = next(r for r in engine.rules if r.check_id == "CHK_MAJORITY_MAKER")
+        return engine, rule
+
+    def test_scaleout_without_any_protection_must_not_pass(self, monkeypatch):
+        from sap_cluster_checks.rules.engine import CheckStatus, Severity
+
+        engine, rule = self._engine_and_rule()
+        monkeypatch.setattr(engine, "_check_command_available", lambda *args, **kw: (True, "OK"))
+        # First accessible node: no HANA packages on it, and pcs knows
+        # no SAPHana constraints and no resource-discovery at all
+        live = (
+            "=== CLUSTER_NODES ===\n"
+            "1 ndc1hana01 member\n"
+            "=== MAJORITY_MAKER ===\n"
+            "none\n"
+            "=== HANA_PACKAGES ===\n"
+            "none\n"
+            "=== LOCATION_CONSTRAINTS ===\n"
+            "none\n"
+            "=== RESOURCE_DISCOVERY ===\n"
+            "none\n"
+        )
+        monkeypatch.setattr(engine, "_execute_command", lambda *args, **kw: (True, live))
+
+        result = engine._run_check_on_node(rule, "ndc1hana01", method="ssh")
+        assert result.status == CheckStatus.FAILED, (
+            "a Scale-Out cluster without any avoidance constraints must "
+            "not pass - previously the package-only expectations passed "
+            "vacuously on the first accessible node"
+        )
+        assert result.severity == Severity.CRITICAL, (
+            "missing majority maker protection is the check's core CRITICAL finding"
+        )
+
+    def test_healthy_majority_maker_config_passes(self, monkeypatch):
+        from sap_cluster_checks.rules.engine import CheckStatus
+
+        engine, rule = self._engine_and_rule()
+        monkeypatch.setattr(engine, "_check_command_available", lambda *args, **kw: (True, "OK"))
+        live = (
+            "=== CLUSTER_NODES ===\n"
+            "1 ndc1hana01 member\n"
+            "=== MAJORITY_MAKER ===\n"
+            "majority_maker_node=dc3mm\ndetection_method=location_constraint\n"
+            "=== HANA_PACKAGES ===\n"
+            "none\n"
+            "=== LOCATION_CONSTRAINTS ===\n"
+            "  resource pattern '.*SAPHana.*' avoids node 'dc3mm' with score INFINITY\n"
+            "=== RESOURCE_DISCOVERY ===\n"
+            "  resource pattern '.*SAPHana.*' avoids node 'dc3mm' "
+            "with score INFINITY (id: avoid-dc3mm)\n"
+            "    resource-discovery=never\n"
+        )
+        monkeypatch.setattr(engine, "_execute_command", lambda *args, **kw: (True, live))
+
+        result = engine._run_check_on_node(rule, "ndc1hana01", method="ssh")
+        assert result.status == CheckStatus.PASSED
+
+    def test_constraints_without_resource_discovery_warns(self, monkeypatch):
+        """The ndc reference cluster shape: avoidance constraints exist,
+        resource-discovery=never does not. That is a WARNING (orphaned
+        resource messages), not a verdict-destroying CRITICAL."""
+        from sap_cluster_checks.rules.engine import CheckStatus, Severity
+
+        engine, rule = self._engine_and_rule()
+        monkeypatch.setattr(engine, "_check_command_available", lambda *args, **kw: (True, "OK"))
+        live = (
+            "=== CLUSTER_NODES ===\n"
+            "1 ndc1hana01 member\n"
+            "=== MAJORITY_MAKER ===\n"
+            "majority_maker_node=ndc1hana03\ndetection_method=location_constraint\n"
+            "=== HANA_PACKAGES ===\n"
+            "none\n"
+            "=== LOCATION_CONSTRAINTS ===\n"
+            "  resource pattern 'rsc_SAPHana*' avoids node 'ndc2hana03' with score INFINITY\n"
+            "=== RESOURCE_DISCOVERY ===\n"
+            "none\n"
+        )
+        monkeypatch.setattr(engine, "_execute_command", lambda *args, **kw: (True, live))
+
+        result = engine._run_check_on_node(rule, "ndc1hana01", method="ssh")
+        assert result.status == CheckStatus.FAILED, (
+            "the WARNING expectation fails, so the check reports a finding"
+        )
+        assert result.severity == Severity.WARNING, (
+            "a present-but-unmitigated avoidance constraint is a WARNING, "
+            "not CRITICAL - ndc ships this way"
+        )
