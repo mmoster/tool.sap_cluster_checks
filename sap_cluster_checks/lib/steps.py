@@ -1392,7 +1392,7 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         print("  Or auto:  ./sap_cluster_checks.py --suggest")
 
     # Show next steps
-    check._print_next_steps(results)
+    check._print_next_steps(results, skip_steps)
 
     # Final status and prompt
     if needs_install:

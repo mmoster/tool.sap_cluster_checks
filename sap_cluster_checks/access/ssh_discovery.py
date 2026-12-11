@@ -144,9 +144,16 @@ class SSHDiscoveryMixin:
         return hosts
 
     def _parse_ansible_inventory(
-        self, inventory: dict, hosts: dict = None
+        self, inventory: dict, hosts: dict = None, group_chain: tuple = ()
     ) -> Dict[str, Dict[str, Any]]:
-        """Recursively parse Ansible inventory structure."""
+        """Recursively parse Ansible inventory structure.
+
+        Records each host's group chain (nested children groups plus the
+        implicit 'all') in info['groups'] - the '--group' filter compares
+        against it (review round 2, C11: the filter used to read a
+        'groups' key this parser never produced and silently dropped
+        every host).
+        """
         if hosts is None:
             hosts = {}
 
@@ -155,22 +162,26 @@ class SSHDiscoveryMixin:
 
         # Parse 'all' group structure
         if "all" in inventory:
-            return self._parse_ansible_inventory(inventory["all"], hosts)
+            return self._parse_ansible_inventory(inventory["all"], hosts, ("all",))
 
         # Parse hosts at current level
         if "hosts" in inventory and isinstance(inventory["hosts"], dict):
+            base_chain = group_chain if group_chain else ("all",)
             for hostname, hostvars in inventory["hosts"].items():
-                hosts[hostname] = {
-                    "ansible_host": (
-                        hostvars.get("ansible_host", hostname) if hostvars else hostname
-                    ),
-                    "ansible_user": hostvars.get("ansible_user") if hostvars else None,
-                }
+                info = hosts.setdefault(hostname, {})
+                info["ansible_host"] = (
+                    hostvars.get("ansible_host", hostname) if hostvars else hostname
+                )
+                info["ansible_user"] = hostvars.get("ansible_user") if hostvars else None
+                groups = info.setdefault("groups", [])
+                for g in base_chain:
+                    if g not in groups:
+                        groups.append(g)
 
         # Recursively parse children groups
         if "children" in inventory and isinstance(inventory["children"], dict):
-            for _group_name, group_data in inventory["children"].items():
-                self._parse_ansible_inventory(group_data, hosts)
+            for group_name, group_data in inventory["children"].items():
+                self._parse_ansible_inventory(group_data, hosts, (*group_chain, group_name))
 
         return hosts
 

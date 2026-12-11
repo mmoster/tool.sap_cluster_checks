@@ -91,21 +91,69 @@ class TestCloneMaxMismatch:
 
 
 class TestNoCloneConfig:
-    def test_no_clone_config_passes_with_info(self):
-        result = _validate(
-            _parsed(
-                controller_clone_max=None,
-                topology_clone_max=None,
-                controller_clone_node_max=None,
-                topology_clone_node_max=None,
-                controller_interleave=None,
-                topology_interleave=None,
-                controller_promotable=None,
-            )
+    """C25 (Review Round 2): the no-data branch failed OPEN - a CRITICAL
+    validation reported PASSED when its data could not be read. Honest
+    trichotomy: no SAPHana resources at all -> SKIPPED; SAPHana resources
+    exist but the clone config is unreadable -> FAILED at the rule's
+    severity; existence itself undeterminable -> FAILED, naming the
+    missing source."""
+
+    NO_DATA = _parsed(
+        controller_clone_max=None,
+        topology_clone_max=None,
+        controller_clone_node_max=None,
+        topology_clone_node_max=None,
+        controller_interleave=None,
+        topology_interleave=None,
+        controller_promotable=None,
+    )
+
+    def _engine_with(self, resource_config):
+        engine = RulesEngine()
+        if resource_config is not None:
+            engine.get_cluster_resources_config = lambda: resource_config
+        return engine
+
+    def _rule(self):
+        return RuleDefinition(
+            check_id="CHK_CLONE_CONFIG",
+            description="Validate clone configuration",
+            severity="CRITICAL",
         )
-        assert result.status == CheckStatus.PASSED
+
+    def test_no_saphana_resources_is_skipped(self):
+        engine = self._engine_with({"available": True, "sap_hana": {}})
+        result = engine._validate_clone_max(self._rule(), dict(self.NO_DATA), "node1")
+        assert result.status == CheckStatus.SKIPPED
         assert result.severity == Severity.INFO
-        assert "not available" in result.message.lower()
+        assert "not applicable" in result.message.lower(), (
+            "a cluster without SAPHana resources has nothing to validate "
+            "- honest SKIPPED, not PASSED"
+        )
+
+    def test_existing_saphana_with_unreadable_config_fails_critical(self):
+        engine = self._engine_with(
+            {"available": True, "sap_hana": {"cln_SAPHanaCon_HDB00": {"SID": "S4D"}}}
+        )
+        result = engine._validate_clone_max(self._rule(), dict(self.NO_DATA), "node1")
+        assert result.status == CheckStatus.FAILED
+        assert result.severity == Severity.CRITICAL, (
+            "SAPHana resources exist but the CRITICAL clone validation "
+            "could not read their configuration - it must not pass silently"
+        )
+        assert "unreadable" in result.message.lower()
+
+    def test_undeterminable_existence_fails_closed(self):
+        # negative: no resource config available at all - fail closed
+        # AND say why, instead of a silent PASSED
+        engine = self._engine_with(None)  # keep real get_cluster_resources_config
+        engine.get_cluster_resources_config = lambda: {"available": False}
+        result = engine._validate_clone_max(self._rule(), dict(self.NO_DATA), "node1")
+        assert result.status == CheckStatus.FAILED
+        assert "undeterminable" in result.message.lower(), (
+            "without usable resource data the check must fail closed and "
+            "name the missing source, not pass silently"
+        )
 
     def test_partial_clone_config(self):
         """Only controller config present, topology missing."""

@@ -10,15 +10,20 @@ from .installation import get_redhat_doc_urls
 ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
 
 
-def print_next_steps(check, results: dict):
+def print_next_steps(check, results: dict, skip_steps: list = None):
     """Print suggested next steps based on results."""
     print()
     print("=" * 63)
     print(" NEXT STEPS")
     print("=" * 63)
 
-    # Check what was done and suggest next actions
-    if not results.get("access"):
+    skipped = set(skip_steps or [])
+
+    # Check what was done and suggest next actions. An absent 'access'
+    # entry is a FAILURE only when access discovery was not skipped:
+    # '--skip access' runs on a saved config on purpose and must not be
+    # reported as 'Access discovery failed' (review round 2, C35).
+    if "access" not in skipped and not results.get("access"):
         print("""
   Access discovery failed. Try:
     ./sap_cluster_checks.py --debug hana01    # Debug with specific node

@@ -6,7 +6,7 @@ a shell command or configuration text the operator can apply directly.
 
 from typing import Tuple
 
-from .models import ArchType, HookConfig, SudoersEntry
+from .models import ArchType, HookConfig, SudoersEntry, Topology
 
 # ---------------------------------------------------------------------------
 # global.ini fixes
@@ -112,10 +112,19 @@ def generate_fix_for_missing_trace(
 def generate_fix_for_missing_provider_file(
     path: str,
     arch_type: ArchType,
+    topology: Topology = Topology.SCALE_UP,
 ) -> Tuple[str, str]:
-    """Fix for a missing provider Python file (package not installed)."""
+    """Fix for a missing provider Python file (package not installed).
+
+    Legacy package choice follows the topology (review round 2, C39):
+    Scale-Out provider files ship in resource-agents-sap-hana-scaleout;
+    recommending the Scale-Up package left the files missing on RHEL
+    8/9 scale-out systems.
+    """
     if arch_type == ArchType.ANGI:
         pkg = "sap-hana-ha"
+    elif topology == Topology.SCALE_OUT:
+        pkg = "resource-agents-sap-hana-scaleout"
     else:
         pkg = "resource-agents-sap-hana"
 

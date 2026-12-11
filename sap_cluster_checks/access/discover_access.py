@@ -26,6 +26,23 @@ from .sosreport_discovery import SOSReportDiscoveryMixin
 from .ssh_discovery import SSHDiscoveryMixin
 
 
+def filter_hosts_by_group(ansible_hosts: dict, group: str) -> dict:
+    """Filter ansible host info dicts by group membership.
+
+    THE '--group' filter (review round 2, C11): hosts carry their group
+    chain in info['groups'] (see _parse_ansible_inventory). A host
+    without a 'groups' key matches no specific group - old-shape data
+    must not silently pass the filter.
+    """
+    if group == "all":
+        return dict(ansible_hosts)
+    return {
+        hostname: info
+        for hostname, info in ansible_hosts.items()
+        if group in (info.get("groups") or [])
+    }
+
+
 class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
     """Discovers and validates access methods to cluster nodes."""
 
@@ -161,11 +178,23 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                         print("\n[INFO] Cluster selection cancelled.")
                         sys.exit(0)
                     elif selected_cluster == "__all__":
-                        # Use all sosreports
+                        # Use all sosreports. Register each cluster's
+                        # basic info so per-cluster data (and the CIB
+                        # extraction below) is NOT silently discarded
+                        # (review round 2, C23)
                         cluster_name = list(clusters.keys())[0]
                         print(f"\n[INFO] Analyzing all {len(clusters)} clusters together")
                         for cluster_info in clusters.values():
                             sosreports.update(cluster_info["nodes"])
+                        for cname, cinfo in clusters.items():
+                            self.config.clusters.setdefault(
+                                cname,
+                                {
+                                    "nodes": list(cinfo.get("nodes", {}).keys()),
+                                    "discovered_from": "sosreport",
+                                    "discovered_at": datetime.now().isoformat(),
+                                },
+                            )
                     else:
                         # Use only selected cluster's sosreports
                         cluster_name = selected_cluster
@@ -192,24 +221,14 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                 if sosreports:
                     print(f"\n[INFO] SOSreport mode: {len(sosreports)} sosreports found")
 
-                    # Extract detailed cluster configuration from the first available SOSreport
+                    # Extract detailed cluster configuration from the first
+                    # available SOSreport and merge it into the target
+                    # cluster entry - creating the entry when missing so
+                    # 'Analyze all clusters' / '(unknown)' selections no
+                    # longer discard it (review round 2, C23)
                     first_sosreport = list(sosreports.values())[0]
-                    cluster_config = self.extract_cluster_config_from_cib(first_sosreport)
-                    if cluster_config:
-                        # Merge into cluster config
-                        if cluster_name and cluster_name in self.config.clusters:
-                            self.config.clusters[cluster_name].update(cluster_config)
-                        # Print what we found
-                        if cluster_config.get("sid"):
-                            print(
-                                f"  SAP HANA SID: {cluster_config.get('sid')}, Instance: {cluster_config.get('instance_number', 'N/A')}"
-                            )
-                        if cluster_config.get("virtual_ip"):
-                            print(f"  Virtual IP: {cluster_config.get('virtual_ip')}")
-                        if cluster_config.get("replication_mode"):
-                            print(f"  Replication Mode: {cluster_config.get('replication_mode')}")
-                        if cluster_config.get("stonith_device"):
-                            print(f"  STONITH Device: {cluster_config.get('stonith_device')}")
+                    if cluster_name:
+                        self.merge_first_sosreport_cluster_config(cluster_name, first_sosreport)
 
                     # Check if cluster was running when SOSreports were captured
                     for hostname, sos_path in sosreports.items():
@@ -416,13 +435,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
             self.discover_ansible_inventory()
             ansible_hosts = self.get_ansible_hosts()
 
-            # Filter by group if specified
+            # Filter by group if specified (shared filter, C11)
             if self.ansible_group:
-                filtered_hosts = {}
-                for hostname, info in ansible_hosts.items():
-                    groups = info.get("groups", [])
-                    if self.ansible_group in groups or self.ansible_group == "all":
-                        filtered_hosts[hostname] = info
+                filtered_hosts = filter_hosts_by_group(ansible_hosts, self.ansible_group)
                 if self.debug:
                     print(
                         f"  [DEBUG] Filtered to group '{self.ansible_group}': {len(filtered_hosts)} hosts"

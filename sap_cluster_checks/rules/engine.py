@@ -932,13 +932,47 @@ class RulesEngine:
 
         # Check if we have any data
         if not controller_clone_max and not topology_clone_max:
-            # No clone config found - might be using pcs -f cib.xml or cluster not running
+            # Fail-closed trichotomy (review round 2, C25): this is a
+            # CRITICAL validation and must not pass silently when its
+            # data is missing. Whether SAPHana resources exist comes
+            # from the CIB-based resource config, independent of check
+            # order.
+            saphana_exists = None
+            resource_config = self.get_cluster_resources_config()
+            if resource_config.get("available"):
+                saphana_exists = bool(resource_config.get("sap_hana"))
+            if saphana_exists is False:
+                return CheckResult(
+                    check_id=rule.check_id,
+                    description=rule.description,
+                    status=CheckStatus.SKIPPED,
+                    severity=Severity.INFO,
+                    message="No SAPHana resources configured - clone validation not applicable",
+                    details={"parsed": parsed},
+                    node=node,
+                )
+            if saphana_exists:
+                return CheckResult(
+                    check_id=rule.check_id,
+                    description=rule.description,
+                    status=CheckStatus.FAILED,
+                    severity=Severity[rule.severity],
+                    message=(
+                        "SAPHana resources exist but their clone configuration "
+                        "is unreadable (pcs/cib.xml source unavailable)"
+                    ),
+                    details={"parsed": parsed},
+                    node=node,
+                )
             return CheckResult(
                 check_id=rule.check_id,
                 description=rule.description,
-                status=CheckStatus.PASSED,
-                severity=Severity.INFO,
-                message="Clone configuration not available (cluster may be stopped)",
+                status=CheckStatus.FAILED,
+                severity=Severity[rule.severity],
+                message=(
+                    "Clone configuration undeterminable: no clone data parsed and "
+                    "resource existence could not be determined (no usable cib.xml)"
+                ),
                 details={"parsed": parsed},
                 node=node,
             )

@@ -294,3 +294,253 @@ class TestSosreportOfflineNodes:
         assert status["cluster_nodes"] == ["tdc1hana01", "tdcmm01"]
         assert status["offline_nodes"] == []
         assert status["cluster_online"] is True
+
+
+def _live_status(monkeypatch, responses, node="node1"):
+    """Drive check_install_status over a faked live executor.
+
+    `responses` maps a command substring to (success, output); the first
+    matching substring wins, everything else answers (False, "") - the
+    honest 'command unavailable' shape.
+    """
+    from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+    checker = InstallStatusMixin()
+
+    def fake_exec(cmd, node_, method, user=None):
+        for key, resp in responses.items():
+            if key in cmd:
+                return resp
+        return False, ""
+
+    monkeypatch.setattr(checker, "_execute_check_cmd", fake_exec)
+    return checker.check_install_status(node=node, method="ssh")
+
+
+def _all_installed_rpm_output():
+    return (
+        "pacemaker-2.1.7-5.el9.x86_64\n"
+        "corosync-3.1.8-1.el9.x86_64\n"
+        "pcs-0.11.8-1.el9.x86_64\n"
+        "sap-hana-ha-2.3.0-1.el9.x86_64\n"
+    )
+
+
+RPMS = {"rpm -q pacemaker": (True, _all_installed_rpm_output())}
+
+
+class TestLiveProbeTruthfulness:
+    """Batch 4 (Review Round 2): the live install probes must DETECT the
+    broken/misconfigured states - every older bug here claimed a working
+    setup from a false-positive substring match.
+
+    C21: cluster_enabled - both units must be enabled, not either one.
+    C22: subscription_registered - 'Overall Status: Unknown' is NOT
+         registration, and a stray .repo file proves nothing.
+    C36: hana_installed - see the sosreport class below (live probe uses
+         ls /usr/sap/*/HDB* which is already the honest marker).
+    """
+
+    def test_cluster_enabled_probe_requires_both_units(self):
+        # negative pin: the shipped probe must demand BOTH units enabled.
+        # The logic lives in the remote shell command, so the command
+        # text IS the contract: 'grep -q enabled' was satisfied by a
+        # single enabled unit while pacemaker sat disabled.
+        import inspect
+
+        from sap_cluster_checks.lib import install_status as mod
+
+        source = inspect.getsource(mod.InstallStatusMixin.check_install_status)
+        # getsource returns the raw file text: the shell escapes appear
+        # verbatim
+        assert 'grep -c \'^enabled\')\\" = \\"2\\" ]' in source, (
+            "the is-enabled probe must count 'enabled' lines for BOTH "
+            "corosync and pacemaker, not grep for any single one"
+        )
+
+    def test_cluster_enabled_when_both_enabled(self, monkeypatch):
+        # runtime: the probe's echo is the contract
+        status = _live_status(
+            monkeypatch,
+            {
+                **RPMS,
+                "is-enabled corosync pacemaker": (True, "enabled\n"),
+            },
+        )
+        assert status["cluster_enabled"] is True
+
+    def test_cluster_disabled_when_echo_absent(self, monkeypatch):
+        # runtime negative: no 'enabled' echo (some unit disabled) -> False
+        status = _live_status(
+            monkeypatch,
+            {
+                **RPMS,
+                "is-enabled corosync pacemaker": (False, ""),
+            },
+        )
+        assert status["cluster_enabled"] is False
+
+    def test_subscription_unknown_status_is_not_registered(self, monkeypatch):
+        # negative: unregistered box - 'Overall Status: Unknown' must not
+        # count as registered (the old bare 'Overall Status:' grep did)
+        def exec_unknown(cmd, node_, method, user=None):
+            if "rpm -q pacemaker" in cmd:
+                # HANA/HA packages NOT installed - only then does the
+                # subscription probe run (installed packages short-circuit)
+                return (
+                    True,
+                    "package sap-hana-ha is not installed\n"
+                    "package resource-agents-sap-hana is not installed\n",
+                )
+            # simulate an unregistered box: the chain must NOT echo
+            # 'registered' for 'Overall Status: Unknown'
+            return False, ""
+
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+        checker = InstallStatusMixin()
+        monkeypatch.setattr(checker, "_execute_check_cmd", exec_unknown)
+        status = checker.check_install_status(node="node1", method="ssh")
+        assert status["subscription_registered"] is not True, (
+            "subscription-manager reports 'Overall Status: Unknown' - a "
+            "bare 'Overall Status:' grep treated that as registered"
+        )
+
+    def test_subscription_probe_has_no_repo_file_fallback(self, monkeypatch):
+        # negative pin: a stray .repo file must not prove subscription.
+        # The probe command must not contain that fallback clause at all.
+        import inspect
+
+        from sap_cluster_checks.lib import install_status as mod
+
+        source = inspect.getsource(mod.InstallStatusMixin.check_install_status)
+        assert "test -f /etc/yum.repos.d" not in source, (
+            "the 'test -f *.repo && echo registered' clause claims "
+            "subscription from any vendored repo file"
+        )
+
+    def test_subscription_probe_matches_only_registered_statuses(self):
+        # the shipped status clause must catch Current (and other
+        # registered-but-needing-attention states) but not Unknown
+        import inspect
+        import re
+
+        from sap_cluster_checks.lib import install_status as mod
+
+        source = inspect.getsource(mod.InstallStatusMixin.check_install_status)
+        m = re.search(r"Overall Status: \(([^)]*)\)", source)
+        assert m, "the status clause must enumerate its accepted statuses"
+        for good in ("Overall Status: Current", "Overall Status: Invalid"):
+            assert re.search(m.group(0), good), f"{good!r} must count as registered"
+        assert not re.search(m.group(0), "Overall Status: Unknown"), (
+            "'Overall Status: Unknown' must not count as registered"
+        )
+
+    def test_subscription_registered_via_identity(self, monkeypatch):
+        # positive: identity information is genuine proof
+        status = _live_status(
+            monkeypatch,
+            {
+                **RPMS,
+                "system identity": (True, "registered\nsystem identity: 12345\n"),
+            },
+        )
+        assert status["subscription_registered"] is True
+
+
+class TestSosreportProbeTruthfulness:
+    """C20: a STONITH device in Stopped state (with unrelated resources
+    Started) is NOT 'configured and running' - the old check matched
+    'stonith:' anywhere plus ANY 'Started' line from the full pcs
+    status. C36: a /hana/ mount alone (shared filesystem, mounted on
+    every node including majority makers) is not a HANA installation -
+    /usr/sap/ is the marker, matching the live probe."""
+
+    def _sosreport_with(self, tmp_path, pcs_status=None, proc_mounts=None):
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+        pcs_dir = tmp_path / "sos_commands" / "pacemaker"
+        pcs_dir.mkdir(parents=True)
+        if pcs_status is not None:
+            (pcs_dir / "pcs_status_--full").write_text(pcs_status)
+        if proc_mounts is not None:
+            mnt = tmp_path / "proc"
+            mnt.mkdir()
+            (mnt / "mounts").write_text(proc_mounts)
+        return InstallStatusMixin().check_install_status_sosreport("node1", str(tmp_path))
+
+    def test_stopped_fence_with_started_vip_is_not_configured(self, tmp_path):
+        # negative: fence device Stopped, unrelated vip Started
+        status = self._sosreport_with(
+            tmp_path,
+            pcs_status=(
+                "Cluster name: clu\n"
+                "Full List of Resources:\n"
+                "  * rsc_vip_primary\t(ocf:heartbeat:IPaddr2):\t Started node1\n"
+                "  * myfence\t(stonith:fence_xvm):\t Stopped node2\n"
+            ),
+        )
+        assert status["stonith_configured"] is False, (
+            "the old check matched 'stonith:' + the VIP's 'Started' line "
+            "and reported fencing as configured while the fence is down"
+        )
+        assert status["stonith_disabled"] is True
+
+    def test_started_fence_is_configured(self, tmp_path):
+        status = self._sosreport_with(
+            tmp_path,
+            pcs_status=(
+                "Cluster name: clu\n"
+                "Full List of Resources:\n"
+                "  * myfence\t(stonith:fence_xvm):\t Started node1\n"
+            ),
+        )
+        assert status["stonith_configured"] is True
+
+    def test_hana_shared_mount_is_not_a_hana_install(self, tmp_path):
+        # negative: /hana/shared is mounted cluster-wide (majority
+        # makers included) - it is not evidence of a local HANA install
+        status = self._sosreport_with(
+            tmp_path,
+            proc_mounts=(
+                "/dev/mapper/vg_hana_shared-lv_shared /hana/shared xfs rw,relatime 0 0\n"
+                "/dev/mapper/vg01-lv_root / xfs rw,relatime 0 0\n"
+            ),
+        )
+        assert status["hana_installed"] is not True, (
+            "any /hana/ mount flipped hana_installed on non-HANA nodes "
+            "(majority makers mount the shared filesystem too)"
+        )
+
+    def test_usr_sap_mount_is_a_hana_install(self, tmp_path):
+        status = self._sosreport_with(
+            tmp_path,
+            proc_mounts=(
+                "/dev/mapper/vg_hana_shared-lv_shared /hana/shared xfs rw,relatime 0 0\n"
+                "/dev/mapper/vg01-lv_usrsap /usr/sap xfs rw,relatime 0 0\n"
+            ),
+        )
+        assert status["hana_installed"] is True
+
+    def test_collected_usrsap_with_hdb_dirs_is_installed(self, tmp_path):
+        # positive: archive collected /usr/sap/S4D/HDB00 - a real HANA
+        # instance
+        hdb = tmp_path / "usr" / "sap" / "S4D" / "HDB00"
+        hdb.mkdir(parents=True)
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+        status = InstallStatusMixin().check_install_status_sosreport("node1", str(tmp_path))
+        assert status["hana_installed"] is True
+
+    def test_collected_usrsap_ascs_only_is_not_hana(self, tmp_path):
+        # negative: a /usr/sap tree with only an ASCS instance is an app
+        # server, not a HANA node
+        ascs = tmp_path / "usr" / "sap" / "S4D" / "ASCS00"
+        ascs.mkdir(parents=True)
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+        status = InstallStatusMixin().check_install_status_sosreport("node1", str(tmp_path))
+        assert status["hana_installed"] is not True, (
+            "an ASCS-only /usr/sap collection is an app server - only "
+            "HDB instance directories prove a HANA installation"
+        )

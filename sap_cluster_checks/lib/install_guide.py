@@ -364,8 +364,8 @@ STEP {step_num}: CONFIGURE SAP HANA RESOURCES (one node only)
       SID=<SID> InstanceNumber=<INST> \\
       PREFER_SITE_TAKEOVER=true DUPLICATE_PRIMARY_TIMEOUT=7200 AUTOMATED_REGISTER=true \\
       op start timeout=3600 op stop timeout=3600 \\
-      op monitor interval=61 role=Slave timeout=700 \\
-      op monitor interval=59 role=Master timeout=700 \\
+      op monitor interval=61 role=Unpromoted timeout=700 \\
+      op monitor interval=59 role=Promoted timeout=700 \\
       op promote timeout=3600 op demote timeout=3600 \\
       promotable meta notify=true clone-max=2 clone-node-max=1 interleave=true
 
@@ -374,7 +374,9 @@ STEP {step_num}: CONFIGURE SAP HANA RESOURCES (one node only)
       op monitor interval=10 timeout=20
 
   # Add constraints
-  pcs constraint colocation add vip_<SID>_<INST> with master SAPHana_<SID>_<INST>-clone 4000
+  # C40 (review round 2): modern pcs spelling and the colocation score
+  # every captured cluster uses (2000), matching the -i reference guide
+  pcs constraint colocation add vip_<SID>_<INST> with Promoted SAPHana_<SID>_<INST>-clone 2000
   pcs constraint order SAPHanaTopology_<SID>_<INST>-clone then SAPHana_<SID>_<INST>-clone
 """)
             step_num += 1

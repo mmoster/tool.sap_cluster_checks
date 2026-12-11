@@ -11,6 +11,7 @@ import re
 import select
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 from .archive_safety import run_sosreport_extraction
@@ -114,28 +115,10 @@ class SOSReportDiscoveryMixin:
         for item in os.listdir(self.sosreport_dir):
             item_path = os.path.join(self.sosreport_dir, item)
             if os.path.isdir(item_path) and item.startswith("sosreport-"):
-                # /etc/hostname inside the archive is authoritative: the
-                # directory name splits badly for hostnames containing
-                # hyphens ('sosreport-hana-03-...' -> 'hana' - a phantom
-                # node in every report). The filename is only a fallback
-                # (node name = segment between 'sosreport-' and the
-                # numeric case ID).
-                hostname = None
-                hostname_file = os.path.join(item_path, "etc", "hostname")
-                if os.path.exists(hostname_file):
-                    try:
-                        with open(hostname_file, "r", encoding="utf-8") as f:
-                            hostname = f.read().strip().split(".")[0]
-                    except OSError:
-                        hostname = None
-                if not hostname:
-                    match = re.match(r"^sosreport-(.+?)-\d{5,}-", item)
-                    hostname = match.group(1) if match else None
-                if not hostname:
-                    # sos 4.x + --label naming has no 5-digit case ID and
-                    # cannot split host from label in the filename; the
-                    # crm_report collector config names the collecting node
-                    hostname = self._hostname_from_crm_report(item_path)
+                # Shared resolver (review round 2, C24): /etc/hostname
+                # inside the archive is authoritative, filename and
+                # crm_report collector are fallbacks
+                hostname = self._resolve_sosreport_hostname(item_path, item)
                 if hostname:
                     sosreports[hostname] = item_path
                     print(f"  Found: {hostname} -> {item}")
@@ -158,6 +141,38 @@ class SOSReportDiscoveryMixin:
             self._check_sosreport_extended_data(sosreports)
 
         return sosreports
+
+    def _resolve_sosreport_hostname(self, item_path: str, dirname: str) -> Optional[str]:
+        """Authoritative hostname for a sosreport directory.
+
+        THE single resolver behind discover_sosreports AND
+        scan_sosreports_recursive (review round 2, C24): the recursive
+        scanner kept the old parts[1] split that discover_sosreports had
+        explicitly fixed and invented phantom nodes for every hyphenated
+        hostname ('sosreport-s4-hana-12-...' -> 's4').
+
+        Order: /etc/hostname (authoritative), then the filename segment
+        before the numeric case ID, then the crm_report collector config.
+        Returns None when no source yields a name - callers must not
+        invent an entry from the directory name alone.
+        """
+        hostname = None
+        hostname_file = os.path.join(item_path, "etc", "hostname")
+        if os.path.exists(hostname_file):
+            try:
+                with open(hostname_file, "r", encoding="utf-8") as f:
+                    hostname = f.read().strip().split(".")[0]
+            except OSError:
+                hostname = None
+        if not hostname:
+            match = re.match(r"^sosreport-(.+?)-\d{5,}-", dirname)
+            hostname = match.group(1) if match else None
+        if not hostname:
+            # sos 4.x + --label naming has no 5-digit case ID and cannot
+            # split host from label in the filename; the crm_report
+            # collector config names the collecting node
+            hostname = self._hostname_from_crm_report(item_path)
+        return hostname
 
     @staticmethod
     def _hostname_from_crm_report(item_path: str):
@@ -256,23 +271,13 @@ class SOSReportDiscoveryMixin:
             for d in dirs:
                 if d.startswith("sosreport-"):
                     dir_path = os.path.join(root, d)
-                    # Extract hostname from directory name
-                    parts = d.split("-")
-                    if len(parts) >= 2:
-                        hostname = parts[1]
-                        if hostname not in sosreports:
-                            sosreports[hostname] = dir_path
-
-                    # Also try reading etc/hostname for accurate hostname
-                    hostname_file = os.path.join(dir_path, "etc/hostname")
-                    if os.path.exists(hostname_file):
-                        try:
-                            with open(hostname_file, "r", encoding="utf-8") as f:
-                                hostname = f.read().strip().split(".")[0]
-                            if hostname and hostname not in sosreports:
-                                sosreports[hostname] = dir_path
-                        except Exception:
-                            pass
+                    # Shared resolver (review round 2, C24): the inline
+                    # parts[1] split invented phantom nodes for every
+                    # hyphenated hostname and mapped unrelated fragments
+                    # to real sosreports
+                    hostname = self._resolve_sosreport_hostname(dir_path, d)
+                    if hostname and hostname not in sosreports:
+                        sosreports[hostname] = dir_path
 
         return sosreports
 
@@ -874,6 +879,40 @@ class SOSReportDiscoveryMixin:
             clusters["(unknown)"] = {"nodes": unassigned}
 
         return clusters
+
+    def merge_first_sosreport_cluster_config(self, cluster_name: str, first_sosreport: str):
+        """Extract and merge the first sosreport's cluster configuration.
+
+        C23 (review round 2): the merge was guarded by
+        'cluster_name in config.clusters', but 'Analyze all clusters
+        together' and '(unknown)' never registered an entry - the
+        extracted SID/VIP/stonith config was silently discarded. The
+        entry is created when missing; an empty extraction creates
+        nothing.
+        """
+        cluster_config = self.extract_cluster_config_from_cib(first_sosreport)
+        if not cluster_config:
+            return
+        entry = self.config.clusters.setdefault(
+            cluster_name,
+            {
+                "nodes": [],
+                "discovered_from": "sosreport",
+                "discovered_at": datetime.now().isoformat(),
+            },
+        )
+        entry.update(cluster_config)
+        if cluster_config.get("sid"):
+            print(
+                f"  SAP HANA SID: {cluster_config.get('sid')}, "
+                f"Instance: {cluster_config.get('instance_number', 'N/A')}"
+            )
+        if cluster_config.get("virtual_ip"):
+            print(f"  Virtual IP: {cluster_config.get('virtual_ip')}")
+        if cluster_config.get("replication_mode"):
+            print(f"  Replication Mode: {cluster_config.get('replication_mode')}")
+        if cluster_config.get("stonith_device"):
+            print(f"  STONITH Device: {cluster_config.get('stonith_device')}")
 
     def prompt_cluster_selection(
         self, clusters: Dict[str, Dict[str, Any]], default_cluster: str = None

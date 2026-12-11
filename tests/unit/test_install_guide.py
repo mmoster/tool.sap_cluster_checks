@@ -284,3 +284,37 @@ def test_guide_online_footnote_and_standby_lists(capsys):
     assert "Standby: hana-04" in out
     assert "Offline: hana-05" in out
     assert "Run health check to verify configuration" in out
+
+
+class TestClusterSetupPcsSyntax:
+    """C40 (Review Round 2): the guide's cluster-setup example drifted
+    from the installation text - obsolete pcs spellings (role=Slave,
+    'with master') and a colocation score of 4000 that no captured
+    cluster uses. The guide must match installation.py, the reference
+    walkthrough (modern pcs: Unpromoted/Promoted, colocation 2000 -
+    the score seen in every real capture)."""
+
+    def test_guide_uses_modern_role_spelling(self):
+        import inspect
+
+        from sap_cluster_checks.lib import install_guide
+
+        source = inspect.getsource(install_guide)
+        assert "role=Slave" not in source, (
+            "pacemaker/pcs spells the states Unpromoted/Promoted since "
+            "RHEL 8; Slave/Master are the removed legacy spellings"
+        )
+        assert "with master " not in source
+        assert "role=Unpromoted" in source
+        assert "with Promoted " in source
+
+    def test_guide_colocation_score_matches_reference_and_reality(self):
+        import inspect
+
+        from sap_cluster_checks.lib import install_guide
+
+        source = inspect.getsource(install_guide)
+        assert "with Promoted SAPHana_<SID>_<INST>-clone 2000" in source, (
+            "every captured cluster colocation uses score 2000; the "
+            "guide's 4000 was unsupported by any real configuration"
+        )
