@@ -156,7 +156,10 @@ class TestNoCloneConfig:
         )
 
     def test_partial_clone_config(self):
-        """Only controller config present, topology missing."""
+        """Only controller config present, topology missing - the
+        controller's own values still validate (T5: the old
+        'status in (PASSED, FAILED)' membership assertion was
+        tautological and pinned nothing)."""
         result = _validate(
             _parsed(
                 topology_clone_max=None,
@@ -164,7 +167,11 @@ class TestNoCloneConfig:
                 topology_interleave=None,
             )
         )
-        assert result.status in (CheckStatus.PASSED, CheckStatus.FAILED)
+        assert result.status == CheckStatus.PASSED, (
+            "controller values are valid; the missing topology half "
+            "is reported informationally, not as a failure: "
+            f"{result.status} {result.message}"
+        )
 
 
 class TestEmptyStringValues:
@@ -175,8 +182,12 @@ class TestEmptyStringValues:
                 topology_clone_max="",
             )
         )
-        # Empty strings should be handled gracefully
-        assert result.status in (CheckStatus.PASSED, CheckStatus.FAILED)
+        # Empty strings are missing values -> the C25 no-data
+        # trichotomy applies: a fresh engine with no resource data
+        # reports FAILED-undeterminable (the old dual-membership
+        # assertion masked this honest outcome)
+        assert result.status == CheckStatus.FAILED
+        assert "undeterminable" in result.message.lower()
 
     def test_empty_interleave_treated_as_not_configured(self):
         """Empty string interleave is treated same as None - not validated."""

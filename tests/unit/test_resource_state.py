@@ -146,12 +146,28 @@ class TestHanaStatusPartiallyRunning:
 
 
 class TestReportStateDisplay:
-    """Resource state should display with spaces in reports."""
+    """Resource state displays with spaces in reports (T5, review round 2:
+    the old assertions re-implemented the production algorithm on a
+    literal - they pinned nothing. These call the real formatter)."""
+
+    def _format(self, state):
+        # imported lazily: the formatter lives in the report layer
+        from sap_cluster_checks.report.sections import format_resource_state
+
+        return format_resource_state(state)
 
     def test_partially_running_formatted(self):
-        state = "partially_running"
-        assert state.replace("_", " ") == "partially running"
+        assert self._format("partially_running") == "partially running"
 
     def test_running_unchanged(self):
-        state = "running"
-        assert state.replace("_", " ") == "running"
+        assert self._format("running") == "running"
+
+    def test_no_state_yields_placeholder(self):
+        # negative: an undetermined state renders a placeholder, never
+        # 'None' in the PDF
+        assert self._format(None) == "unknown"
+
+    def test_garbage_state_renders_verbatim_lowercase(self):
+        # robustness: unknown enum values render with spaces rather
+        # than crashing the report
+        assert self._format("some_weird_state") == "some weird state"

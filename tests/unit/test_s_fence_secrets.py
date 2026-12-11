@@ -9,10 +9,7 @@ probe ever widens (or an agent prints more), the local filter silently
 stored the secrets into the saved cluster config.
 """
 
-from types import SimpleNamespace
-
 from sap_cluster_checks import executor
-from sap_cluster_checks.access.ssh_discovery import SSHDiscoveryMixin
 
 # fence-agent output wider than today's remote grep - simulates a
 # widened probe or an agent printing more
@@ -27,13 +24,7 @@ FENCE_PARAMS = """  ipaddr=10.0.0.5
 """
 
 
-def _host_with_fence(monkeypatch):
-    class _Host(SSHDiscoveryMixin):
-        def __init__(self):
-            self.config = SimpleNamespace(clusters={})
-            self.debug = False
-            self.SSH_TIMEOUT = 3
-
+def _host_with_fence(monkeypatch, ssh_mock_host):
     def fake_run_ssh(target, cmd, user="root", **kwargs):
         if "pcs stonith status" in cmd:
             return True, "  * myfence\t(stonith:fence_vmware):  Started node1\n"
@@ -44,11 +35,11 @@ def _host_with_fence(monkeypatch):
         return True, ""
 
     monkeypatch.setattr(executor, "run_ssh", fake_run_ssh)
-    return _Host()
+    return ssh_mock_host()
 
 
-def test_fence_secret_keys_are_not_ingested(monkeypatch):
-    host = _host_with_fence(monkeypatch)
+def test_fence_secret_keys_are_not_ingested(monkeypatch, ssh_mock_host):
+    host = _host_with_fence(monkeypatch, ssh_mock_host)
     info = host.discover_hana_info("node1")
 
     params = info.get("stonith_params", {})
@@ -94,13 +85,7 @@ class TestStonithTypeDiscovery:
     '(class=stonith type=fence_xvm)' and the probe came up empty, so
     stonith_type silently disappeared from discovered configs."""
 
-    def _host_with_stonith_output(self, monkeypatch, stonith_config_output):
-        class _Host(SSHDiscoveryMixin):
-            def __init__(self):
-                self.config = SimpleNamespace(clusters={})
-                self.debug = False
-                self.SSH_TIMEOUT = 3
-
+    def _host_with_stonith_output(self, monkeypatch, ssh_mock_host, stonith_config_output):
         def fake_run_ssh(target, cmd, user="root", **kwargs):
             if "pcs stonith status" in cmd:
                 return True, "  * myfence\t(stonith:fence_xvm):  Started node1\n"
@@ -115,11 +100,12 @@ class TestStonithTypeDiscovery:
             return True, ""
 
         monkeypatch.setattr(executor, "run_ssh", fake_run_ssh)
-        return _Host()
+        return ssh_mock_host()
 
-    def test_modern_pcs_type_extracted(self, monkeypatch):
+    def test_modern_pcs_type_extracted(self, monkeypatch, ssh_mock_host):
         host = self._host_with_stonith_output(
             monkeypatch,
+            ssh_mock_host,
             "Resource: myfence (class=stonith type=fence_xvm)\n"
             "  Attributes: myfence-instance_attributes\n"
             "    ipport=1229\n"
@@ -132,9 +118,10 @@ class TestStonithTypeDiscovery:
             "legacy 'stonith:' grep found nothing here"
         )
 
-    def test_legacy_output_still_extracted(self, monkeypatch):
+    def test_legacy_output_still_extracted(self, monkeypatch, ssh_mock_host):
         host = self._host_with_stonith_output(
             monkeypatch,
+            ssh_mock_host,
             " stonith-myfence (stonith:fence_ipmilan): \n",
         )
         info = host.discover_hana_info("node1")

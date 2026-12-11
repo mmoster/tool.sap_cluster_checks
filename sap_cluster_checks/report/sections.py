@@ -38,6 +38,19 @@ def parse_pcmk_host_map(host_map):
     return pairs
 
 
+def format_resource_state(resource_state) -> str:
+    """Resource state words for the report body (T5, review round 2).
+
+    THE single formatter replacing the inline replace('_',' ') calls:
+    underscores become spaces ('partially_running' ->
+    'partially running'); an undetermined state renders the honest
+    'unknown' placeholder instead of 'None' in the PDF.
+    """
+    if not resource_state:
+        return "unknown"
+    return str(resource_state).replace("_", " ")
+
+
 def is_valid_ip(value: str) -> bool:
     """Check if a string is a valid IPv4 or IPv6 address.
 
@@ -824,7 +837,7 @@ def _render_hana_db_status(pdf, cluster_info):
         )
         db_status_info["Managed by Cluster"] = f"No ({reason})"
 
-    db_status_info["Resource State"] = resource_state.replace("_", " ")
+    db_status_info["Resource State"] = format_resource_state(resource_state)
 
     pdf.info_table(db_status_info)
     pdf.ln(3)
