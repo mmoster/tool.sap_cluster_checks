@@ -347,8 +347,8 @@ The PDF report defaults to **Red Hat brand colors**. To use a custom palette ins
 
 ```python
 class PdfColors:
-    RED = (204, 0, 0)        # Red Hat Red
-    DARK_RED = (163, 0, 0)   # Darker red for headers
+    RED = (204, 0, 0)  # Red Hat Red
+    DARK_RED = (163, 0, 0)  # Darker red for headers
     ...
 ```
 

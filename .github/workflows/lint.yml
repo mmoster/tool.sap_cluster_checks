@@ -27,7 +27,12 @@ jobs:
           python-version: '3.13'
 
       - name: Install ruff
-        run: pip install ruff
+        # Pin the ruff version: the unpinned install once pulled a newer
+        # ruff that also formats Python code blocks in Markdown, while
+        # the local tool did not - a format-clean local tree came back
+        # red from CI for a README example block. Pinned versions keep
+        # local and CI checks deterministic; bump deliberately.
+        run: pip install ruff==0.15.9
 
       - name: Lint
         run: ruff check .
