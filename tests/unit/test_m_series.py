@@ -79,7 +79,7 @@ class TestM7OneSummary:
 
         source = inspect.getsource(steps_mod.run_all_checks)
         assert "results_count_line(" in source
-        assert "hasattr(r, \"status\") and r.status == CheckStatus.FAILED" not in source, (
+        assert 'hasattr(r, "status") and r.status == CheckStatus.FAILED' not in source, (
             "no second, drifting status filter in the run flow (M7)"
         )
 
@@ -92,8 +92,7 @@ class TestM2DeadCode:
 
         names = {f.name for f in dataclasses.fields(RuleDefinition)}
         assert "requires" not in names, (
-            "requires was dead config: no schema key, no YAML rule uses "
-            "it, no consumer enforces it"
+            "requires was dead config: no schema key, no YAML rule uses it, no consumer enforces it"
         )
 
     def test_run_sos_cmd_has_no_unreachable_timeout_handler(self):
