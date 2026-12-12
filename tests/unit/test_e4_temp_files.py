@@ -11,7 +11,6 @@ at exit AND explicitly before every execv restart, and cleanup never
 raises for already-deleted files (negative path).
 """
 
-
 from sap_cluster_checks.lib.utils import (
     cleanup_temp_files,
     register_temp_file_for_cleanup,

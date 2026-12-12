@@ -2,11 +2,17 @@
 
 ## Supported versions
 
+<!-- Keep this table in sync with version.py: tests/unit/test_docs_consistency.py
+     pins both the supported line and the README release link against the
+     package version, so a stale table fails CI instead of shipping. -->
+
 | Version | Supported |
 | ------- | --------- |
-| 2.2.x (`main`) | Yes - active development and all security fixes |
-| 2.0.x - 2.1.x | No - upgrade to 2.2.x (adds sosreport archive validation and the scale-out detection fixes) |
-| 1.x | No - end of life; superseded by the consolidated 2.x tool |
+| 3.x (`main`) | Yes - active development and all security fixes |
+| 2.x | Security fixes only - upgrade to 3.x for the hardened extraction
+  paths, ingestion validation and the full Review Round 2 security
+  series (S1-S6) |
+| 1.x | No - end of life; superseded by the consolidated tool |
 
 ## Scope
 

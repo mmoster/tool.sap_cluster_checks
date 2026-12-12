@@ -2,7 +2,6 @@
 undeterminable state in next steps, execv restart under python -m."""
 
 
-
 class TestE5EmptyNodeList:
     def test_check_sosreports_on_nodes_empty_list_is_clean(self):
         # negative: ThreadPoolExecutor(max_workers=0) raised ValueError

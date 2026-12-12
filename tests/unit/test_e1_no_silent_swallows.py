@@ -27,7 +27,9 @@ def test_no_silent_exception_swallows_in_the_package():
         for match in re.finditer(
             r"except\s+(?:Exception)?\s*(?:as\s+\w+)?\s*:\s*\n(\s+pass\s*\n)", source
         ):
-            offenders.append(f"{py_file.relative_to(PKG.parent)}: line {source[:match.start()].count(chr(10)) + 1}")
+            offenders.append(
+                f"{py_file.relative_to(PKG.parent)}: line {source[: match.start()].count(chr(10)) + 1}"
+            )
     assert not offenders, (
         "every swallowed exception must leave a trace (logger.debug at "
         "minimum) - silent sites found:\n" + "\n".join(offenders)

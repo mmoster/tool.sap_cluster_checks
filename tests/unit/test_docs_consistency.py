@@ -129,3 +129,39 @@ def test_rule_operators_are_supported():
     assert not unknown, (
         f"Unknown operators in rule YAMLs: { {k: sorted(v) for k, v in unknown.items()} }"
     )
+
+
+def test_release_references_match_package_version():
+    """Release-staleness pins (improvements plan rev 4, P1).
+
+    Two documents went stale RIGHT AFTER each release - twice:
+    SECURITY.md's supported-versions table ('2.2.x (main)' while main
+    shipped 3.1.0) and the README's pinned-wheel example (pointing at
+    the previous release's wheel). Both now fail CI when they drift
+    from version.py, so a release authored without touching them
+    turns the pipeline red instead of shipping stale docs.
+    """
+    from sap_cluster_checks.version import __version__
+
+    major = __version__.split(".")[0]
+
+    # SECURITY.md's supported-versions table must name the CURRENT major
+    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    table_line = next((line for line in security.splitlines() if "(`main`)" in line), None)
+    assert table_line, "SECURITY.md supported-versions table needs an '(main)' row"
+    assert table_line.startswith(f"| {major}.x (`main`)"), (
+        f"SECURITY.md says {table_line!r} but the package version is "
+        f"{__version__} - refresh the supported-versions table (it went "
+        "stale after releases twice before)"
+    )
+
+    # The README must not pin a specific release's wheel URL - the
+    # latest-download URL keeps it evergreen
+    readme = README_FILE.read_text(encoding="utf-8")
+    pinned = [line for line in readme.splitlines() if "releases/download/v" in line]
+    assert not pinned, (
+        f"README pins a release-specific wheel URL: {pinned}. Point it at "
+        "'releases/latest/download/...' so it does not go stale on the "
+        "next release"
+    )
+    assert "releases/latest/download/sap_cluster_checks-py3-none-any.whl" in readme

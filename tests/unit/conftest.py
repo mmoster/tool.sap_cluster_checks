@@ -28,6 +28,7 @@ def sos_mock_host():
     Carries a cluster-config namespace by default; extra keyword
     attributes land on the instance (fake methods, monkeypatch targets).
     """
+
     def _make(**attrs):
         host = SOSReportDiscoveryMixin()
         host.config = attrs.pop("config", None) or SimpleNamespace(clusters={})
@@ -45,6 +46,7 @@ def ssh_mock_host():
 
     Same contract as sos_mock_host, plus self.SSH_TIMEOUT preset.
     """
+
     def _make(**attrs):
         host = SSHDiscoveryMixin()
         host.config = attrs.pop("config", None) or SimpleNamespace(clusters={})
