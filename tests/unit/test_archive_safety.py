@@ -282,3 +282,31 @@ def test_extraction_reports_tar_failure_and_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(safety.subprocess, "run", boom)
     ok, message = safety.run_sosreport_extraction(archive, str(tmp_path))
     assert ok is False and "no space left" in message
+
+
+def test_member_escapes_empty_name_is_not_an_escape(tmp_path):
+    """Negative pin for the last uncovered branch: an empty member name
+    means 'no escape' - tar does not produce such entries, the guard
+    just must not crash on the comparison."""
+    import sap_cluster_checks.access.archive_safety as safety
+
+    assert safety._member_escapes("") is False
+
+
+def test_extraction_defaults_base_dir_to_archive_directory(tmp_path):
+    """Negative pin for the other uncovered branch: callers that omit
+    base_dir get the archive's own directory (documented default -
+    the two production callers always pass an explicit base_dir, so
+    the default needed its own proof that it extracts into
+    dirname(archive_path))."""
+    import sap_cluster_checks.access.archive_safety as safety
+
+    subdir = tmp_path / "reports"
+    subdir.mkdir()
+    archive = _make_real_sosreport_archive(subdir)
+
+    ok, message = safety.run_sosreport_extraction(archive)  # no base_dir
+    assert ok is True, message
+    assert (subdir / "sosreport-a-1" / "version.txt").exists(), (
+        "the archive must extract next to itself when base_dir is omitted"
+    )
