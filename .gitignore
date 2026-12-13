@@ -62,3 +62,7 @@ skills-lock.json
 # Coverage artifacts
 .coverage
 .coverage.*
+
+# Stray root-level PDFs from the generator's default naming (tests must
+# pass output_path explicitly - see test_sections_render.py)
+/health_check_report_*.pdf
