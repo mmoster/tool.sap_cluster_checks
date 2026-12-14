@@ -1,5 +1,74 @@
 # Changelog
 
+## v3.2.0 (2026-12-14)
+
+The improvements plan rev 4, complete: the coverage program finished
+(82% -> 88%, the orchestration layer fully test-bound for the first
+time), the stdout/stderr/logging split finished and documented as a
+contribution convention, and the dead code the coverage rounds
+surfaced removed - including one display bug that had been hiding in
+an unreachable branch since its introduction.
+
+### Fixed
+
+- The cluster-wide maintenance-mode box (finding 7) finally prints:
+  it sat in the all-checks-passed branch, but its trigger - a FAILED
+  CHK_MAINTENANCE_MODE result - always routed into the failures
+  branch first, so a cluster in maintenance mode showed the plain
+  "Some health checks FAILED" line instead of the dedicated box. The
+  detection now runs in the failures branch (before the
+  CHK_SETUP_VALIDATION maintenance variant); co-occurring failures
+  still list and the exit code stays 1, so scripting contracts are
+  unchanged
+- Temp hosts files are deleted at the exit points that return
+  normally: main()'s cleanup closure guarded a variable that was
+  never set (the E4 registration in write_temp_hosts_file is the real
+  mechanism), so the exit paths now call the real cleanup_temp_files
+  instead of a no-op
+
+### Changed
+
+- Diagnostics route through the logging module: every debug-gated
+  [DEBUG] print and every operational stderr print (17 sites across
+  discover_access, install_status, steps, cli, sosreport_ops and
+  executor) now uses the module logger with lazy %-formatting - one
+  verbosity knob (-v INFO, -vv/--debug DEBUG), timestamps on stderr,
+  and the stdout report flow stays free of diagnostics. CLI
+  validation errors ("last run status file is corrupt - rerun a
+  health check first") intentionally stay plain stderr prints: they
+  are command-line UX with instructions for the user, not
+  diagnostics
+- CONTRIBUTING.md documents the three-stream convention ("Output
+  streams and logging"): stdout for the report flow, stderr via
+  logging for diagnostics, plain stderr for CLI validation errors -
+  new contributions get a rule instead of folklore, and debug-print
+  gates are explicitly banned in favor of the log level
+- The unreachable has_skipped tail of run_all_checks was pruned: a
+  run with SKIPPED results and no failures exits at the healthy box
+  before the tail, and its message still claimed skips meant
+  "commands not available" (skips have been gate-based for a long
+  time; step 5 lists them with their real reasons)
+
+### Quality and CI
+
+- Coverage 82% -> 88%, tests 1145 -> 1277. The coverage rounds drove
+  the previously untested orchestration surface through cli.main()
+  and stub-driven step flows: cli.py 59% -> 99% (every quick-exit
+  action, the -u result dispatch, fetch/collect flows, interactive
+  startup, the run tail), steps.py 72% -> 100% (phase-gate skips,
+  standby formats, SOSreport alternates, the needs_install
+  interactive flow, final-status logic), install_status 68% -> 83%,
+  the PDF renderer sections 52% -> 75%, config_display 24% -> 93%,
+  menu 47% -> 76%, archive_safety -> 100%
+- The standalone discovery CLI (python -m
+  sap_cluster_checks.access.discover_access) is kept and now pinned
+  by smoke tests: --show-config, --delete-config, and a full corpus
+  replay through the standalone entry
+- The Lint gate is green again and the CI ruff version pinned (the
+  gate was red against README code-block drift); SECURITY.md's
+  supported-versions table and the README release link are CI-pinned
+  against version drift, and Dependabot security fixes enabled
+
 ## v3.1.0 (2026-12-11)
 
 The Review Round 2 program, complete: every correctness finding fixed
