@@ -5,6 +5,12 @@ the same config directory and prints what changed: new failures,
 resolved findings, and checks that appeared or disappeared (for
 example after a MANUALLY applied tool update brought new checks).
 
+Known limitation: analysis filenames carry second granularity (C32:
+one timestamp per run), so a rerun writing in the SAME second as the
+previous run silently overwrites its YAML - the baseline is then
+re-established. Production cron granularity is minutes, so scheduled
+runs cannot collide.
+
 The report is print-only: cron mails the stdout of the run, and the
 exit code (0 healthy / 1 failed checks / 2 installation incomplete)
 stays the machine-readable contract for monitoring wrappers.

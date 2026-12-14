@@ -234,11 +234,20 @@ def test_cron_mode_drift_report_between_two_runs(tmp_path, monkeypatch, capsys):
     the maintenance corpus run reports its failures as NEW - the drift
     report gives a scheduled run its 'what changed' memory without any
     state beyond the analysis YAMLs it already writes."""
+    import time
+
     healthy = load_corpus(CORPUS)
     maintenance = load_corpus(
         REPO_ROOT / "tests" / "fixtures" / "ssh_replay" / "hana2_cluster_maintenance.jsonl"
     )
 
+    # Analysis YAML filenames carry second granularity (C32: one
+    # timestamp per run). Two runs writing in the same second produce
+    # the same filename and the second silently overwrites the first -
+    # on a fast CI runner both fit into one second. The sleep
+    # guarantees the baseline survives. (Cron granularity is minutes,
+    # so production runs cannot collide; a same-second manual rerun
+    # simply re-establishes the baseline.)
     def run(corpus):
         monkeypatch.setattr(executor_mod, "run_ssh", make_replayer(corpus, any_host_fallback=True))
         old_argv = sys.argv
@@ -265,6 +274,8 @@ def test_cron_mode_drift_report_between_two_runs(tmp_path, monkeypatch, capsys):
     assert code1 == 0, "the healthy corpus stays healthy in cron mode"
     assert "First scheduled run" in out1, "no baseline exists on the very first run"
     assert "CLUSTER IS HEALTHY" in out1
+
+    time.sleep(1.1)
 
     code2 = run(maintenance)
     out2 = capsys.readouterr().out

@@ -976,7 +976,12 @@ class TestRunFlowPaths:
     def test_reuse_config_sets_env_var(self, tmp_path, monkeypatch):
         from sap_cluster_checks import cli
 
-        monkeypatch.delenv("SAP_HA_CHECK_REUSE_CONFIG", raising=False)
+        # monkeypatch must OWN the variable for the whole test: main()
+        # writes os.environ directly, and delenv(raising=False) registers
+        # no undo when the variable is absent - the value leaked into
+        # every later test in the process (observed in CI). setenv
+        # records the previous state, so teardown always restores it.
+        monkeypatch.setenv("SAP_HA_CHECK_REUSE_CONFIG", "")
         monkeypatch.setattr(
             cli.ClusterHealthCheck,
             "run_all_checks",
