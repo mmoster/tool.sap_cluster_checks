@@ -222,7 +222,7 @@ def test_check_for_updates_reports_behind(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "A newer version is available" in out
     assert "1 commit(s) behind" in out
-    assert "git pull" in out
+    assert "sap-hc --update" in out
 
 
 # --------------------------------------------------------------------------

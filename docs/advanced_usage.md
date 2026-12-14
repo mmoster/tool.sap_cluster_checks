@@ -149,3 +149,43 @@ This tool uses platform-specific commands and paths. The following matrix shows 
 ## Test Sequence
 
 See [test_sequence.md](test_sequence.md) for the full execution order of all built-in health checks, including steps, phases, gates, and the read-only commands used.
+
+## Upgrading
+
+The tool never updates itself automatically. `sap-hc --update` is the
+explicit admin-invoked upgrade for git deployments:
+
+```bash
+sap-hc --update            # fast-forward to the newest release tag
+sap-hc --update main       # newest main-branch state (development)
+sap-hc --update --yes      # scripted, no confirmation prompt
+```
+
+It refuses a dirty working tree, shows the version delta (with a
+breaking-change hint on major jumps), asks for confirmation,
+fast-forwards only (never merges diverged history), reinstalls the
+package when it is pip-installed, and verifies the new version.
+Full topic: `sap-hc --describe update`.
+
+### Fallback: first upgrade from a v2 deployment
+
+v2 deployments do not know `--update` - bring them to a current
+version once, manually:
+
+```bash
+cd ~/markus/tool.sap_cluster_checks
+git fetch origin --tags
+git stash                      # only if you have local changes
+git merge --ff-only v3.2.0     # or: origin/main for the newest state
+python3 -m pip install -e .    # REQUIRED: regenerates the sap-hc wrapper
+sap-hc --version               # verify
+```
+
+v3.0.0 dropped the `tool` import namespace (`tool.sap_cluster_checks`
+became `sap_cluster_checks`), so the pip-installed `sap-hc` wrapper
+must be regenerated - without the reinstall it fails with an
+ImportError. From then on, `sap-hc --update` handles every upgrade.
+
+pipx/wheel installations are not git deployments: upgrade with
+`pipx upgrade sap-cluster-checks` or reinstall from the latest
+release wheel (see README).

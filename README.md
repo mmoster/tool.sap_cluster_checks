@@ -54,6 +54,7 @@ cover the scheduled-run and SOSreport workflows.
 | `-f` / `--reuse-config` / `--trust-new-hosts` | Fresh vs. saved discovery / first-use host key acceptance |
 | `--strict` / `-v` / `--no-pdf` / `-d` / `--report YAML` | All checks required / verbose audit / no PDF / debug / re-render PDF |
 | `--cron` / `--describe [CHECK_OR_TOPIC]` | Scheduled run / in-tool documentation |
+| `--update [release\|main]` / `--yes` | Explicitly upgrade this git deployment (never automatic) |
 | `-i` / `-G` / `--suggest [STEP]` / `-L` / `--list-steps` | Guides, suggestions, check and step listings |
 
 ## Examples
@@ -129,9 +130,12 @@ a changes-since-last-run report (NEW FAILURES / RESOLVED / NEW CHECKS), and
 exits 0 = healthy, 1 = failed checks, 2 = installation incomplete.
 Full topic: `sap-hc --describe cron`.
 
-> **Updates are manual - by design.** The tool never updates itself,
-> fetches nothing from the network during a run, and requires no GitHub
-> access. Deploying a new version is an explicit admin action; an
+> **Updates are manual - by design.** The tool never updates itself
+> automatically, fetches nothing from the network during a run, and
+> requires no GitHub access. The one explicit exception is
+> `sap-hc --update`: an admin-invoked, confirmation-guarded fast-forward
+> for git deployments (fallback for pre-v3 deployments:
+> [docs/advanced_usage.md](docs/advanced_usage.md#upgrading)). An
 > automated updater would be a supply-chain risk on cluster-admin
 > workstations. The drift report's NEW CHECKS section shows what a
 > manually applied update added.

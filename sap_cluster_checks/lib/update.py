@@ -1,0 +1,196 @@
+"""--update: explicitly admin-invoked upgrade for git deployments.
+
+The tool never updates itself automatically: no update happens during
+a health check run, and nothing reaches for the network unless the
+admin explicitly runs this command. --update IS the manual mechanism:
+
+    sap-hc --update             # fast-forward to the newest release tag
+    sap-hc --update main        # newest main-branch state (development)
+    sap-hc --update --yes       # scripted, no confirmation prompt
+
+It refuses a dirty working tree, fast-forwards only (never merges
+diverged history), reinstalls the package when it is pip-installed
+(v3.0.0 dropped the 'tool' import namespace - the console script must
+be regenerated), and verifies the new version from outside this
+process.
+"""
+
+import re
+import subprocess
+import sys
+
+from ..version import __version__
+
+_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+
+
+def _repo_root():
+    """The deployment root: the parent of the sap_cluster_checks package.
+
+    For git-clone / pip -e deployments this is the repository itself;
+    for wheel installations it is site-packages (never a git repo, so
+    the caller falls into the manual-guidance path).
+    """
+    from pathlib import Path
+
+    return Path(__file__).parent.parent.parent.resolve()
+
+
+def _git(args, cwd, timeout=60):
+    return subprocess.run(
+        ["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=timeout, check=False
+    )
+
+
+def _run(cmd, cwd=None, timeout=120):
+    return subprocess.run(
+        cmd,
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _latest_release_tag(repo) -> str:
+    out = _git(["tag", "--list", "v*"], repo).stdout or ""
+    tags = []
+    for line in out.splitlines():
+        m = _TAG_RE.match(line.strip())
+        if m:
+            tags.append((tuple(int(x) for x in m.groups()), line.strip()))
+    return max(tags)[1] if tags else None
+
+
+def _is_ancestor(repo, ancestor, descendant) -> bool:
+    return _git(["merge-base", "--is-ancestor", ancestor, descendant], repo).returncode == 0
+
+
+def _dirty(repo) -> bool:
+    """Modified or staged files block the fast-forward; untracked do not."""
+    out = _git(["status", "--porcelain"], repo).stdout or ""
+    return any(not line.startswith("?? ") for line in out.splitlines())
+
+
+def _confirm(prompt: str, assume_yes: bool) -> bool:
+    if assume_yes:
+        return True
+    try:
+        answer = input(f"{prompt} [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return answer in ("y", "yes", "j", "ja")
+
+
+def _reinstall(repo) -> bool:
+    """Reinstall the package when the deployment is pip-managed."""
+    egg_info = (repo / "sap_cluster_checks.egg-info").exists()
+    pip_installed = (
+        _run([sys.executable, "-m", "pip", "show", "sap-cluster-checks"]).returncode == 0
+    )
+    if not (egg_info or pip_installed):
+        print("  Source checkout detected - no reinstall needed.")
+        return True
+    print("  Reinstalling the package (regenerates the console script) ...")
+    result = _run(
+        [sys.executable, "-m", "pip", "install", "-e", ".", "--quiet"], cwd=repo, timeout=300
+    )
+    if result.returncode != 0:
+        print(f"  warning: pip reinstall failed: {(result.stderr or '').strip()[:200]}")
+        print("  Run manually: python3 -m pip install -e .")
+        return False
+    return True
+
+
+def run_update(target: str = "release", assume_yes: bool = False) -> int:
+    """Entry point for --update. Returns the process exit code."""
+    repo = _repo_root()
+
+    if _git(["rev-parse", "--git-dir"], repo).returncode != 0:
+        print("This installation is not a git deployment - nothing to fast-forward.")
+        print("\nUpdate manually instead:")
+        print("  pipx upgrade sap-cluster-checks        # pipx installs")
+        print("  # or reinstall from the latest release wheel (see README)")
+        return 1
+
+    if _dirty(repo):
+        print("error: the working tree has local modifications - refusing to upgrade.")
+        print("  Commit or stash them first:  git stash")
+        return 1
+
+    print("Fetching from origin ...")
+    fetch = _git(["fetch", "--tags", "--quiet", "origin"], repo, timeout=120)
+    if fetch.returncode != 0:
+        print(f"error: git fetch failed: {(fetch.stderr or '').strip()}")
+        return 1
+
+    if target == "main":
+        ref = "origin/main"
+        if _git(["rev-parse", "--verify", "--quiet", ref], repo).returncode != 0:
+            print(f"error: {ref} not found after fetch.")
+            return 1
+        target_desc = "main branch state"
+    else:
+        ref = _latest_release_tag(repo)
+        if not ref:
+            print("error: no release tags (vX.Y.Z) found in the repository.")
+            return 1
+        target_desc = f"release {ref}"
+
+    head = _git(["rev-parse", "HEAD"], repo).stdout.strip()
+    ref_sha = _git(["rev-parse", ref], repo).stdout.strip()
+
+    if head == ref_sha:
+        print(f"Already at the {target_desc}.")
+        return 0
+    if _is_ancestor(repo, ref_sha, head):
+        print(f"Already beyond the {target_desc} (development state) - nothing to do.")
+        return 0
+    if not _is_ancestor(repo, head, ref_sha):
+        print("error: local HEAD has diverged from the target - refusing to")
+        print("  fast-forward. Resolve manually (git log, git rebase or git reset).")
+        return 1
+
+    behind = _git(["rev-list", "--count", f"{head}..{ref_sha}"], repo).stdout.strip()
+
+    print(f"\n  Current: {__version__}  ({head[:8]})")
+    print(f"  Target:  {target_desc}  ({ref_sha[:8]})")
+    print(f"  Delta:   {behind} commit(s) behind")
+
+    m = _TAG_RE.match(ref) if target != "main" else None
+    if m and int(m.group(1)) > int(str(__version__).split(".")[0]):
+        print("\n  [NOTE] Major version jump - check CHANGELOG.md for breaking")
+        print("         changes. (v3.0.0 dropped the 'tool' import namespace;")
+        print("         pip-installed console scripts are regenerated by the")
+        print("         reinstall below.)")
+
+    if not _confirm(f"\nFast-forward to {target_desc}?", assume_yes):
+        print("Aborted - nothing changed.")
+        return 1
+
+    merge = _git(["merge", "--ff-only", ref], repo, timeout=120)
+    if merge.returncode != 0:
+        print(f"error: fast-forward failed: {(merge.stderr or '').strip()}")
+        print(f"  Resolve manually: git merge --ff-only {ref}")
+        return 1
+
+    _reinstall(repo)
+
+    # Verify from OUTSIDE this process: the running code is the old version
+    verify = _run(
+        [
+            sys.executable,
+            "-c",
+            "from sap_cluster_checks.version import __version__; print(__version__)",
+        ],
+        cwd=repo,
+    )
+    new_version = (verify.stdout or "").strip()
+    if verify.returncode != 0 or not new_version:
+        print("warning: could not verify the new version import - check the")
+        print("         installation manually (sap-hc --version).")
+        return 1
+    print(f"\nUpgrade complete: {new_version}  (was {__version__}).")
+    return 0

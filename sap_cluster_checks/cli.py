@@ -875,8 +875,29 @@ Examples:
         help=(
             "Show documentation: no argument lists all checks; CHK_<ID> documents "
             "one check in detail (commands, validation, remediation); topics: "
-            + ", ".join(["cron", "sosreports"])
+            + ", ".join(["cron", "sosreports", "update"])
         ),
+    )
+
+    # Explicitly admin-invoked upgrade (never automatic, never during a
+    # health check run). The manual git/pip procedure documented in
+    # docs/advanced_usage.md is only the fallback for deployments whose
+    # version predates this flag (e.g. v2).
+    parser.add_argument(
+        "--update",
+        nargs="?",
+        const="release",
+        choices=["release", "main"],
+        help=(
+            "Upgrade this git deployment: 'release' (default) fast-forwards to "
+            "the newest release tag, 'main' to the newest main-branch state. "
+            "Asks for confirmation unless --yes. Updates are never automatic."
+        ),
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Assume yes for the --update confirmation (scripted upgrades)",
     )
 
     # Skip options
@@ -1010,6 +1031,14 @@ Examples:
         format="%(asctime)s.%(msecs)03d %(levelname)s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+
+    # Handle update action: the explicitly admin-invoked upgrade. This is
+    # the ONLY code path that changes the deployment - it never runs
+    # implicitly, never during a health check run.
+    if args.update is not None:
+        from .lib.update import run_update
+
+        sys.exit(run_update(args.update, assume_yes=args.yes))
 
     # --report: render the PDF from a saved analysis YAML and exit
     # (offline transfer - no cluster needed)

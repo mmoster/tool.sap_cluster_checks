@@ -339,7 +339,7 @@ def check_for_updates(script_dir: Path = None):
 
             if behind_int > 0:
                 print(f"\n[INFO] A newer version is available ({behind_count} commit(s) behind).")
-                print("  To update, run: git pull")
+                print("  To update, run: sap-hc --update")
     except Exception as e:  # noqa: BLE001 - boundary is logged
         # Update check is low-stakes; a failure must still leave a
         # diagnostic trace instead of a bare silent pass (E1)

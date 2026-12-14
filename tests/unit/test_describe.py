@@ -70,6 +70,17 @@ class TestTopics:
         assert "-R hana-04" in out, "-R (collect) is documented"
         assert "untrusted input" in out, "the archive-safety note stays"
 
+    def test_update_topic_covers_update_and_fallback(self, capsys):
+        assert run_describe(["update"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "sap-hc --update" in out, "the primary upgrade path"
+        assert "--yes" in out, "the scripted variant is documented"
+        assert "never runs automatically" in out, "the security framing stays"
+        assert "FALLBACK" in out, "the v2-era manual procedure is included"
+        assert "git merge --ff-only" in out
+        assert "pip install -e ." in out, "the console-script regeneration"
+        assert "tool.sap_cluster_checks" in out, "the v3 breaking change explained"
+
 
 class TestUnknownTarget:
     def test_unknown_exits_one_with_hint(self, capsys):

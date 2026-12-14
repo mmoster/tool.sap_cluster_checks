@@ -9,6 +9,7 @@ no GitHub access are required or performed.
     sap-hc --describe CHK_MAINTENANCE_MODE     # one check in full detail
     sap-hc --describe cron                     # scheduled-run topic
     sap-hc --describe sosreports               # SOSreport workflows (-s/-u/-F/-R)
+    sap-hc --describe update                   # upgrading (--update, fallback)
 """
 
 import sys
@@ -70,9 +71,43 @@ extraction (archive_safety). The -s analysis path runs fully offline
 and never touches the cluster.
 """
 
+_UPDATE_TOPIC = """
+UPGRADING (--update)
+===============================================================
+
+  sap-hc --update              # fast-forward to the newest release tag
+  sap-hc --update main         # newest main-branch state (development)
+  sap-hc --update --yes        # scripted, no confirmation prompt
+
+--update is the explicit admin-invoked upgrade for git deployments.
+It never runs automatically - not during health checks, not in --cron.
+It refuses a dirty working tree, shows the version delta (with a
+breaking-change hint on major jumps), asks for confirmation,
+fast-forwards only (never merges diverged history), reinstalls the
+package when it is pip-installed, and verifies the new version.
+
+FALLBACK - deployments whose version predates --update (v2 era):
+
+  cd <repo>
+  git fetch origin --tags
+  git stash                       # only if you have local changes
+  git merge --ff-only v3.2.0      # or: origin/main for the newest state
+  python3 -m pip install -e .     # REQUIRED: regenerates the sap-hc wrapper
+  sap-hc --version                # verify
+
+Without the reinstall the old pip wrapper fails with an ImportError:
+v3.0.0 dropped the 'tool' import namespace ('tool.sap_cluster_checks'
+became 'sap_cluster_checks'), so the console script must be
+regenerated during the upgrade.
+
+Not a git deployment? Use 'pipx upgrade sap-cluster-checks' or
+reinstall from the latest release wheel (see README).
+"""
+
 TOPICS = {
     "cron": ("Scheduled daily runs (--cron)", _CRON_TOPIC),
     "sosreports": ("SOSreport workflows", _SOSREPORTS_TOPIC),
+    "update": ("Upgrading (--update)", _UPDATE_TOPIC),
 }
 
 _STEP_ORDER = ["access", "config", "pacemaker", "sap"]
