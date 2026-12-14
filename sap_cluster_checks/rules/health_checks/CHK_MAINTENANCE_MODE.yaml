@@ -32,7 +32,11 @@ parser:
   multiline: true
   search_patterns:
     - name: cluster_maintenance
-      regex: "maintenance-mode\\s*[=:]\\s*(true)"
+      # matches pcs property shapes ('maintenance-mode=true') AND the
+      # crm_attribute --query shape ('scope=crm_config
+      # name=maintenance-mode value=true') - the value= form was missed,
+      # so the check passed on live clusters in maintenance mode
+      regex: "maintenance-mode\\s*(?:value\\s*)?[=:]\\s*(true)"
       group: 1
     - name: node_maintenance
       # crm_mon node line shape only - must not match the '=== MAINTENANCE ==='

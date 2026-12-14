@@ -1290,6 +1290,9 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                 print("  ║     Automatic recovery is disabled; results may       ║")
                 print("  ║     not reflect the operational state.                ║")
                 print("  ║                                                       ║")
+                print("  ║     To disable:                                       ║")
+                print("  ║     pcs property set maintenance-mode=false           ║")
+                print("  ║                                                       ║")
                 print("  ╚═══════════════════════════════════════════════════════╝")
                 print("=" * 63)
             else:

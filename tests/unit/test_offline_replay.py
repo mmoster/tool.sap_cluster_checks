@@ -167,3 +167,63 @@ class TestStandaloneDiscoveryCli:
         assert {"hana-03", "hana-04"} <= set(saved.get("nodes", {})), (
             "both corpus nodes were discovered through the standalone entry"
         )
+
+
+def test_maintenance_mode_full_check_offline(tmp_path, monkeypatch, capsys):
+    """The maintenance corpus (recorded live with maintenance-mode=true):
+
+    pins the whole maintenance chain offline - the parser must read the
+    crm_attribute 'name=X value=Y' shape (the check used to PASS on live
+    clusters in maintenance mode), the dedicated box must print with its
+    disable hint, and the run exits 1 with a recorded status file.
+    """
+    corpus = load_corpus(
+        REPO_ROOT / "tests" / "fixtures" / "ssh_replay" / "hana2_cluster_maintenance.jsonl"
+    )
+    replayer = make_replayer(corpus, any_host_fallback=True)
+    monkeypatch.setattr(executor_mod, "run_ssh", replayer)
+
+    old_argv = sys.argv
+    try:
+        sys.argv = [
+            "sap_cluster_checks.py",
+            "hana-04",
+            "--config-dir",
+            str(tmp_path),
+            "--no-update-check",
+            "--no-pdf",
+        ]
+        with pytest.raises(SystemExit) as exc:
+            from sap_cluster_checks import cli
+
+            cli.main()
+        code = exc.value.code
+    finally:
+        sys.argv = old_argv
+
+    assert code == 1, "a cluster in maintenance mode is a failing condition"
+
+    out = capsys.readouterr().out
+    assert "CLUSTER IN MAINTENANCE MODE" in out, "the dedicated box must print"
+    assert "Cluster-wide maintenance mode is ACTIVE" in out
+    assert "pcs property set maintenance-mode=false" in out, "the box carries its disable hint"
+    assert "CLUSTER IS IN MAINTENANCE MODE" not in out, (
+        "the CHK_SETUP_VALIDATION variant box must not double-print"
+    )
+
+    # the report carries both maintenance detections as failures
+    from sap_cluster_checks.report_generator import find_analysis_yamls
+
+    reports = find_analysis_yamls(tmp_path)
+    assert reports
+    report = yaml.safe_load(reports[-1].read_text(encoding="utf-8"))
+    failed = {r["check_id"]: r for r in report["results"] if r["status"] == "FAILED"}
+    assert "CHK_MAINTENANCE_MODE" in failed, (
+        "the maintenance check must FAIL on the crm_attribute value= shape"
+    )
+    assert "maintenance mode is ACTIVE" in failed["CHK_MAINTENANCE_MODE"]["message"]
+    assert "CHK_SETUP_VALIDATION" in failed
+
+    # every completed run records its status (the healthy-exit fix)
+    status = yaml.safe_load((tmp_path / "last_run_status.yaml").read_text(encoding="utf-8"))
+    assert "config" in status["failed_steps"], "the config step failed and must be recorded"
