@@ -740,4 +740,15 @@ MORE OPTIONS:
   ./sap_cluster_checks.py --help     # Full help
   ./sap_cluster_checks.py --guide    # Detailed guide
   ./sap_cluster_checks.py -L         # List health checks
+  ./sap_cluster_checks.py --describe # In-tool docs: every check grouped
+                                     # by step, plus topics:
+                                     #   --describe CHK_<NAME>  one check
+                                     #   --describe cron        scheduled runs
+                                     #   --describe sosreports  -s/-u/-F/-R
+                                     #   --describe update      upgrading
+  ./sap_cluster_checks.py --update   # Explicit admin upgrade (git):
+                                     #   --update main  newest main state
+                                     #   --yes          scripted, no prompt
+                                     # Never automatic; the manual fallback
+                                     # for v2 deployments: --describe update
 """)
