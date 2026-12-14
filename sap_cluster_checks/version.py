@@ -13,6 +13,11 @@ finished across the orchestration layer (steps.py fully test-bound,
 cli.py at 99%), the stdout/stderr/logging split made the documented
 convention, the dead code the coverage rounds surfaced removed, and
 the never-reachable maintenance-mode box fixed.
+v3.3.0 is the operations release: --cron for scheduled runs with a
+changes-since-last-run report, --describe for in-tool documentation
+rendered from the installed rules, --update as the explicit
+admin-invoked upgrade path, and the maintenance-mode parser gap
+fixed that the live lab-cluster test exposed.
 """
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"

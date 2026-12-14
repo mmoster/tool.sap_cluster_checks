@@ -1,5 +1,79 @@
 # Changelog
 
+## v3.3.0 (2026-12-14)
+
+The operations release: scheduled non-interactive runs with a
+changes-since-last-run report, in-tool documentation that can never
+drift from the installed version, an explicit admin-invoked upgrade
+path, and two long-hidden behavior bugs fixed (one surfaced live on
+the lab cluster). 1145 tests at v3.1.0, 1325 now.
+
+### Added
+
+- `--cron`: non-interactive scheduled runs for cron jobs and systemd
+  timers - no menu, no PDF viewer, no update check, never prompts
+  (nodes required on the command line; a bare `--cron` refuses with
+  exit 2 instead of hanging a cron job). After the run it prints a
+  changes-since-last-run report against the previous analysis YAML:
+  NEW FAILURES, RESOLVED, NEW CHECKS (what a manually applied tool
+  update added), REMOVED CHECKS. Exit codes stay 0/1/2 for
+  monitoring wrappers. Updates are manual by design and documented
+  as such - the tool never updates itself, fetches nothing from the
+  network during a run, and requires no GitHub access
+- `--describe`: in-tool documentation rendered from the installed
+  rule YAMLs at runtime (pacemaker-style), so it can never drift
+  from the installed version and works fully offline on the cluster
+  node. No argument lists all 31 checks grouped by step;
+  `--describe CHK_<NAME>` documents one check in full detail
+  (commands, validation expectations, remediation); topics: cron,
+  sosreports (incl. -F/-R) and update. Rules gain an optional
+  `remediation` field (schema updated, 28 short fix hints)
+- `--update`: the explicitly admin-invoked upgrade for git
+  deployments - the one code path that changes the deployment, never
+  automatic, never during a health check run. Fast-forwards to the
+  newest release tag (or main when asked), refuses dirty trees and
+  diverged history, shows the version delta with a breaking-change
+  hint on major jumps, asks for confirmation (--yes for scripted
+  use), reinstalls the package when pip-installed (REQUIRED across
+  the v2/v3 boundary: v3.0.0 dropped the 'tool' import namespace and
+  the old console script dies without regeneration), and verifies
+  the new version. Not a git deployment prints the pipx/wheel
+  guidance. The passive update check now points at sap-hc --update
+
+### Fixed
+
+- CHK_MAINTENANCE_MODE never failed on live clusters in maintenance
+  mode: crm_attribute --query emits 'scope=crm_config
+  name=maintenance-mode value=true' but the parser regex only
+  matched 'maintenance-mode=true' and 'maintenance-mode: true'
+  shapes. Consequently the finding-7 maintenance box (which triggers
+  on a FAILED maintenance result) was live-unreachable; only the
+  CHK_SETUP_VALIDATION variant fired. The regex now matches both
+  shapes (verified against a live recording; maintenance-mode=false
+  still matches nothing), and the box gained the
+  'pcs property set maintenance-mode=false' hint. The recorded
+  corpus lands as a fixture with a full replay test pinning the
+  chain offline
+- last_run_status.yaml is now written on healthy runs too: the
+  healthy early-exit happened before the status write, so --suggest
+  auto claimed 'No previous run found' right after a fully
+  successful check. The write moved before the banner block; every
+  completed run records its step statuses
+
+### Changed
+
+- README and blogs condensed, all documentation English: README
+  489 to 180 lines with a compact option table and exactly four
+  examples (healthy cluster, a run stopping half-way on a missing
+  constraint, the matching --suggest output, the --cron crontab
+  entry); the three blogs to ~70 lines each with current numbers
+  (they claimed '22 checks' and 'Python 3.6+' against the actual 31
+  checks and 3.9+). Detailed sections moved to
+  docs/advanced_usage.md; the README wheel example now points at the
+  current release and both the SECURITY.md table and the wheel URL
+  are CI-pinned against version.py (the previous evergreen URL
+  404'd - GitHub needs the exact asset filename)
+
 ## v3.2.0 (2026-12-14)
 
 The improvements plan rev 4, complete: the coverage program finished

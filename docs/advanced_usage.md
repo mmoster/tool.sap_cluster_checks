@@ -176,7 +176,8 @@ version once, manually:
 cd ~/markus/tool.sap_cluster_checks
 git fetch origin --tags
 git stash                      # only if you have local changes
-git merge --ff-only v3.2.0     # or: origin/main for the newest state
+git merge --ff-only "$(git tag -l 'v*' | sort -V | tail -1)"   # newest release tag
+git merge --ff-only origin/main                                  # or the newest main state
 python3 -m pip install -e .    # REQUIRED: regenerates the sap-hc wrapper
 sap-hc --version               # verify
 ```
