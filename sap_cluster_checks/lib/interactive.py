@@ -725,6 +725,17 @@ COMMON WORKFLOWS:
 
   4. PDF reports are generated automatically after each health check.
 
+  5. Scheduled daily runs (cron):
+     # Non-interactive: no menu, no PDF viewer, never prompts.
+     # Prints a changes-since-last-run report (new failures,
+     # resolved, new checks after a tool update).
+     # /etc/cron.d/sap-hc
+     30 6 * * * root sap-hc --cron --no-pdf hana01 2>&1 \\
+         | mail -s "SAP HC daily" root
+     # Exit codes: 0 healthy, 1 failed checks, 2 install incomplete.
+     # Updates are ALWAYS manual: the tool never updates itself and
+     # never accesses the network during a run.
+
 MORE OPTIONS:
   ./sap_cluster_checks.py --help     # Full help
   ./sap_cluster_checks.py --guide    # Detailed guide

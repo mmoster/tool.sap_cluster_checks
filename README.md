@@ -150,6 +150,9 @@ Options:
   -v, --verbose         Verbose PDF - show all checks in detail (not just failures)
   --no-pdf              Skip PDF report generation
   --no-update-check     Skip software update check
+  --cron                Non-interactive scheduled run: no menu, no PDF
+                        viewer, no update check, prints a changes-since-
+                        last-run report (nodes required on the command line)
 
 SOSreport Collection:
   -F, --fetch-sosreports [CLUSTER|node1 node2...]  Fetch existing SOSreports from nodes
@@ -158,6 +161,38 @@ SOSreport Collection:
   --create-sosreports    Auto-create SOSreports on nodes where missing (use with -F)
   --configure-extensions Auto-configure SAP extensions without prompting (use with -R)
 ```
+
+## Scheduled daily runs (cron)
+
+`--cron` turns the check into a non-interactive scheduled run: no menus,
+no PDF viewer, no update check, and it never prompts - nodes must be
+given on the command line. After the run it prints a *Changes since last
+run* report that compares against the previous run's analysis YAML:
+
+- **New failures** - checks that fail now but did not fail last time
+- **Resolved** - findings that failed last time and pass now
+- **New checks** - check IDs that were not in the previous run, for
+  example after a tool update brought additional checks (each with its
+  status, so unmet new requirements are visible immediately)
+- **Removed checks** - check IDs the current version no longer ships
+
+```cron
+# /etc/cron.d/sap-hc - daily 06:30, mail the report to root
+30 6 * * * root /usr/local/bin/sap-hc --cron --no-pdf hana-04 2>&1 \
+    | mail -s "SAP HC: hana2_cluster" root
+```
+
+Exit codes are stable for monitoring wrappers: `0` = healthy,
+`1` = failed checks, `2` = installation incomplete.
+
+> **Updates are manual - by design.** The tool never updates itself,
+> never fetches anything from the network during a run, and requires no
+> GitHub or other remote access. Deploying a new version is an explicit
+> admin action (download the release wheel and reinstall, or `git pull`
+> on the deployment clone). An automated updater would be a supply-chain
+> risk on cluster-admin workstations. The *New checks* section of the
+> drift report shows which checks a manually applied update brought -
+> nothing reaches your cluster nodes that you did not install by hand.
 
 ## Health Check Steps
 

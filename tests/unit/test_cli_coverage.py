@@ -1168,3 +1168,103 @@ class TestVerbosityLogLevels:
         with pytest.raises(SystemExit) as exc:
             cli.main()
         assert exc.value.code == 0
+
+
+class TestCronMode:
+    """--cron: non-interactive scheduled runs (no menu, no PDF viewer,
+    no update check, never prompts) plus the drift report."""
+
+    def _argv(self, tmp_path, *extra):
+        return ["p", "--config-dir", str(tmp_path), "--no-pdf", "--no-update-check", *extra]
+
+    def test_cron_without_nodes_refuses_to_prompt(self, tmp_path, monkeypatch, capsys):
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys, "argv", self._argv(tmp_path, "--cron"))
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 2
+        assert "--cron is non-interactive" in capsys.readouterr().err
+
+    def test_cron_skips_menu_and_exits_with_run_code(self, tmp_path, monkeypatch):
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(
+            cli.ClusterHealthCheck,
+            "run_all_checks",
+            lambda self, force_rediscover=False, skip_steps=None: 1,
+        )
+
+        def menu_must_not_run(ctx):
+            raise AssertionError("the interactive menu must not run in --cron mode")
+
+        monkeypatch.setattr(cli, "run_menu_loop", menu_must_not_run)
+        monkeypatch.setattr(sys, "argv", self._argv(tmp_path, "--cron", "-l"))
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 1
+
+    def test_cron_suppresses_pdf_auto_open(self, tmp_path, monkeypatch):
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr("sap_cluster_checks.report_generator.is_pdf_available", lambda: True)
+        monkeypatch.setattr(
+            cli.ClusterHealthCheck,
+            "run_all_checks",
+            lambda self, force_rediscover=False, skip_steps=None: (
+                setattr(self, "last_pdf_file", "/tmp/opencode/report.pdf"),
+                0,
+            )[1],
+        )
+        opened = []
+        monkeypatch.setattr(cli, "_open_pdf_if_possible", lambda pdf: opened.append(pdf))
+        argv = self._argv(tmp_path, "--cron", "-l")
+        argv.remove("--no-pdf")  # cron keeps explicit PDF settings: no --no-pdf here
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+        assert opened == [], "a scheduled run must not open a PDF viewer"
+
+    def test_cron_skips_update_check_even_on_a_tty(self, tmp_path, monkeypatch):
+        from sap_cluster_checks import cli
+
+        calls = []
+        monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+        monkeypatch.setattr(cli, "check_for_updates", lambda script_dir: calls.append(script_dir))
+        monkeypatch.setattr(
+            cli.ClusterHealthCheck,
+            "run_all_checks",
+            lambda self, force_rediscover=False, skip_steps=None: 0,
+        )
+        monkeypatch.setattr(sys, "argv", self._argv(tmp_path, "--cron", "-l"))
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+        assert calls == [], "--cron never reaches for the network"
+
+    def test_cron_first_run_reports_baseline(self, tmp_path, monkeypatch, capsys):
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(
+            cli.ClusterHealthCheck,
+            "run_all_checks",
+            lambda self, force_rediscover=False, skip_steps=None: (
+                setattr(
+                    self,
+                    "last_report_yaml",
+                    tmp_path / "20261214_063000_clu1.yaml",
+                ),
+                1,
+            )[1],
+        )
+        (tmp_path / "20261214_063000_clu1.yaml").write_text(
+            "results: []\ntimestamp: '2026-12-14T06:30:00'\n"
+        )
+        monkeypatch.setattr(sys, "argv", self._argv(tmp_path, "--cron", "-l"))
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 1
+        out = capsys.readouterr().out
+        assert "Changes since last run" in out
+        assert "First scheduled run" in out

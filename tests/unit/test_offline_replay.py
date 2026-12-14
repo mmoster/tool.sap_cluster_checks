@@ -227,3 +227,51 @@ def test_maintenance_mode_full_check_offline(tmp_path, monkeypatch, capsys):
     # every completed run records its status (the healthy-exit fix)
     status = yaml.safe_load((tmp_path / "last_run_status.yaml").read_text(encoding="utf-8"))
     assert "config" in status["failed_steps"], "the config step failed and must be recorded"
+
+
+def test_cron_mode_drift_report_between_two_runs(tmp_path, monkeypatch, capsys):
+    """--cron end to end: the healthy corpus establishes the baseline,
+    the maintenance corpus run reports its failures as NEW - the drift
+    report gives a scheduled run its 'what changed' memory without any
+    state beyond the analysis YAMLs it already writes."""
+    healthy = load_corpus(CORPUS)
+    maintenance = load_corpus(
+        REPO_ROOT / "tests" / "fixtures" / "ssh_replay" / "hana2_cluster_maintenance.jsonl"
+    )
+
+    def run(corpus):
+        monkeypatch.setattr(executor_mod, "run_ssh", make_replayer(corpus, any_host_fallback=True))
+        old_argv = sys.argv
+        try:
+            sys.argv = [
+                "sap_cluster_checks.py",
+                "hana-04",
+                "--config-dir",
+                str(tmp_path),
+                "--cron",
+                "--no-pdf",
+                "--no-update-check",
+            ]
+            with pytest.raises(SystemExit) as exc:
+                from sap_cluster_checks import cli
+
+                cli.main()
+            return exc.value.code
+        finally:
+            sys.argv = old_argv
+
+    code1 = run(healthy)
+    out1 = capsys.readouterr().out
+    assert code1 == 0, "the healthy corpus stays healthy in cron mode"
+    assert "First scheduled run" in out1, "no baseline exists on the very first run"
+    assert "CLUSTER IS HEALTHY" in out1
+
+    code2 = run(maintenance)
+    out2 = capsys.readouterr().out
+    assert code2 == 1
+    assert "CLUSTER IN MAINTENANCE MODE" in out2
+    assert "Changes since last run" in out2
+    assert "NEW FAILURES" in out2
+    assert "CHK_MAINTENANCE_MODE" in out2
+    assert "CHK_SETUP_VALIDATION" in out2
+    assert "maintenance mode is ACTIVE" in out2

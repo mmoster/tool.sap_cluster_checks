@@ -911,6 +911,20 @@ Examples:
         help="Skip checking for software updates",
     )
 
+    # Scheduled non-interactive mode (cron): no menu, no PDF viewer, no
+    # update check, never prompts - and the tool NEVER updates itself.
+    # Applying a new version is an explicit manual admin action by
+    # design (see README 'Scheduled daily runs').
+    parser.add_argument(
+        "--cron",
+        action="store_true",
+        help=(
+            "Non-interactive scheduled run: no menu, no PDF viewer, no update "
+            "check, prints a changes-since-last-run report. Nodes must be given "
+            "on the command line (never prompts). Updates are always manual."
+        ),
+    )
+
     # Local mode option
     parser.add_argument(
         "--local",
@@ -1003,6 +1017,10 @@ Examples:
     executor.set_trust_new_hosts(args.trust_new_hosts)
 
     # Check for updates (skip only if explicitly disabled with --no-update-check)
+    if args.cron:
+        # Scheduled mode never reaches for the network - not even the
+        # update check. Deploying a new version is a manual admin step.
+        args.no_update_check = True
     if sys.stdin.isatty() and not args.no_update_check:
         check_for_updates(SCRIPT_DIR)
 
@@ -1267,6 +1285,14 @@ Examples:
     )
 
     if no_input_specified:
+        if args.cron:
+            # A cron job must never hang on a prompt - refuse instead.
+            print(
+                "error: --cron is non-interactive - pass nodes, --hosts-file, "
+                "--sosreport-dir, -C or -l on the command line",
+                file=sys.stderr,
+            )
+            sys.exit(2)
         # Run interactive startup
         nodes, should_continue = interactive_startup(config_path)
         if not should_continue:
@@ -1402,6 +1428,16 @@ Examples:
 
         # Run all checks
         exit_code = health_check.run_all_checks(force_rediscover=args.force, skip_steps=args.skip)
+
+        if args.cron:
+            # Scheduled mode: print the drift report and exit with the
+            # run's code - no menu, no PDF viewer. The stdout above plus
+            # this report is the complete cron output.
+            from .lib.drift_report import print_changes_since_last_run
+
+            print_changes_since_last_run(config_dir, health_check.last_report_yaml)
+            cleanup_temp_files()
+            sys.exit(exit_code)
 
         # If cluster is healthy (exit_code == 0), exit directly
         if exit_code == 0:
