@@ -1062,6 +1062,67 @@ class TestRunAllChecksFlows:
         assert "[OK] All health checks passed! Cluster is fully configured." in out
         assert code == 0
 
+    def test_healthy_run_records_status_file(self, tmp_path, monkeypatch, capsys):
+        """The healthy early-exit must still write last_run_status.yaml:
+        --suggest auto and cron/CI readers expect a record after EVERY
+        completed run, healthy or not."""
+        import yaml as yaml_mod
+
+        check = self._harness(tmp_path, monkeypatch, results=[])
+        monkeypatch.setattr(
+            check,
+            "check_install_status",
+            lambda: {
+                "subscription_registered": True,
+                "repos_enabled": True,
+                "packages_installed": True,
+                "pcsd_running": True,
+                "cluster_configured": True,
+                "stonith_configured": True,
+                "hana_resources": True,
+            },
+        )
+        code = check.run_all_checks()
+        assert code == 0
+        status_file = tmp_path / "last_run_status.yaml"
+        assert status_file.exists(), "a healthy run must leave a status record"
+        status = yaml_mod.safe_load(status_file.read_text())
+        assert status["failed_steps"] == []
+        assert set(status["steps"]) == {"access", "config", "pacemaker", "sap", "report"}
+        assert all(v == "passed" for v in status["steps"].values())
+
+    def test_suggest_auto_after_healthy_run_reports_all_passed(self, tmp_path, monkeypatch, capsys):
+        """End to end: run a healthy check, then --suggest auto must say
+        'all steps passed' instead of 'no previous run found'."""
+        import sys as sys_mod
+
+        from sap_cluster_checks import cli
+
+        check = self._harness(tmp_path, monkeypatch, results=[])
+        monkeypatch.setattr(
+            check,
+            "check_install_status",
+            lambda: {
+                "subscription_registered": True,
+                "repos_enabled": True,
+                "packages_installed": True,
+                "pcsd_running": True,
+                "cluster_configured": True,
+                "stonith_configured": True,
+                "hana_resources": True,
+            },
+        )
+        assert check.run_all_checks() == 0
+        capsys.readouterr()
+        monkeypatch.setattr(sys_mod, "argv", ["p", "--suggest", "--config-dir", str(tmp_path)])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert "No failing steps found!" in out
+        assert "All steps passed in the last run." in out
+        assert "No previous run found" not in out
+
     def test_skipped_results_alone_exit_healthy(self, tmp_path, monkeypatch, capsys):
         """A gate-skipped check is not a failure: the run stays healthy."""
         check = self._harness(

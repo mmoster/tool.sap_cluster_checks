@@ -1144,6 +1144,25 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
     if "report" not in skip_steps:
         results["report"] = check.step_generate_report()
 
+    failed_steps = [step for step, success in results.items() if not success]
+
+    # Save step results for --suggest to use. This must happen BEFORE the
+    # healthy early-exit below: a healthy run also completed, and --suggest
+    # auto (plus cron/CI readers) expect a status record after every run -
+    # previously the write lived in the issues-only tail, so a healthy run
+    # left no status file and --suggest auto claimed "No previous run
+    # found".
+    status_file = check.config_dir / "last_run_status.yaml"
+    status_data = {
+        "timestamp": datetime.now().isoformat(),
+        "steps": {step: "passed" if success else "failed" for step, success in results.items()},
+        "failed_steps": failed_steps,
+    }
+    write_protected(
+        status_file,
+        yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False),
+    )
+
     # Final summary
     print("\n" + "=" * 63)
     print(" Health Check Complete")
@@ -1414,22 +1433,9 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             status_icon = "[OK]" if success else "[FAIL]"
             print(f"  {status_icon} {name}")
 
-    failed = [step for step, success in results.items() if not success]
-    if failed:
-        failed_labels = [step_names.get(s, s) for s in failed]
+    if failed_steps:
+        failed_labels = [step_names.get(s, s) for s in failed_steps]
         print(f"\n[WARNING] Steps with failures: {', '.join(failed_labels)}")
-
-    # Save step results for --suggest to use
-    status_file = check.config_dir / "last_run_status.yaml"
-    status_data = {
-        "timestamp": datetime.now().isoformat(),
-        "steps": {step: "passed" if success else "failed" for step, success in results.items()},
-        "failed_steps": failed,
-    }
-    write_protected(
-        status_file,
-        yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False),
-    )
 
     # Check actual health check results
     has_failures = False
@@ -1452,9 +1458,9 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                 if match and match.group(1) in essential_commands:
                     needs_install = True
 
-    if failed:
+    if failed_steps:
         # Show hint about --suggest
-        first_failed = failed[0]
+        first_failed = failed_steps[0]
         print(f"\n  Get help: ./sap_cluster_checks.py --suggest {first_failed}")
         print("  Or auto:  ./sap_cluster_checks.py --suggest")
 
@@ -1539,7 +1545,7 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
         )
 
     # Determine overall status
-    if failed or has_failures:
+    if failed_steps or has_failures:
         if not install_complete:
             print(
                 f"\n[WARNING] Installation incomplete ({steps_done}/{steps_total} steps) and health checks FAILED."
