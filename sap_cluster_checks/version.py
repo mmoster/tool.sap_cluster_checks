@@ -18,6 +18,8 @@ changes-since-last-run report, --describe for in-tool documentation
 rendered from the installed rules, --update as the explicit
 admin-invoked upgrade path, and the maintenance-mode parser gap
 fixed that the live lab-cluster test exposed.
+v3.3.1 tolerates the '--describe --update' double-flag form: describe
+documents, never acts.
 """
 
-__version__ = "3.3.0"
+__version__ = "3.3.1"

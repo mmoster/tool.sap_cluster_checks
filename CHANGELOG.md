@@ -1,5 +1,25 @@
 # Changelog
 
+## v3.3.1 (2026-12-14)
+
+Patch release: the '--describe --update' double-flag form is
+tolerated instead of running the upgrade action.
+
+### Fixed
+
+- '--describe --update' (reached for when the intended command was
+  'sap-hc --describe update') ran the --update ACTION: the update
+  dispatch sits earlier in main(), so the fetch happened, describe
+  never printed, and the user saw 'Already at the release' where
+  documentation was expected. --describe is read-only, so it now
+  wins: given both flags, --update folds into describe's 'update'
+  topic, the upgrade action never runs, and a two-line notice
+  teaches the canonical action form. The --update 'Already at'
+  messages now also point at 'sap-hc --describe update' so the
+  action/documentation distinction is visible where the confusion
+  surfaces. Verified live on a deployment host (upgraded to this
+  state with 'sap-hc --update main')
+
 ## v3.3.0 (2026-12-14)
 
 The operations release: scheduled non-interactive runs with a
