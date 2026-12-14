@@ -74,9 +74,26 @@ def test_from_yaml_renders(tmp_path):
 
 @pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
 @pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext not available")
-def test_from_yaml_rerender_identical(tmp_path):
-    """Rendering twice from the same YAML produces identical PDF text."""
+def test_from_yaml_rerender_identical(tmp_path, monkeypatch):
+    """Rendering twice from the same YAML produces identical PDF text.
+
+    The PDF header carries the RENDER time at minute granularity
+    (theme.HealthCheckPDF.report_date) - two renders straddling a minute
+    boundary made this test fail in CI roughly once every ~50 runs. The
+    render clock is frozen here: the identity contract covers every
+    data-driven part of the text, not the wall clock.
+    """
     import subprocess
+    from datetime import datetime as _real_dt
+
+    from sap_cluster_checks.report import theme as theme_mod
+
+    class _Frozen:
+        @classmethod
+        def now(cls):
+            return _real_dt(2026, 12, 14, 10, 15, 0)
+
+    monkeypatch.setattr(theme_mod, "datetime", _Frozen)
 
     def render(n):
         out = tmp_path / f"report_{n}.pdf"
