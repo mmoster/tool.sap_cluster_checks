@@ -155,13 +155,27 @@ def test_release_references_match_package_version():
         "stale after releases twice before)"
     )
 
-    # The README must not pin a specific release's wheel URL - the
-    # latest-download URL keeps it evergreen
+    # The README's pinned-wheel example must reference the CURRENT
+    # release: GitHub's releases/latest/download needs the exact asset
+    # filename (which carries the version), so the evergreen URL that
+    # used to be pinned here 404'd. The version-pinned URL goes stale
+    # on every release instead - so it is pinned against version.py
+    # here, the same mechanism as the SECURITY.md table above.
     readme = README_FILE.read_text(encoding="utf-8")
-    pinned = [line for line in readme.splitlines() if "releases/download/v" in line]
-    assert not pinned, (
-        f"README pins a release-specific wheel URL: {pinned}. Point it at "
-        "'releases/latest/download/...' so it does not go stale on the "
-        "next release"
+    import re
+
+    wheel_urls = re.findall(r"releases/download/v([\d.]+)/sap_cluster_checks-([\d.]+)-py3", readme)
+    assert wheel_urls, (
+        "README lost its pinned-wheel example - restore a releases/download/v<version>/ wheel URL"
     )
-    assert "releases/latest/download/sap_cluster_checks-py3-none-any.whl" in readme
+    for tag_version, wheel_version in wheel_urls:
+        assert tag_version == __version__, (
+            f"README pins wheel from v{tag_version} but the package version is "
+            f"{__version__} - refresh the README wheel example (it went "
+            "stale after releases twice before)"
+        )
+        assert wheel_version == __version__, (
+            f"README's wheel filename says {wheel_version} but the package "
+            f"version is {__version__} - the wheel filename must match the "
+            "release tag"
+        )

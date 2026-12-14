@@ -123,10 +123,11 @@ uvx --from "sap-cluster-checks[pdf] @ git+https://github.com/mmoster/tool.sap_cl
 
 The `pdf` extra installs fpdf2 for PDF report generation; drop `[pdf]` if
 you only need text and YAML reports. To pin a specific release instead of
-main, replace the git URL with a release wheel, for example:
+main, replace the git URL with a release wheel, for example (the version
+must match the current release - CI pins this URL against version.py):
 
 ```bash
-pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/latest/download/sap_cluster_checks-py3-none-any.whl"
+pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/download/v3.2.0/sap_cluster_checks-3.2.0-py3-none-any.whl"
 ```
 
 ## Usage
