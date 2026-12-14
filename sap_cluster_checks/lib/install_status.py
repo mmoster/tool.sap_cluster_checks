@@ -298,26 +298,21 @@ class InstallStatusMixin:
         try:
             if method == "ssh":
                 ssh_user = user or "root"
-                if self.debug:
-                    print(f"  [DEBUG] Executing: ssh {ssh_user}@{node} {cmd}")
+                logger.debug("Executing: ssh %s@%s %s", ssh_user, node, cmd)
                 # executor.run_ssh passes the command verbatim as a single
                 # argv element (no quote escaping) and prefixes 'sudo ' for
                 # non-root users
                 success, output = executor.run_ssh(node, cmd, user=ssh_user, timeout=30)
-                if self.debug:
-                    print(f"  [DEBUG] Success: {success}, Output: {output.strip()[:50]}...")
+                logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
                 return success, output.strip()
             if method == "local":
-                if self.debug:
-                    print(f"  [DEBUG] Executing locally: {cmd}")
+                logger.debug("Executing locally: %s", cmd)
                 success, output = executor.run_local_shell(cmd, timeout=30)
-                if self.debug:
-                    print(f"  [DEBUG] Success: {success}, Output: {output.strip()[:50]}...")
+                logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
                 return success, output.strip()
             return False, "Unsupported method"
-        except Exception as e:
-            if self.debug:
-                print(f"  [DEBUG] Exception: {e}")
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("Exception: %s", e)
             return False, str(e)
 
     def check_install_status(self, node: str = None, method: str = "ssh", user: str = None) -> dict:

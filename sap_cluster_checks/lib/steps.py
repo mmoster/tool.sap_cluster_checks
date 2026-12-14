@@ -1375,10 +1375,11 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             errors = sum(1 for r in step_results if r.status == CheckStatus.ERROR)
             total = len(step_results)
 
-            if check.debug:
-                print(
-                    f"  [DEBUG] {step}: {[(r.check_id, str(r.status), r.node) for r in step_results]}"
-                )
+            logger.debug(
+                "%s: %s",
+                step,
+                [(r.check_id, str(r.status), r.node) for r in step_results],
+            )
 
             # Show ratio and details
             if passed == total and total > 0:

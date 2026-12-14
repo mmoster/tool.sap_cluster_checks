@@ -32,12 +32,14 @@ previous executors used.
 """
 
 import json
+import logging
 import os
 import re
 import subprocess
-import sys
 import threading
 from typing import List, Tuple
+
+logger = logging.getLogger(__name__)
 
 # Shared ssh options: non-interactive, strict host-key verification
 SSH_BASE_OPTIONS = [
@@ -199,10 +201,7 @@ def _record(record: dict) -> None:
     try:
         with _recording_lock:
             if not _recording_warned:
-                print(
-                    f"Recording SSH calls to {path} (secrets redacted, file mode 0600)",
-                    file=sys.stderr,
-                )
+                logger.warning("Recording SSH calls to %s (secrets redacted, file mode 0600)", path)
                 _recording_warned = True
             record = dict(record)
             for field in ("cmd", "output"):

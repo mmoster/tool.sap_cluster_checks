@@ -10,6 +10,7 @@ Results are stored in a YAML config file for incremental investigation.
 """
 
 import argparse
+import logging
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,6 +25,8 @@ from .models import NodeAccess, AccessConfig, asdict
 from .config_display import show_config, delete_config
 from .sosreport_discovery import SOSReportDiscoveryMixin
 from .ssh_discovery import SSHDiscoveryMixin
+
+logger = logging.getLogger(__name__)
 
 
 def filter_hosts_by_group(ansible_hosts: dict, group: str) -> dict:
@@ -107,8 +110,7 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                 config = AccessConfig(**data)
                 # Clear old nodes if hosts file specified (fresh discovery for those hosts)
                 if self.hosts_file:
-                    if self.debug:
-                        print("  [DEBUG] Clearing old nodes for fresh cluster discovery")
+                    logger.debug("Clearing old nodes for fresh cluster discovery")
                     config.nodes = {}
                 return config
             except (yaml.YAMLError, TypeError, ValueError, OSError) as e:
@@ -414,8 +416,7 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
 
         # 3. If hosts specified, try to discover cluster members from first reachable host
         if file_hosts and not self.cluster_name:
-            if self.debug:
-                print("  [DEBUG] Hosts specified, attempting cluster auto-discovery")
+            logger.debug("Hosts specified, attempting cluster auto-discovery")
 
             # Try to discover cluster nodes from the first specified host
             for seed_host in file_hosts:
@@ -432,11 +433,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                         file_hosts = cluster_nodes
                     elif not cluster_nodes or len(cluster_nodes) < len(file_hosts):
                         # Cluster discovery failed or incomplete, keep original hosts
-                        if self.debug:
-                            print("  [DEBUG] Cluster discovery incomplete, keeping specified hosts")
+                        logger.debug("Cluster discovery incomplete, keeping specified hosts")
                     break
-                if self.debug:
-                    print(f"  [DEBUG] {seed_host} not reachable, trying next...")
+                logger.debug("%s not reachable, trying next...", seed_host)
 
         # 3. Discover Ansible inventory (skip if hosts provided)
         if not self.skip_ansible and not file_hosts:
@@ -446,10 +445,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
             # Filter by group if specified (shared filter, C11)
             if self.ansible_group:
                 filtered_hosts = filter_hosts_by_group(ansible_hosts, self.ansible_group)
-                if self.debug:
-                    print(
-                        f"  [DEBUG] Filtered to group '{self.ansible_group}': {len(filtered_hosts)} hosts"
-                    )
+                logger.debug(
+                    "Filtered to group '%s': %d hosts", self.ansible_group, len(filtered_hosts)
+                )
                 ansible_hosts = filtered_hosts
 
             for hostname, info in ansible_hosts.items():

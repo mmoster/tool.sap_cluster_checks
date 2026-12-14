@@ -1287,9 +1287,8 @@ Examples:
         from .lib.utils import write_temp_hosts_file
 
         hosts_file = write_temp_hosts_file(hosts_to_use)
-        if args.debug:
-            print(f"[DEBUG] Created temp hosts file: {hosts_file}")
-            print(f"[DEBUG] Hosts: {', '.join(hosts_to_use)}")
+        logger.debug("Created temp hosts file: %s", hosts_file)
+        logger.debug("Hosts: %s", ", ".join(hosts_to_use))
 
     # Handle show-config action
     if args.show_config:

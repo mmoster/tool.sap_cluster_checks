@@ -93,6 +93,31 @@ pip install pre-commit
 pre-commit install
 ```
 
+## Output streams and logging
+
+The tool writes to three streams with distinct jobs; pick the right one
+for every message you add:
+
+- **stdout (`print`)**: the report flow - banners, step progress, check
+  results, guides, menus. This is user interface output, formatted for
+  a terminal, and it must stay free of diagnostics.
+- **stderr (`logging`)**: diagnostics and operational messages. Use the
+  module logger (`logger = logging.getLogger(__name__)`) with lazy
+  %-formatting. Levels: `debug` for internal detail (shown with `-vv`
+  or `--debug`), `warning` for degraded-but-continuing operation,
+  `error` for operational failures. The default level is WARNING, `-v`
+  shows INFO, `-vv`/`--debug` shows DEBUG - one knob, no separate
+  debug-print gates.
+- **stderr (plain `print`)**: command-line validation errors that tell
+  the user what to fix ("error: last run status file ... is corrupt -
+  rerun a health check first"). These are CLI UX, not diagnostics, so
+  they stay timestamp-free.
+
+Never gate diagnostic output on an `if self.debug:` print - send it to
+`logger.debug` and let the log level decide. Internal failures that
+are swallowed must still be visible as `logger.debug` or better (the
+E1 error-visibility contract; see `tests/unit/test_e1_error_visibility.py`).
+
 ## Human review policy
 
 AI-assisted development is welcome, but every contribution must be

@@ -20,12 +20,15 @@ Helper functions:
 import os
 import re
 import sys
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import yaml
 
 from .. import executor  # unified SSH/SCP executor (pools below use 'pool')
+
+logger = logging.getLogger(__name__)
 
 
 def _safe_label(value: str) -> str:
@@ -580,7 +583,7 @@ def create_and_fetch_sosreports(
     discovery = discover_cluster_from_node(seed_node, ssh_user)
 
     if not discovery["success"]:
-        print(f"  [ERROR] {discovery['error']}", file=sys.stderr)
+        logger.error("Cluster discovery failed: %s", discovery["error"])
         return []
 
     cluster_name = discovery["cluster_name"] or "unknown"
@@ -617,7 +620,7 @@ def create_and_fetch_sosreports(
                 print(f"  [{hostname}] \u2717 Unreachable (skipping)")
 
     if not reachable_nodes:
-        print("\n[ERROR] No reachable nodes found. Cannot proceed.", file=sys.stderr)
+        logger.error("No reachable nodes found. Cannot proceed.")
         return []
 
     # Node selection (finding 22): SOSreports are large; allow excluding
@@ -625,7 +628,7 @@ def create_and_fetch_sosreports(
     if interactive and len(reachable_nodes) > 1:
         reachable_nodes = _select_sosreport_nodes(reachable_nodes)
         if not reachable_nodes:
-            print("  No nodes selected. Aborting.", file=sys.stderr)
+            logger.error("No nodes selected. Aborting.")
             return []
 
     print()

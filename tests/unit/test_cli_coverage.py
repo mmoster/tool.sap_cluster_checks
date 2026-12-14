@@ -1093,7 +1093,9 @@ class TestRunFlowPaths:
             cli.main()
         assert exc.value.code == 130
 
-    def test_debug_flow_prints_temp_hosts_path(self, tmp_path, monkeypatch, capsys):
+    def test_debug_flow_prints_temp_hosts_path(self, tmp_path, monkeypatch, capsys, caplog):
+        import logging
+
         from sap_cluster_checks import cli
 
         monkeypatch.setattr(cli, "interactive_startup", lambda config_path: (["n1", "n2"], True))
@@ -1114,12 +1116,14 @@ class TestRunFlowPaths:
             "argv",
             ["p", "--config-dir", str(tmp_path), "--debug", "--no-pdf", "--no-update-check"],
         )
-        with pytest.raises(SystemExit) as exc:
-            cli.main()
+        with caplog.at_level(logging.DEBUG, logger="sap_cluster_checks.cli"):
+            with pytest.raises(SystemExit) as exc:
+                cli.main()
         assert exc.value.code == 0
         out = capsys.readouterr().out
-        assert "[DEBUG] Created temp hosts file: /tmp/fake_hosts.txt" in out
-        assert "[DEBUG] Hosts: n1, n2" in out
+        assert "[DEBUG]" not in out, "diagnostics must not pollute the stdout report flow"
+        assert "Created temp hosts file: /tmp/fake_hosts.txt" in caplog.text
+        assert "Hosts: n1, n2" in caplog.text
         assert seen["debug"] is True, "--debug must force verbosity 3"
         assert seen["verbosity"] == 3
 

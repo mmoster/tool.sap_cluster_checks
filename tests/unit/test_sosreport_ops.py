@@ -701,10 +701,20 @@ def test_fetch_sosreports_scp_failure_not_in_downloads(tmp_path, monkeypatch):
     )
 
 
-def test_error_messages_go_to_stderr(tmp_path, monkeypatch, capsys):
-    """[ERROR] hard failures print to stderr, not into the workflow stdout."""
+def test_error_messages_go_to_stderr(tmp_path, monkeypatch, capsys, caplog):
+    """[ERROR] hard failures reach stderr, not the workflow stdout.
+
+    CLI validation errors stay plain prints on stderr; operational
+    failures (discovery down, no reachable node) route through the
+    logging module, which also lands on stderr.
+    """
+    import logging
+
     capsys.readouterr()
-    assert ops_mod.fetch_sosreports(config_path=tmp_path / "missing.yaml", cluster_name="x") == []
+    with caplog.at_level(logging.ERROR, logger="sap_cluster_checks.access.sosreport_ops"):
+        assert (
+            ops_mod.fetch_sosreports(config_path=tmp_path / "missing.yaml", cluster_name="x") == []
+        )
     captured = capsys.readouterr()
     assert "[ERROR]" in captured.err
     assert "[ERROR]" not in captured.out
@@ -720,9 +730,12 @@ def test_error_messages_go_to_stderr(tmp_path, monkeypatch, capsys):
         },
     )
     _fake_run_ssh(monkeypatch, [("echo ok", (False, "refused"))])
-    assert ops_mod.create_and_fetch_sosreports("n1", output_dir=str(tmp_path)) == []
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="sap_cluster_checks.access.sosreport_ops"):
+        assert ops_mod.create_and_fetch_sosreports("n1", output_dir=str(tmp_path)) == []
     captured = capsys.readouterr()
-    assert "No reachable nodes found" in captured.err
+    assert "No reachable nodes found" in caplog.text
+    assert "No reachable nodes found" not in captured.out, "the workflow stdout stays clean"
 
 
 def test_create_and_fetch_prompt_confirms_extension_config(tmp_path, monkeypatch, capsys):
