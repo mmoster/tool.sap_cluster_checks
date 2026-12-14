@@ -101,3 +101,69 @@ def test_full_check_offline(tmp_path, monkeypatch, capsys):
     assert set(restored.nodes) >= {"hana-03", "hana-04"}, (
         "the replayed run's report carries the cluster nodes"
     )
+
+
+class TestStandaloneDiscoveryCli:
+    """The standalone entry (python -m sap_cluster_checks.access.discover_access)
+    duplicates the main CLI's discovery flags. The code-slimming round kept it
+    per maintainer decision; these tests pin that it stays working."""
+
+    def test_show_config_exits_zero(self, tmp_path, monkeypatch, capsys):
+        import yaml as yaml_mod
+
+        from sap_cluster_checks.access import discover_access
+
+        config_file = tmp_path / "cluster_access_config.yaml"
+        config_file.write_text(
+            yaml_mod.dump({"clusters": {"clu1": {"nodes": ["hana-03"]}}, "nodes": {}})
+        )
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["discover_access", "--config-dir", str(tmp_path), "--show-config"],
+        )
+        with pytest.raises(SystemExit) as exc:
+            discover_access.main()
+        assert exc.value.code == 0
+        assert "clu1" in capsys.readouterr().out
+
+    def test_delete_config_exits_zero(self, tmp_path, monkeypatch, capsys):
+        from sap_cluster_checks.access import discover_access
+
+        # last_run_status.yaml is one of the files delete_config removes
+        (tmp_path / "last_run_status.yaml").write_text("failed_steps: []\n")
+        (tmp_path / "cluster_access_config.yaml").write_text("nodes: {}\n")
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["discover_access", "--config-dir", str(tmp_path), "--delete-config"],
+        )
+        with pytest.raises(SystemExit) as exc:
+            discover_access.main()
+        assert exc.value.code == 0
+        assert not (tmp_path / "last_run_status.yaml").exists(), (
+            "the standalone -D really deletes the status files"
+        )
+
+    def test_full_discovery_offline_through_the_standalone_entry(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """The corpus replays through the standalone main(): discovery runs,
+        the config is saved, and the saved configuration is printed at the end."""
+        corpus = load_corpus(CORPUS)
+        monkeypatch.setattr(executor_mod, "run_ssh", make_replayer(corpus))
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["discover_access", "--config-dir", str(tmp_path), "-H", _hosts_file(tmp_path)],
+        )
+        with capsys.disabled():
+            from sap_cluster_checks.access import discover_access
+
+            discover_access.main()  # returns None on success
+        out_path = tmp_path / "cluster_access_config.yaml"
+        assert out_path.exists(), "the standalone run saved its config"
+        saved = yaml.safe_load(out_path.read_text(encoding="utf-8"))
+        assert {"hana-03", "hana-04"} <= set(saved.get("nodes", {})), (
+            "both corpus nodes were discovered through the standalone entry"
+        )

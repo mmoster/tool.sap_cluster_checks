@@ -1247,40 +1247,12 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             print("=" * 63)
 
         elif failed_checks:
-            # Check if the only failure is cluster-wide maintenance mode
-            maintenance_failures = [
-                r
-                for r in failed_checks
-                if r.check_id == "CHK_SETUP_VALIDATION"
-                and "maintenance mode" in (r.message or "").lower()
-            ]
-            if maintenance_failures and len(failed_checks) == len(maintenance_failures):
-                print()
-                print("=" * 63)
-                print("  ╔═══════════════════════════════════════════════════════╗")
-                print("  ║                                                       ║")
-                print("  ║      ⚠  CLUSTER IS IN MAINTENANCE MODE  ⚠             ║")
-                print("  ║                                                       ║")
-                print("  ║     Pacemaker is NOT managing any resources.          ║")
-                print("  ║     Health check results may be inaccurate.           ║")
-                print("  ║                                                       ║")
-                print("  ║     To disable:                                       ║")
-                print("  ║     pcs property set maintenance-mode=false           ║")
-                print("  ║                                                       ║")
-                print("  ╚═══════════════════════════════════════════════════════╝")
-                print("=" * 63)
-
-        else:
-            # All checks passed - show healthy banner
-            resources_not_managed = check._hana_resource_state in (
-                "stopped",
-                "disabled",
-                "unmanaged",
-                "maintenance",
-            )
             # Cluster-wide maintenance mode (finding 7): the check result
             # exists now that CHK_MAINTENANCE_MODE is dispatched - show a
-            # dedicated box instead of the plain HEALTHY one
+            # dedicated box instead of the plain failure listing. This
+            # branch is the ONLY reachable place for it: the FAILED
+            # maintenance result itself routes here, never to the
+            # all-passed else below.
             cluster_maintenance = any(
                 r.check_id == "CHK_MAINTENANCE_MODE"
                 and r.status == CheckStatus.FAILED
@@ -1288,9 +1260,9 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                 and "(cluster)" in str(r.node)
                 for r in check.check_results
             )
-            print()
-            print("=" * 63)
             if cluster_maintenance:
+                print()
+                print("=" * 63)
                 print("  ╔═══════════════════════════════════════════════════════╗")
                 print("  ║                                                       ║")
                 print("  ║      ⚠  CLUSTER IN MAINTENANCE MODE  ⚠               ║")
@@ -1300,7 +1272,43 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
                 print("  ║     not reflect the operational state.                ║")
                 print("  ║                                                       ║")
                 print("  ╚═══════════════════════════════════════════════════════╝")
-            elif resources_not_managed:
+                print("=" * 63)
+            else:
+                # Check if the only failure is cluster-wide maintenance mode
+                # (reported by CHK_SETUP_VALIDATION)
+                maintenance_failures = [
+                    r
+                    for r in failed_checks
+                    if r.check_id == "CHK_SETUP_VALIDATION"
+                    and "maintenance mode" in (r.message or "").lower()
+                ]
+                if maintenance_failures and len(failed_checks) == len(maintenance_failures):
+                    print()
+                    print("=" * 63)
+                    print("  ╔═══════════════════════════════════════════════════════╗")
+                    print("  ║                                                       ║")
+                    print("  ║      ⚠  CLUSTER IS IN MAINTENANCE MODE  ⚠             ║")
+                    print("  ║                                                       ║")
+                    print("  ║     Pacemaker is NOT managing any resources.          ║")
+                    print("  ║     Health check results may be inaccurate.           ║")
+                    print("  ║                                                       ║")
+                    print("  ║     To disable:                                       ║")
+                    print("  ║     pcs property set maintenance-mode=false           ║")
+                    print("  ║                                                       ║")
+                    print("  ╚═══════════════════════════════════════════════════════╝")
+                    print("=" * 63)
+
+        else:
+            # All checks passed - show healthy banner
+            resources_not_managed = check._hana_resource_state in (
+                "stopped",
+                "disabled",
+                "unmanaged",
+                "maintenance",
+            )
+            print()
+            print("=" * 63)
+            if resources_not_managed:
                 state_descriptions = {
                     "maintenance": "is in maintenance mode",
                     "unmanaged": "is in unmanaged state",
@@ -1425,7 +1433,6 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
 
     # Check actual health check results
     has_failures = False
-    has_skipped = False
     needs_install = False
     essential_commands = ESSENTIAL_COMMANDS
     if check.check_results:
@@ -1434,8 +1441,6 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             msg = getattr(r, "message", "") or ""
             if status == "CheckStatus.FAILED":
                 has_failures = True
-            if status == "CheckStatus.SKIPPED":
-                has_skipped = True
             # Only trigger needs_install for essential package/command issues
             if (
                 "pacemaker package not found" in msg.lower()
@@ -1557,8 +1562,5 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
             print(f"             ({unknown_steps} step(s) could not be determined)")
         print("             Run ./sap_cluster_checks.py -i to see remaining steps.")
         return 2
-    if has_skipped:
-        print("\n[INFO] Some checks were skipped (commands not available).")
-        return 0
     print("\n[OK] All health checks passed! Cluster is fully configured.")
     return 0
