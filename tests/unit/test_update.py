@@ -297,3 +297,54 @@ class TestCliIntegration:
         with pytest.raises(SystemExit) as exc:
             cli.main()
         assert exc.value.code == 1
+
+
+class TestDescribeUpdateConfusion:
+    """--describe documents, --update acts. The common '--describe
+    --update' typo is TOLERATED: describe wins, the flag folds into the
+    'update' topic, and the upgrade action never runs."""
+
+    def test_both_flags_show_the_update_topic(self, monkeypatch, capsys):
+        import sys
+
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys, "argv", ["p", "--describe", "--update"])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert "UPGRADING (--update)" in out, "the update topic prints"
+        assert "To run the upgrade action: sap-hc --update" in out, (
+            "the notice teaches the canonical action form"
+        )
+
+    def test_both_flags_never_run_the_action(self, monkeypatch, tmp_path, capsys):
+        import sys
+
+        from sap_cluster_checks import cli
+        from sap_cluster_checks.lib import update as update_mod
+
+        def action_must_not_run(target="release", assume_yes=False):
+            raise AssertionError("--describe must never trigger the upgrade action")
+
+        monkeypatch.setattr(update_mod, "run_update", action_must_not_run)
+        monkeypatch.setattr(sys, "argv", ["p", "--describe", "--update", "--yes"])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0, "documentation only, exit success"
+
+    def test_already_at_message_names_the_describe_topic(self, monkeypatch, tmp_path, capsys):
+        responses = [
+            (["rev-parse", "--git-dir"], _result()),
+            (["status", "--porcelain"], _result()),
+            (["fetch"], _result()),
+            (["tag", "--list"], _result(out="v3.3.0\n")),
+            (["rev-parse", "HEAD"], _result(out="cccc3333")),
+            (["rev-parse", "v3.3.0"], _result(out="cccc3333")),
+        ]
+        _harness(monkeypatch, tmp_path, responses)
+        assert run_update() == 0
+        out = capsys.readouterr().out
+        assert "Already at the release v3.3.0." in out
+        assert "--describe update" in out, "points at the documentation"

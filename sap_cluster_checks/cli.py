@@ -1032,6 +1032,16 @@ Examples:
         datefmt="%H:%M:%S",
     )
 
+    # Tolerate the common '--describe --update' typo: --describe is
+    # read-only, so it wins - the --update flag is folded in as the
+    # 'update' topic instead of silently running the upgrade action.
+    if args.describe is not None and args.update is not None:
+        if "update" not in args.describe:
+            args.describe.append("update")
+        args.update = None
+        print("note: --describe documents - showing the update topic.")
+        print("      To run the upgrade action: sap-hc --update\n")
+
     # Handle update action: the explicitly admin-invoked upgrade. This is
     # the ONLY code path that changes the deployment - it never runs
     # implicitly, never during a health check run.

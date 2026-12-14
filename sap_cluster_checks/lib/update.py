@@ -144,9 +144,11 @@ def run_update(target: str = "release", assume_yes: bool = False) -> int:
 
     if head == ref_sha:
         print(f"Already at the {target_desc}.")
+        print("(This was the --update ACTION. Documentation: sap-hc --describe update)")
         return 0
     if _is_ancestor(repo, ref_sha, head):
         print(f"Already beyond the {target_desc} (development state) - nothing to do.")
+        print("(This was the --update ACTION. Documentation: sap-hc --describe update)")
         return 0
     if not _is_ancestor(repo, head, ref_sha):
         print("error: local HEAD has diverged from the target - refusing to")
