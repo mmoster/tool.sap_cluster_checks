@@ -1,7 +1,16 @@
 # SAP Cluster Health Check Tool
 
+> Read [STATUS.md](STATUS.md) first: current release, architecture
+> map, recent changes, conventions, and where improvements are
+> waiting. It is CI-pinned against version.py and refreshed at every
+> release.
+
 ## Architecture
 - Main CLI entry: `sap_cluster_checks/cli.py` (ClusterHealthCheck class)
+- Step orchestration: `sap_cluster_checks/lib/steps.py` (run_all_checks, dispatch gates, post-phase hooks)
+- In-tool docs: `sap_cluster_checks/lib/describe.py` (--describe; topics cron/sosreports/update)
+- Admin upgrade: `sap_cluster_checks/lib/update.py` (--update; the only deployment-changing path)
+- Cron drift report: `sap_cluster_checks/lib/drift_report.py` (--cron)
 - Access discovery: `sap_cluster_checks/access/discover_access.py` (also has standalone CLI)
 - Config extraction: `sap_cluster_checks/lib/config_extractor.py`
 - PDF reports: `sap_cluster_checks/report_generator.py`

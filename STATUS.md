@@ -1,0 +1,95 @@
+# STATUS - Orientation for AI Tools and Contributors
+
+> Snapshot of the current state, refreshed at every release.
+> The release line below is CI-pinned against version.py
+> (tests/unit/test_docs_consistency.py) so this file cannot drift
+> silently. Full history: [CHANGELOG.md](CHANGELOG.md).
+
+**Current release:** v3.3.1 (2026-12-14)
+
+## What this is
+
+Read-only health check for SAP HANA System Replication clusters on
+Pacemaker/Corosync (RHEL for SAP 8.x/9.x/10.x, Scale-Up and
+Scale-Out). Discovers the cluster from one node, runs 31 YAML-defined
+checks, writes YAML + PDF reports. Never modifies cluster state.
+
+## Current state
+
+- 1328 tests green, coverage 88% (9644 statements); steps.py 100%, cli.py 99%
+- CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
+- 31 health check rules; 3 offline replay corpora (see below)
+- Python >= 3.9; dependencies: PyYAML, fpdf2 (optional, PDF only)
+
+## Architecture map
+
+| Path | Responsibility |
+|---|---|
+| `sap_cluster_checks/cli.py` | CLI entry, `ClusterHealthCheck`, `main()` action dispatch (`--report`, `--describe`, `--update`, `--cron`, guides, `--suggest`, fetch/collect) |
+| `lib/steps.py` | Step orchestration: `run_all_checks`, `run_step` (dispatch manifest + gates), post-phase hooks, final status logic. 100% covered |
+| `lib/describe.py` | `--describe`: in-tool documentation rendered from the rule YAMLs; topics: cron, sosreports, update |
+| `lib/update.py` | `--update`: explicit admin-invoked upgrade (ff-only, package reinstall, verification) |
+| `lib/drift_report.py` | `--cron`: changes-since-last-run report against the previous analysis YAML |
+| `lib/menu.py` | Interactive post-run menu (`MenuContext`) |
+| `lib/installation.py`, `install_guide.py`, `install_status.py`, `install_checks.py` | Install guides/suggestions, install-status probe chain, status-dict schema |
+| `lib/interactive.py` | `-u` usage scan, interactive startup, `-G` guide |
+| `lib/next_steps.py` | Next-step advice after failures |
+| `lib/utils.py` | Spinner, update-check hint, temp-file cleanup (E4), process restart helper |
+| `access/discover_access.py` | Discovery (SSH/Ansible/local; has its own standalone CLI) |
+| `access/ssh_discovery.py`, `sosreport_discovery.py` | Discovery mixins (SSH probing, sosreport parsing) |
+| `access/sosreport_ops.py` | `-F` / `-R` sosreport collection workflows |
+| `access/config_display.py` | `--show-config`, `-E` ansible export, `-D` |
+| `access/archive_safety.py` | Archive validation before extraction (sosreports are untrusted input) |
+| `rules/engine.py` | `RuleDefinition`, `RulesEngine` (load, execute, data-source info, CIB resource summary) |
+| `rules/dispatch.py` | `rules/check_dispatch.yaml` manifest model (steps, phases, gates) |
+| `rules/operators.py` | Expectation operators |
+| `rules/health_checks/*.yaml` | The 31 rule definitions; schema: `schema/rule.schema.json` (`additionalProperties: false`, optional `remediation` field) |
+| `report/theme.py`, `report/sections.py` | PDF rendering (Red Hat palette via `PdfColors`) |
+| `report_generator.py` | YAML-to-PDF facade, `find_analysis_yamls` (single naming-scheme owner) |
+| `executor.py` | SSH/SCP executor: argv lists, strict host keys, recording mode (`SAP_HC_RECORD=<file>` jsonl corpus, secret redaction) |
+
+## Recent releases
+
+| Release | Date | Content |
+|---|---|---|
+| v3.3.1 | 2026-12-14 | `--describe --update` double-flag tolerated (describe documents, never acts) |
+| v3.3.0 | 2026-12-14 | Operations release: `--cron`, `--describe`, `--update`; maintenance-mode parser fix; healthy-run status file; docs condensed |
+| v3.2.0 | 2026-12-14 | Quality program: coverage 82->88%, steps.py 100%, logging split documented, maintenance-box routing fixed |
+| v3.1.0 | 2026-12-11 | Review Round 2 complete: correctness, security (S-series), error visibility (E1-E8), performance (P-series), SAP workload seam |
+
+## Conventions and guards (read before changing code)
+
+- English everywhere; standard hyphens only (no em/en-dashes); commit messages imperative, no Co-Authored-By
+- Three-stream contract (CONTRIBUTING.md): stdout = report flow; stderr via `logging` = diagnostics (`-v` INFO, `-vv`/`--debug` DEBUG); plain stderr = CLI validation errors. Never gate diagnostics behind `if debug:` prints
+- `--describe` only documents; `--update` is the only code path that changes a deployment; updates are manual by design (no network during health check runs)
+- Every functional change ships with tests. Offline patterns: stub-driven flows (`tests/unit/conftest.py` mini-host), corpus replay (`tests/unit/ssh_replay.py` + `tests/fixtures/ssh_replay/*.jsonl`: `hana2_cluster` healthy, `hana2_cluster_maintenance`, `ndc_scaleout`)
+- CI-pinned documents (`test_docs_consistency.py`): README wheel URL, SECURITY.md major row, the "N Built-in Health Checks" line, this file's release line
+- Known flake guards: PDF header clock is frozen in the rerender-identity test; analysis YAML filenames carry second granularity (C32) - two-run tests sleep 1.1s; `monkeypatch.setenv` must own env vars that `main()` writes
+
+## Where improvements are waiting
+
+Coverage below 90% with reasons (as of this release):
+
+| Module | Coverage | Why |
+|---|---|---|
+| `access/discover_access.py` | ~40% | Expected: live-SSH/interactive paths are offline-untestable; corpus covers the hosts path |
+| `report_generator.py` | 66% | PDF render branches |
+| `lib/next_steps.py` | 71% | Advice paths after failures |
+| `lib/hana_status.py` | 72% | HANA status parsing branches |
+| `report/theme.py` | 72% | PDF layout branches |
+| `executor.py` | 78% | SCP/SSH edge paths |
+| `rules/engine.py` | 85% | sosreport fallback branches |
+
+Deferred by maintainer decision: output slimming (Step-1 double
+banner; step-5 summary vs. "Health Check Complete" duplication) -
+cosmetic, no quality issue.
+
+Extension seam ready: `sap_app` workload gates are registered
+(ASCS/ERS direction); rules not yet written - see
+[docs/sap-app-cluster-architecture.md](docs/sap-app-cluster-architecture.md).
+
+## Deployment and upgrade model
+
+- Git deployments: `sap-hc --update` (newest release tag) or `--update main` (development state), confirmation-gated, reinstalls the package; verified live on the lab deployment host (a9, `~/markus/tool.sap_cluster_checks`)
+- v2 first jump (pre `--update`): manual fallback in [docs/advanced_usage.md](docs/advanced_usage.md#upgrading)
+- pipx/wheel installations: manual reinstall (guidance printed by `--update`)

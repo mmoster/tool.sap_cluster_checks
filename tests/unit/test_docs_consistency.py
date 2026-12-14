@@ -179,3 +179,20 @@ def test_release_references_match_package_version():
             f"version is {__version__} - the wheel filename must match the "
             "release tag"
         )
+
+
+def test_status_file_release_matches_package_version():
+    """STATUS.md is the AI/contributor orientation file - its release
+    line must match version.py so tools never read a stale state."""
+    import re as _re
+
+    from sap_cluster_checks.version import __version__
+
+    status = (REPO_ROOT / "STATUS.md").read_text(encoding="utf-8")
+    m = _re.search(r"Current release:\*\* v(\d+\.\d+\.\d+)", status)
+    assert m, "STATUS.md needs a '**Current release:** vX.Y.Z (date)' line"
+    assert m.group(1) == __version__, (
+        f"STATUS.md says release {m.group(1)} but the package version is "
+        f"{__version__} - refresh STATUS.md at the release (it is the "
+        "orientation file for AI tools and contributors)"
+    )
