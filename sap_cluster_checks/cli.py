@@ -1279,7 +1279,6 @@ Examples:
 
     # Handle hosts provided on command line or from interactive mode
     hosts_file = args.hosts_file
-    temp_hosts_file = None
     hosts_to_use = args.hosts or interactive_hosts
 
     if hosts_to_use and not hosts_file:
@@ -1389,20 +1388,17 @@ Examples:
         force_offline=args.offline,
     )
 
-    def cleanup_temp_file():
-        """Clean up temporary hosts file if created."""
-        if temp_hosts_file:
-            try:
-                os.unlink(temp_hosts_file.name)
-            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("removing temp hosts file failed: %s", e)
+    # Temp-file cleanup (E4): write_temp_hosts_file registers every temp
+    # hosts file; this deletes the registered files at the exit points
+    # that return normally (atexit covers the rest).
+    from .lib.utils import cleanup_temp_files
 
     try:
         if args.access_only:
             # Only run access discovery
             health_check.print_banner()
             success = health_check.step_access_discovery(force=args.force)
-            cleanup_temp_file()
+            cleanup_temp_files()
             sys.exit(0 if success else 1)
 
         # Run all checks
@@ -1414,11 +1410,11 @@ Examples:
             if generate_pdf and health_check.last_pdf_file:
                 _open_pdf_if_possible(health_check.last_pdf_file)
             print("\n  Goodbye!")
-            cleanup_temp_file()
+            cleanup_temp_files()
             sys.exit(0)
 
     except KeyboardInterrupt:
-        cleanup_temp_file()
+        cleanup_temp_files()
         print("\n\n[INTERRUPTED] Health check aborted by user.")
         sys.exit(130)
 
@@ -1448,15 +1444,15 @@ Examples:
         )
 
     ctx.new_check = _new_check
-    ctx.cleanup = cleanup_temp_file
+    ctx.cleanup = cleanup_temp_files
     ctx.open_pdf = _open_pdf_if_possible
 
     try:
         exit_code = run_menu_loop(ctx)
-        cleanup_temp_file()
+        cleanup_temp_files()
         sys.exit(exit_code)
     except KeyboardInterrupt:
-        cleanup_temp_file()
+        cleanup_temp_files()
         print("\n\n[INTERRUPTED] Health check aborted by user.")
         sys.exit(130)
 
