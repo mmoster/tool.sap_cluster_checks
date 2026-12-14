@@ -128,7 +128,7 @@ will not be accepted.
 ## Supported platforms
 
 This tool targets **Red Hat Enterprise Linux for SAP Solutions 8.x, 9.x,
-and 10.x** (see the [README disclaimer](README.md#disclaimer)).
+and 10.x** (see the [README supported platforms and testing section](README.md#supported-platforms-and-testing)).
 SLES for SAP Applications is currently not supported; contributions toward
 additional platforms are welcome, but discuss them in an issue first.
 

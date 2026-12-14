@@ -18,6 +18,9 @@ severity: WARNING
 optional: true
 skip_standby: true
 description: SAP HANA System Replication details (mode, status, backlog)
+remediation: >-
+  Verify replication details with 'hdbnsutil -sr_state'; replication mode and operational
+  mode must match the planned SLA on both sites.
 enabled: true
 
 source_definitions:

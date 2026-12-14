@@ -3,6 +3,9 @@ check_id: CHK_SETUP_VALIDATION
 version: "1.0"
 severity: CRITICAL
 description: Validate cluster setup against SAP HANA HA best practices
+remediation: >-
+  Fix the reported setup gap (maintenance mode, missing resources or constraints) as
+  described in the failing message, then rerun the health check.
 enabled: true
 
 source_definitions:

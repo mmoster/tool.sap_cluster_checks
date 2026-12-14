@@ -10,6 +10,9 @@ check_id: CHK_TIME_SYNC
 version: "1.0"
 severity: WARNING
 description: Validate time synchronization (chronyd active and synced)
+remediation: >-
+  Enable chronyd on all nodes ('systemctl enable --now chronyd') and point them at the
+  same reliable time source.
 enabled: true
 
 source_definitions:

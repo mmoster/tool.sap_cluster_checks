@@ -9,6 +9,9 @@ check_id: CHK_QUORUM_CONFIG
 version: "1.1"
 severity: CRITICAL
 description: Validate quorum configuration
+remediation: >-
+  Review 'pcs quorum config': two_node must be false for clusters with more than two
+  nodes; configure a quorum device where required.
 enabled: true
 
 source_definitions:

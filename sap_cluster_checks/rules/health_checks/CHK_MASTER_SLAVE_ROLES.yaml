@@ -3,6 +3,9 @@ check_id: CHK_MASTER_SLAVE_ROLES
 version: "1.0"
 severity: CRITICAL
 description: Verify exactly one master and one slave in HANA cluster
+remediation: >-
+  Verify exactly one Master/Prim instance of SAPHanaController; check for split-brain in
+  the HANA trace files and the SAPHanaSR attributes.
 enabled: true
 
 source_definitions:

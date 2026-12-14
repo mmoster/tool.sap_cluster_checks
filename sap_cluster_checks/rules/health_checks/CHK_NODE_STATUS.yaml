@@ -3,6 +3,9 @@ check_id: CHK_NODE_STATUS
 version: "1.0"
 severity: CRITICAL
 description: Verify all cluster nodes are online and active
+remediation: >-
+  Bring offline or standby nodes back: 'pcs cluster start', 'pcs node unstandby'; check
+  network and corosync on the failing nodes.
 enabled: true
 
 source_definitions:

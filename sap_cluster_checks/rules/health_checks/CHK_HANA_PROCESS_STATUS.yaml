@@ -19,6 +19,9 @@ severity: WARNING
 optional: true
 skip_standby: true
 description: SAP HANA process health status
+remediation: >-
+  Inspect failed HANA processes with 'sapcontrol -nr <NN> -function GetProcessList' and
+  the HANA trace files; restart via the cluster, not manually.
 enabled: true
 
 source_definitions:

@@ -35,6 +35,11 @@
       "minLength": 1,
       "description": "One-line human-readable summary shown in reports and --list-rules."
     },
+    "remediation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Short fix hint shown by --describe (and future --suggest reuse) when the check fails. Optional; omit for purely informational checks."
+    },
     "enabled": {
       "type": "boolean",
       "description": "Whether the engine loads and runs the rule."

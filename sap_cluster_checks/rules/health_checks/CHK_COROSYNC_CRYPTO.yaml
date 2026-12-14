@@ -11,6 +11,9 @@ check_id: CHK_COROSYNC_CRYPTO
 version: "1.0"
 severity: WARNING
 description: Validate corosync communication encryption and authkey
+remediation: >-
+  Set crypto_cipher and crypto_hash in /etc/corosync/corosync.conf (aes256/sha256
+  recommended) and sync the config across all nodes.
 enabled: true
 
 source_definitions:

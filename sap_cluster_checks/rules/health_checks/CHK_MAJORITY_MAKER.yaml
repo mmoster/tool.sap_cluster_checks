@@ -3,6 +3,9 @@ check_id: CHK_MAJORITY_MAKER
 version: "2.0"
 severity: CRITICAL
 description: Validate majority maker configuration for Scale-Out clusters
+remediation: >-
+  Add the scale-out tie-breaker resource and its constraints per the Scale-Out HA guide;
+  the majority maker node must be excluded from HANA resources.
 enabled: true
 topology_filter: [Scale-Out]  # Only Scale-Out clusters have majority makers
 

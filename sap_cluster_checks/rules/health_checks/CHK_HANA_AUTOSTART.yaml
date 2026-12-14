@@ -3,6 +3,9 @@ check_id: CHK_HANA_AUTOSTART
 version: "1.0"
 severity: WARNING
 description: Validate HANA autostart is disabled (cluster manages startup)
+remediation: >-
+  Set 'autostart = 0' in the HANA instance profile so Pacemaker (SAPHanaController) alone
+  controls HANA start and takeover.
 enabled: true
 hana_nodes_only: true  # Skip majority maker nodes (no HANA installed)
 

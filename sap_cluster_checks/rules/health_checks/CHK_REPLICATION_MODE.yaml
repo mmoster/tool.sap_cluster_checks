@@ -21,6 +21,9 @@ check_id: CHK_REPLICATION_MODE
 version: "1.2"
 severity: WARNING
 description: Verify HANA replication mode is sync or syncmem (async not allowed for HA)
+remediation: >-
+  Set the system replication mode per your RPO requirements (sync/async) in the primary's
+  global.ini [system_replication] and restart replication.
 enabled: true
 
 source_definitions:

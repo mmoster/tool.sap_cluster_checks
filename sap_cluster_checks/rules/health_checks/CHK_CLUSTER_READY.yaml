@@ -13,6 +13,9 @@ check_id: CHK_CLUSTER_READY
 version: "1.0"
 severity: WARNING
 description: Check if cluster is fully started and stable (not in transition)
+remediation: >-
+  Wait for corosync/pacemaker startup to complete; verify with 'pcs status' that all nodes
+  joined and a DC was elected.
 enabled: true
 
 source_definitions:

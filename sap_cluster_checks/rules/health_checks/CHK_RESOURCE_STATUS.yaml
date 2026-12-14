@@ -17,6 +17,9 @@ check_id: CHK_RESOURCE_STATUS
 version: "2.2"
 severity: CRITICAL
 description: Verify SAP HANA cluster resources are running
+remediation: >-
+  Start stopped resources through the cluster ('pcs resource enable', 'pcs cluster start
+  --all'); HANA must be managed by SAPHanaController.
 enabled: true
 
 source_definitions:

@@ -13,6 +13,9 @@ check_id: CHK_HADR_HOOKS
 version: "2.0"
 severity: CRITICAL
 description: Validate SAP HANA HA/DR provider hooks configuration (architecture-aware)
+remediation: >-
+  Register the HA/DR provider hooks per the RHEL guide ([ha_dr_provider] in global.ini:
+  srHook/SAPHanaSR, susChkSrv) and restart HANA.
 enabled: true
 hana_nodes_only: true  # Skip majority maker nodes (no HANA installed)
 

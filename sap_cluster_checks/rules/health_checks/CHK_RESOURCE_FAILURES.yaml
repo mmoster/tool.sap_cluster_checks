@@ -3,6 +3,9 @@ check_id: CHK_RESOURCE_FAILURES
 version: "1.1"
 severity: WARNING
 description: Detect failed resource operations in cluster history
+remediation: >-
+  Clear failed resource actions with 'pcs resource cleanup' and investigate the root cause
+  in /var/log/messages and the resource trace logs.
 enabled: true
 
 # Checks crm_mon output for failed resource actions.

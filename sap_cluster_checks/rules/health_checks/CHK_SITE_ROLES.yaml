@@ -3,6 +3,9 @@ check_id: CHK_SITE_ROLES
 version: "1.1"
 severity: CRITICAL
 description: Verify site roles are consistent (one primary, one secondary)
+remediation: >-
+  Verify exactly one PRIMARY site with 'hdbnsutil -sr_state' on both sites; secondary
+  sites must report their replication role consistently.
 enabled: true
 
 source_definitions:

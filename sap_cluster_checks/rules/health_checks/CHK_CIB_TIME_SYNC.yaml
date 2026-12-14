@@ -3,6 +3,9 @@ check_id: CHK_CIB_TIME_SYNC
 version: "1.0"
 severity: WARNING
 description: Verify CIB (Cluster Information Base) is synchronized across nodes
+remediation: >-
+  Check chronyd/ntpd synchronization on all nodes; CIB write timestamps must not drift
+  between cluster members.
 enabled: true
 
 source_definitions:

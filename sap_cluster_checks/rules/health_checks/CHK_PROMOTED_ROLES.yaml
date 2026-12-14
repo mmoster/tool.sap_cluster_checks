@@ -3,6 +3,9 @@ check_id: CHK_PROMOTED_ROLES
 version: "1.1"
 severity: CRITICAL
 description: Verify exactly one promoted and one unpromoted instance in HANA cluster
+remediation: >-
+  Verify exactly one Promoted instance of the promotable clone; inspect the SAPHanaSR
+  attributes and the pacemaker notify files.
 enabled: true
 
 source_definitions:

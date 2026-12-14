@@ -3,6 +3,9 @@ check_id: CHK_STONITH_CONFIG
 version: "1.0"
 severity: CRITICAL
 description: Verify STONITH/fencing is enabled and configured
+remediation: >-
+  Configure a stonith device per the HA guide ('pcs stonith create') and keep stonith-
+  enabled=true; SBD is the recommended mechanism.
 enabled: true
 optional: true  # Fencing optional in non-strict mode (lab/test environments)
 

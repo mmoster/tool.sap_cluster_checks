@@ -1,0 +1,131 @@
+"""--describe: in-tool documentation.
+
+The documentation renders from the installed rule YAMLs at runtime, so
+these tests pin the contract against the shipped rule set: the
+overview lists every dispatched check grouped by step, a check detail
+shows commands/validation/remediation, topics cover cron and
+sosreports (incl. -F/-R), and unknown targets exit 1 with a hint.
+"""
+
+import pytest
+
+from sap_cluster_checks.lib.describe import run_describe
+from sap_cluster_checks.cli import ClusterHealthCheck
+
+RULES_PATH = ClusterHealthCheck.DEFAULT_RULES_PATH
+
+
+class TestOverview:
+    def test_lists_all_checks_grouped_by_step(self, capsys):
+        assert run_describe([], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "31 checks, rendered from the installed rule set" in out
+        for step in ("Cluster Configuration", "Pacemaker/Corosync", "SAP-Specific"):
+            assert step in out, f"step group {step} missing"
+        # every rule file must appear
+        from pathlib import Path
+
+        for rule_file in Path(RULES_PATH).glob("CHK_*.yaml"):
+            assert rule_file.stem in out, f"{rule_file.stem} missing from the overview"
+
+    def test_lists_available_topics(self, capsys):
+        run_describe([], RULES_PATH)
+        out = capsys.readouterr().out
+        assert "cron, sosreports" in out
+
+
+class TestCheckDetail:
+    def test_full_detail_for_a_rule_with_remediation(self, capsys):
+        assert run_describe(["CHK_MAINTENANCE_MODE"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "CHK_MAINTENANCE_MODE" in out
+        assert "Detect cluster or node maintenance mode" in out
+        assert "Severity:   WARNING" in out
+        assert "crm_attribute" in out, "live command documented"
+        assert "pcs -f {file} property config" in out, "sosreport command documented"
+        assert "cluster_maintenance not_exists" in out, "expectation documented"
+        assert "Remediation:" in out
+        assert "maintenance-mode=false" in out
+
+    def test_informational_check_has_no_remediation_line(self, capsys):
+        assert run_describe(["CHK_CLUSTER_TYPE"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "Remediation:" not in out, "optional field: INFO checks carry none"
+
+
+class TestTopics:
+    def test_cron_topic(self, capsys):
+        assert run_describe(["cron"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "--cron" in out
+        assert "Changes since last run" in out
+        assert "30 6 * * *" in out, "carries the crontab example"
+        assert "Updates are ALWAYS manual" in out
+
+    def test_sosreports_topic_covers_minus_f_and_minus_r(self, capsys):
+        assert run_describe(["sosreports"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "-s /path/to/sosreports" in out
+        assert "-F clu1" in out, "-F (fetch) is documented"
+        assert "-R hana-04" in out, "-R (collect) is documented"
+        assert "untrusted input" in out, "the archive-safety note stays"
+
+
+class TestUnknownTarget:
+    def test_unknown_exits_one_with_hint(self, capsys):
+        assert run_describe(["CHK_DOES_NOT_EXIST"], RULES_PATH) == 1
+        err = capsys.readouterr().err
+        assert "unknown check" in err
+        assert "cron, sosreports" in err
+
+    def test_unknown_topic_exits_one_with_hint(self, capsys):
+        assert run_describe(["gibtsnicht"], RULES_PATH) == 1
+        err = capsys.readouterr().err
+        assert "unknown check or topic" in err
+        assert "cron, sosreports" in err
+
+
+class TestCliIntegration:
+    def _run(self, monkeypatch, argv):
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys_module(), "argv", ["p", *argv])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        return exc.value.code
+
+    def test_bare_describe_does_not_open_the_interactive_menu(self, monkeypatch):
+        import sys
+
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys, "argv", ["p", "--describe"])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+
+    def test_describe_check_via_cli(self, monkeypatch):
+        import sys
+
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys, "argv", ["p", "--describe", "CHK_STONITH_CONFIG"])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+
+    def test_describe_unknown_via_cli(self, monkeypatch, capsys):
+        import sys
+
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys, "argv", ["p", "--describe", "nope"])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 1
+
+
+def sys_module():
+    import sys
+
+    return sys

@@ -7,6 +7,9 @@ check_id: CHK_MAINTENANCE_MODE
 version: "1.0"
 severity: WARNING
 description: Detect cluster or node maintenance mode
+remediation: >-
+  Disable maintenance mode when finished: 'pcs property set maintenance-mode=false' -
+  results may not reflect operational state while it is active.
 enabled: true
 
 source_definitions:

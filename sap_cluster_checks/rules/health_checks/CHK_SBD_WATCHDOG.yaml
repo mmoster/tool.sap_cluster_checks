@@ -8,6 +8,9 @@ check_id: CHK_SBD_WATCHDOG
 version: "1.0"
 severity: CRITICAL
 description: Validate SBD and watchdog configuration
+remediation: >-
+  Configure /etc/sysconfig/sbd and the watchdog device per the SBD guide and add the
+  fence_sbd stonith device ('pcs stonith create').
 enabled: true
 optional: true  # Only relevant for SBD-based fencing
 

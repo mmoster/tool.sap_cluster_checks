@@ -22,6 +22,9 @@ severity: WARNING
 optional: true
 skip_standby: true
 description: SAP HANA landscape topology (Scale-Up vs Scale-Out)
+remediation: >-
+  Verify the SAPHanaTopology resource matches the HANA system replication landscape
+  (hdbnsutil -sr_state) and the clone-max reflects the node count.
 enabled: true
 
 source_definitions:

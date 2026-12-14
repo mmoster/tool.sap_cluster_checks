@@ -3,6 +3,9 @@ check_id: CHK_CLUSTER_QUORUM
 version: "1.0"
 severity: CRITICAL
 description: Verify cluster has quorum
+remediation: >-
+  Verify ring connectivity and quorum with 'corosync-quorumtool'; a two-node cluster needs
+  the two_node policy, larger clusters must not use it.
 enabled: true
 
 source_definitions:

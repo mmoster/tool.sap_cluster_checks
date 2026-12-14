@@ -3,6 +3,9 @@ check_id: CHK_HANA_SR_STATUS
 version: "1.1"
 severity: CRITICAL
 description: Verify HANA System Replication status is healthy
+remediation: >-
+  Ensure both sites report ACTIVE system replication ('hdbnsutil -sr_state'); check the
+  replication connections in landscapeHostConfiguration.
 enabled: true
 
 source_definitions:

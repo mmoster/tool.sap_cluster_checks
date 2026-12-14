@@ -3,6 +3,9 @@ check_id: CHK_CLONE_CONFIG
 version: "1.2"
 severity: CRITICAL
 description: Validate SAPHana clone/promotable resource configuration
+remediation: >-
+  Recreate the SAPHana clone per the HA guide with pcs (clone-max, clone-node-max,
+  notify=true, promotable) and verify with 'pcs resource config'.
 enabled: true
 
 # For Scale-Out clusters:

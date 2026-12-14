@@ -865,6 +865,20 @@ Examples:
         help="List available health check rules and exit",
     )
 
+    # In-tool documentation (pacemaker-style 'describe'): no argument
+    # lists all checks, CHK_<ID> documents one check, topics are
+    # 'cron' and 'sosreports'.
+    parser.add_argument(
+        "--describe",
+        nargs="*",
+        metavar="CHECK_OR_TOPIC",
+        help=(
+            "Show documentation: no argument lists all checks; CHK_<ID> documents "
+            "one check in detail (commands, validation, remediation); topics: "
+            + ", ".join(["cron", "sosreports"])
+        ),
+    )
+
     # Skip options
     parser.add_argument(
         "--skip",
@@ -1279,6 +1293,7 @@ Examples:
         and not args.show_config
         and not args.delete_reports
         and not args.list_rules
+        and args.describe is None
         and not args.force
         and not args.export_ansible
         and args.fetch_sosreports is None
@@ -1348,6 +1363,15 @@ Examples:
             print(f"{rule.check_id:<30} {rule.severity:<10} {rule.description[:40]}")
         print(f"\nTotal: {len(engine.rules)} rules")
         sys.exit(0)
+
+    # Handle describe action (in-tool documentation, pacemaker-style).
+    # Renders from the installed rule YAMLs at runtime - the docs can
+    # never drift from the installed version, and no network is used.
+    if args.describe is not None:
+        from .lib.describe import run_describe
+
+        rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
+        sys.exit(run_describe(args.describe, rules_path))
 
     # Create health check instance
     # PDF generation is enabled by default, can be disabled with --no-pdf

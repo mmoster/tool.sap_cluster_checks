@@ -3,6 +3,9 @@ check_id: CHK_SYSTEMD_SAP
 version: "1.0"
 severity: WARNING
 description: Validate SAP Host Agent is running and systemd integration
+remediation: >-
+  Start and enable the SAP Host Agent services: 'systemctl enable --now sapinit' and the
+  sapstartsrv of each instance.
 enabled: true
 
 source_definitions:
