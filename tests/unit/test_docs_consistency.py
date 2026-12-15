@@ -1,7 +1,8 @@
 """Docs and manifest consistency pins.
 
-Keeps the README check count, the dispatch manifest, and the rule
-directory in sync so they cannot drift silently:
+Keeps the README check count, the dispatch manifest, the rule
+directory, and the extending guide in sync so they cannot drift
+silently:
 
 - the "N Built-in Health Checks" claim in README.md equals the number of
   unique checks dispatched in check_dispatch.yaml
@@ -9,6 +10,9 @@ directory in sync so they cannot drift silently:
 - rule YAML files that are NOT dispatched must be listed in
   KNOWN_UNDISPATCHED (adding a new orphan fails here and forces an
   explicit decision: dispatch it or document it)
+- the check inventory table in docs/EXTENDING_HEALTH_CHECKS.md (count,
+  severities, descriptions) equals the rule YAMLs - the table listed
+  22 of 31 checks before this pin existed
 """
 
 from pathlib import Path
@@ -19,6 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RULES_DIR = REPO_ROOT / "sap_cluster_checks" / "rules" / "health_checks"
 DISPATCH_FILE = REPO_ROOT / "sap_cluster_checks" / "rules" / "check_dispatch.yaml"
 README_FILE = REPO_ROOT / "README.md"
+EXTENDING_FILE = REPO_ROOT / "docs" / "EXTENDING_HEALTH_CHECKS.md"
 
 # Rule files that intentionally exist without a dispatch entry.
 # Extend this list ONLY with a comment explaining why the check is not
@@ -128,6 +133,81 @@ def test_rule_operators_are_supported():
                 unknown.setdefault(rule_file.stem, set()).add(operator)
     assert not unknown, (
         f"Unknown operators in rule YAMLs: { {k: sorted(v) for k, v in unknown.items()} }"
+    )
+
+
+def _rule_inventory():
+    """check_id -> (severity, description) from the rule YAMLs."""
+    inventory = {}
+    for rule_file in sorted(RULES_DIR.glob("CHK_*.yaml")):
+        with open(rule_file) as f:
+            rule = yaml.safe_load(f)
+        inventory[rule["check_id"]] = (rule["severity"], rule["description"])
+    return inventory
+
+
+def _extending_doc_table():
+    """check_id -> (severity, description) from the table rows in
+    docs/EXTENDING_HEALTH_CHECKS.md."""
+    import re as _re
+
+    row_re = _re.compile(r"^\|\s*`(CHK_[A-Z0-9_]+)`\s*\|\s*([A-Z]+)\s*\|\s*(.+?)\s*\|$")
+    table = {}
+    for line in EXTENDING_FILE.read_text(encoding="utf-8").splitlines():
+        m = row_re.match(line)
+        if m:
+            assert m.group(1) not in table, f"{m.group(1)} listed twice in the table"
+            table[m.group(1)] = (m.group(2), m.group(3))
+    return table
+
+
+def test_extending_doc_check_table_matches_rules():
+    """The extending guide's check inventory is review orientation: a
+    reviewer who cannot see the repository must be able to trust it.
+
+    The table listed 22 of 31 checks (and stale descriptions) before
+    this pin existed. Every row is now compared against the rule YAMLs
+    - a new rule without a table row, a removed rule with a leftover
+    row, or a changed severity/description without a doc update turns
+    the pipeline red with the exact diff to make.
+    """
+    expected = _rule_inventory()
+    listed = _extending_doc_table()
+    assert listed, "the check inventory table went missing from docs/EXTENDING_HEALTH_CHECKS.md"
+
+    missing = sorted(set(expected) - set(listed))
+    assert not missing, (
+        f"Checks missing from the EXTENDING_HEALTH_CHECKS.md table: {missing}. "
+        f"Add one table row per rule (pinned against the rule YAMLs)."
+    )
+    stale = sorted(set(listed) - set(expected))
+    assert not stale, (
+        f"Table rows without a rule YAML: {stale}. Remove them from "
+        f"docs/EXTENDING_HEALTH_CHECKS.md."
+    )
+    for check_id, (severity, description) in expected.items():
+        listed_row = listed[check_id]
+        assert listed_row[0] == severity, (
+            f"{check_id}: table says severity {listed_row[0]}, rule YAML says "
+            f"{severity} - refresh the table row"
+        )
+        assert listed_row[1] == description, (
+            f"{check_id}: table description drifted from the rule YAML. "
+            f"Table: {listed_row[1]!r}. YAML: {description!r}"
+        )
+
+
+def test_extending_doc_check_count_matches_rules():
+    """The 'Currently **N checks**' sentence must state the real count."""
+    import re as _re
+
+    text = EXTENDING_FILE.read_text(encoding="utf-8")
+    m = _re.search(r"Currently \*\*(\d+) checks\*\* are defined", text)
+    assert m, "EXTENDING_HEALTH_CHECKS.md lost its 'Currently **N checks**' count"
+    real = len(list(RULES_DIR.glob("CHK_*.yaml")))
+    assert int(m.group(1)) == real, (
+        f"EXTENDING_HEALTH_CHECKS.md claims {m.group(1)} checks but the rule "
+        f"directory has {real} - refresh the count and the table"
     )
 
 

@@ -7,32 +7,46 @@ All health checks are defined in:
 rules/health_checks/CHK_*.yaml
 ```
 
-Currently **22 checks** are defined:
+Currently **31 checks** are defined:
+
+<!-- CI-pinned table: tests/unit/test_docs_consistency.py compares every
+     row (check_id, severity, description) against the rule YAMLs in
+     sap_cluster_checks/rules/health_checks/. Adding or changing a rule
+     without updating this table turns the pipeline red. -->
 
 | Check ID | Severity | Description |
 |----------|----------|-------------|
 | `CHK_ALERT_FENCING` | WARNING | Validate SAPHanaSR alert and fencing configuration |
-| `CHK_CIB_TIME_SYNC` | WARNING | CIB time synchronization |
-| `CHK_CLONE_CONFIG` | CRITICAL | Validate clone/promotable resource configuration |
+| `CHK_CIB_TIME_SYNC` | WARNING | Verify CIB (Cluster Information Base) is synchronized across nodes |
+| `CHK_CLONE_CONFIG` | CRITICAL | Validate SAPHana clone/promotable resource configuration |
 | `CHK_CLUSTER_QUORUM` | CRITICAL | Verify cluster has quorum |
-| `CHK_CLUSTER_READY` | WARNING | Check if cluster is fully started (not in transition) |
-| `CHK_CLUSTER_TYPE` | INFO | Detect Scale-Up vs Scale-Out configuration |
-| `CHK_HADR_HOOKS` | CRITICAL | Validate HA/DR provider hooks |
-| `CHK_HANA_AUTOSTART` | WARNING | Validate HANA autostart is disabled |
-| `CHK_HANA_INSTALLED` | INFO | Detect HANA installation and running status |
-| `CHK_HANA_SR_STATUS` | CRITICAL | Verify HANA System Replication status |
-| `CHK_MAJORITY_MAKER` | CRITICAL | Validate majority maker configuration (Scale-Out) |
-| `CHK_PROMOTED_ROLES` | CRITICAL | Verify promoted/unpromoted role consistency |
-| `CHK_NODE_STATUS` | CRITICAL | Verify all cluster nodes are online |
-| `CHK_PACKAGE_CONSISTENCY` | WARNING | Verify package versions across nodes |
-| `CHK_QUORUM_CONFIG` | CRITICAL | Validate quorum configuration (Scale-Up) |
-| `CHK_REPLICATION_MODE` | WARNING | Verify replication mode is sync or syncmem |
-| `CHK_RESOURCE_FAILURES` | WARNING | Detect failed resource operations |
-| `CHK_RESOURCE_STATUS` | CRITICAL | Verify SAP HANA resources are running |
-| `CHK_SETUP_VALIDATION` | CRITICAL | Validate against SAP HANA HA best practices |
-| `CHK_SITE_ROLES` | CRITICAL | Verify site roles consistency |
-| `CHK_STONITH_CONFIG` | CRITICAL | Verify STONITH/fencing is enabled |
-| `CHK_SYSTEMD_SAP` | WARNING | Validate SAP Host Agent and systemd integration |
+| `CHK_CLUSTER_READY` | WARNING | Check if cluster is fully started and stable (not in transition) |
+| `CHK_CLUSTER_TYPE` | INFO | Detect SAP HANA landscape (Scale-Up vs Scale-Out) |
+| `CHK_COROSYNC_CRYPTO` | WARNING | Validate corosync communication encryption and authkey |
+| `CHK_HADR_HOOKS` | CRITICAL | Validate SAP HANA HA/DR provider hooks configuration (architecture-aware) |
+| `CHK_HANA_AUTOSTART` | WARNING | Validate HANA autostart is disabled (cluster manages startup) |
+| `CHK_HANA_INSTALLED` | INFO | Detect SAP HANA database installation and status |
+| `CHK_HANA_LANDSCAPE` | WARNING | SAP HANA landscape topology (Scale-Up vs Scale-Out) |
+| `CHK_HANA_PROCESS_STATUS` | WARNING | SAP HANA process health status |
+| `CHK_HANA_SR_DETAIL` | WARNING | SAP HANA System Replication details (mode, status, backlog) |
+| `CHK_HANA_SR_STATUS` | CRITICAL | Verify HANA System Replication status is healthy |
+| `CHK_HANA_VERSION` | INFO | SAP HANA database version details |
+| `CHK_MAINTENANCE_MODE` | WARNING | Detect cluster or node maintenance mode |
+| `CHK_MAJORITY_MAKER` | CRITICAL | Validate majority maker configuration for Scale-Out clusters |
+| `CHK_MASTER_SLAVE_ROLES` | CRITICAL | Verify exactly one master and one slave in HANA cluster |
+| `CHK_NODE_STATUS` | CRITICAL | Verify all cluster nodes are online and active |
+| `CHK_PACKAGE_CONSISTENCY` | WARNING | Verify package versions are consistent across nodes |
+| `CHK_PROMOTED_ROLES` | CRITICAL | Verify exactly one promoted and one unpromoted instance in HANA cluster |
+| `CHK_QUORUM_CONFIG` | CRITICAL | Validate quorum configuration |
+| `CHK_REPLICATION_MODE` | WARNING | Verify HANA replication mode is sync or syncmem (async not allowed for HA) |
+| `CHK_RESOURCE_FAILURES` | WARNING | Detect failed resource operations in cluster history |
+| `CHK_RESOURCE_STATUS` | CRITICAL | Verify SAP HANA cluster resources are running |
+| `CHK_SBD_WATCHDOG` | CRITICAL | Validate SBD and watchdog configuration |
+| `CHK_SETUP_VALIDATION` | CRITICAL | Validate cluster setup against SAP HANA HA best practices |
+| `CHK_SITE_ROLES` | CRITICAL | Verify site roles are consistent (one primary, one secondary) |
+| `CHK_STONITH_CONFIG` | CRITICAL | Verify STONITH/fencing is enabled and configured |
+| `CHK_SYSTEMD_SAP` | WARNING | Validate SAP Host Agent is running and systemd integration |
+| `CHK_TIME_SYNC` | WARNING | Validate time synchronization (chronyd active and synced) |
 
 ---
 
@@ -124,9 +138,16 @@ steps:
             # gate: hana_resource_running
 ```
 
+### Step 3: Add the Inventory Table Row
+
+Add one row to the check table at the top of this document
+(check_id, severity, description - copy them from your YAML). The
+table is pinned in CI against the rule YAMLs, so a forgotten row
+fails `test_docs_consistency.py` with the exact missing entry.
+
 **That's it.** No Python code needed.
 
-### Step 3: Verify
+### Step 4: Verify
 
 Run the tool and check that your new check appears. The dispatch manifest is validated at startup against loaded YAML rule files - you'll see a warning if:
 - A check is in the manifest but has no YAML rule file
