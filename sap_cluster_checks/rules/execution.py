@@ -18,6 +18,7 @@ import re
 from typing import Any, Dict, Tuple
 
 from .. import executor
+from .handlers import resolve_handler
 from .models import CheckResult, CheckStatus, RuleDefinition, Severity
 from .operators import evaluate_expectation
 
@@ -487,15 +488,13 @@ class ExecutionMixin:
 
         # Handle detection-type checks (e.g., CHK_CLUSTER_TYPE)
         validation = rule.validation_logic
-        if validation.get("type") == "detection":
-            return self._handle_detection_check(rule, parsed, node)
 
-        # Handle custom checks (e.g., clone_max_validation, hadr_hooks_validation)
-        custom_check = validation.get("custom_check")
-        if custom_check == "clone_max_validation":
-            return self._validate_clone_max(rule, parsed, node)
-        if custom_check == "hadr_hooks_validation":
-            return self._validate_hadr_hooks(rule, parsed, node, output)
+        # Detection and custom checks dispatch through the handler
+        # registry (handlers/__init__.py): a new mechanism is a new
+        # module plus a registry entry, not an edit here
+        handler = resolve_handler(rule.validation_logic)
+        if handler is not None:
+            return handler(self, rule, parsed, node, output)
 
         # Evaluate expectations
         expectations = validation.get("expectations", [])
