@@ -43,3 +43,20 @@ validation_logic:
       operator: exists
       value: true
       message: "No unpromoted instance found - no failover target"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: promoted_and_unpromoted
+    input: |
+        * Promoted: [ hana-03 ]
+        * Unpromoted: [ hana-04 ]
+    expect:
+      status: PASSED
+  - case: no_roles_configured
+    input: |
+        * Started: [ hana-03 hana-04 ]
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains:
+        - "No promoted instance found"
+        - "No unpromoted instance found"

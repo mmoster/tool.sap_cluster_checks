@@ -1,0 +1,89 @@
+=== GLOBAL_INI ===
+# global.ini last modified 2026-09-09 06:05:45.337293 by hdbnameserver 
+# Last changes made: 
+# 2026-09-09 06:05:45.329638 setting [system_replication]/site_name="SITE1" (was "")
+[database_initial_encryption]
+backup_encryption = on
+persistence_encryption = on
+log_encryption = on
+
+[multidb]
+mode = multidb
+database_isolation = low
+singletenant = yes
+
+[persistence]
+basepath_datavolumes = /hana/data/S4D
+basepath_logvolumes = /hana/log/S4D
+log_mode = normal
+
+[ha_dr_provider_HanaSR]
+provider = HanaSR
+path = /usr/share/sap-hana-ha/
+execution_order = 1
+
+[ha_dr_provider_ChkSrv]
+provider = ChkSrv
+path = /usr/share/sap-hana-ha/
+execution_order = 2
+action_on_lost = stop
+stop_timeout = 25
+
+[trace]
+ha_dr_ChkSrv = info
+ha_dr_HanaSR = info
+
+[system_replication]
+mode = primary
+actual_mode = primary
+site_id = 1
+site_name = SITE1
+=== SUDOERS ===
+# Managed by Ansible
+# Role: community.sap_install.sap_ha_pacemaker_cluster
+#
+# Description:
+#  The following are sudo entries which are required for the pacemaker cluster
+#  to update the SAP HANA cluster resource status.
+
+Cmnd_Alias SITE1_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SOK -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE1_SFAIL = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SFAIL -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE2_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SOK -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE2_SFAIL = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SFAIL -t crm_config -s SAPHanaSR
+s4dadm ALL=(ALL) NOPASSWD: SITE1_SOK, SITE1_SFAIL, SITE2_SOK, SITE2_SFAIL
+Defaults!SITE1_SOK, SITE1_SFAIL, SITE2_SOK, SITE2_SFAIL !requiretty
+# Managed by Ansible
+# Role: community.sap_install.sap_ha_pacemaker_cluster
+#
+# Description:
+#  The following are sudo entries which are required for the pacemaker cluster
+#  to update the SAP HANA cluster resource status.
+
+Cmnd_Alias SITE1_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SOK -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE1_SFAIL = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SFAIL -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE2_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SOK -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE2_SFAIL = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SFAIL -t crm_config -s SAPHanaSR
+s4dadm ALL=(ALL) NOPASSWD: SITE1_SOK, SITE1_SFAIL, SITE2_SOK, SITE2_SFAIL
+Defaults!SITE1_SOK, SITE1_SFAIL, SITE2_SOK, SITE2_SFAIL !requiretty
+# Managed by Ansible
+# Role: community.sap_install.sap_ha_pacemaker_cluster
+#
+# Description:
+#  The following are sudo entries which are required for the pacemaker cluster
+#  to update the SAP HANA cluster resource status.
+
+Cmnd_Alias SITE1_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SOK -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE1_SFAIL = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SFAIL -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE2_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SOK -t crm_config -s SAPHanaSR
+Cmnd_Alias SITE2_SFAIL = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SFAIL -t crm_config -s SAPHanaSR
+s4dadm ALL=(ALL) NOPASSWD: SITE1_SOK, SITE1_SFAIL, SITE2_SOK, SITE2_SFAIL
+Defaults!SITE1_SOK, SITE1_SFAIL, SITE2_SOK, SITE2_SFAIL !requiretty
+=== PROVIDER_FILES ===
+ls: cannot access '/usr/share/SAPHanaSR/SAPHanaSR.py': No such file or directory
+/usr/share/sap-hana-ha/HanaSR.py
+=== PACKAGES ===
+sap-hana-ha-1.2.10-1.el9_6.noarch
+package resource-agents-sap-hana is not installed
+package resource-agents-sap-hana-scaleout is not installed
+=== RHEL ===
+Red Hat Enterprise Linux release 9.6 (Plow)

@@ -55,3 +55,33 @@ validation_logic:
       severity: WARNING
       message: "stonith-action is '${stonith_action}' - use 'reboot': 'off'/'poweroff' can leave a fenced node running while the cluster considers it dead. Fix: pcs property set stonith-action=reboot"
       pass_message: "stonith-action: ${stonith_action}"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: healthy_properties
+    input: |
+      === CLUSTER PROPERTIES ===
+      Cluster Properties: cib-bootstrap-options
+        stonith-enabled=True
+        stonith-timeout=90
+      === RESOURCE DEFAULTS ===
+      Meta Attrs: rsc_defaults-meta_attributes
+        migration-threshold=5000
+        resource-stickiness=1000
+    expect:
+      status: PASSED
+  - case: maintenance_mode_is_critical
+    input: |
+      === CLUSTER PROPERTIES ===
+      maintenance-mode=true
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["maintenance mode"]
+  - case: wrong_stonith_action_warns
+    input: |
+      === CLUSTER PROPERTIES ===
+      stonith-action=off
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["stonith-action is 'off'"]

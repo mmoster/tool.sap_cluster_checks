@@ -91,3 +91,34 @@ validation_logic:
     - key: not_hana_node
       operator: info_if_exists
       pass_message: "Not a HANA node"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: all_green
+    input: |
+      11.12.2026 14:45:52
+      GetProcessList
+      OK
+      name, description, dispstatus, textstatus, starttime, elapsedtime, pid
+      hdbdaemon, HDB Daemon, GREEN, Running, 2026 11 30 07:43:42, 271:02:10, 3529877
+      PROCESS_SUMMARY=8/8 processes GREEN
+    expect:
+      status: PASSED
+      parsed:
+        process_summary: "8/8 processes GREEN"
+  # Real captured output (corpus: ndc_scaleout_cluster.jsonl) - stopped
+  # daemon. NOTE: match_mode any + info_if_exists fallbacks mean the
+  # check still PASSES; the problem stays visible in the parsed values
+  # and the report details.
+  - case: stopped_daemon_reports_problem
+    input: |
+      09.12.2026 16:00:08
+      GetProcessList
+      OK
+      name, description, dispstatus, textstatus, starttime, elapsedtime, pid
+      hdbdaemon, HDB Daemon, GRAY, Stopped, , , 1356220
+      PROCESS_SUMMARY=0/1 processes GREEN
+      PROCESS_PROBLEM=hdbdaemon|HDB Daemon|GRAY|Stopped|||1356220
+    expect:
+      status: PASSED
+      parsed:
+        process_problem: "hdbdaemon, HDB Daemon, GRAY"

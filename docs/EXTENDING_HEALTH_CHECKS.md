@@ -150,7 +150,9 @@ fails `test_docs_consistency.py` with the exact missing entry.
 Add an `acceptance` section to the rule YAML. Each case feeds its input
 through the real parser and validation logic and asserts the expected
 outcome; CI executes every case (`tests/rules/test_acceptance.py`), so
-the reviewer reads your YAML and trusts CI for the proof:
+the reviewer reads your YAML and trusts CI for the proof. **Required**:
+the acceptance gate fails CI for any enabled rule without at least one
+case.
 
 ```yaml
 acceptance:

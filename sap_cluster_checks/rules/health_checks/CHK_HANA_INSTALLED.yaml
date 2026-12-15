@@ -162,3 +162,17 @@ validation_logic:
       operator: exists
       message: "HANA processes detected"
   match_mode: any  # Pass if ANY expectation matches
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: installed_and_running
+    input_file: installed_hana2.txt
+    expect:
+      status: PASSED
+      parsed:
+        hana_installed: "HANA_INSTALLED"
+        sid: "S4D"
+        hana_running: "yes"
+  - case: not_a_hana_node
+    input: "NOT_HANA_NODE"
+    expect:
+      status: PASSED

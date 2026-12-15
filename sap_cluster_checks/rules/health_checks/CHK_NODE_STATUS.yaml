@@ -63,3 +63,31 @@ validation_logic:
     - key: standby_node_list
       operator: info_if_exists
       pass_message: "Standby nodes: ${standby_node_list}"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: all_nodes_online
+    input_file: all_online_hana2.txt
+    expect:
+      status: PASSED
+  - case: node_offline_fails
+    input: |
+      Cluster Summary:
+        * Stack: corosync
+      Node List:
+        * Online: [ hana-03 ]
+        * OFFLINE: [ hana-04 ]
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["OFFLINE"]
+  - case: standby_node_warns
+    input: |
+      Cluster Summary:
+        * Stack: corosync
+      Node List:
+        * Online: [ hana-03 ]
+        * Standby: [ hana-04 ]
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["STANDBY"]

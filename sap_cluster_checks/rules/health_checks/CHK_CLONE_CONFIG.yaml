@@ -69,3 +69,47 @@ parser:
 validation_logic:
   scope: cluster  # Clone config is cluster-wide
   custom_check: clone_max_validation
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: valid_scaleup_config
+    input: |
+      === HANA_NODES ===
+          clone-max=2
+          clone-node-max=1
+          interleave=true
+          promotable=true
+      === TOPOLOGY ===
+          clone-max=2
+          clone-node-max=1
+          interleave=true
+      === NODE_COUNT ===
+      2
+    expect:
+      status: PASSED
+      parsed:
+        controller_clone_max: "2"
+        topology_clone_max: "2"
+      message_contains: ["Clone configuration valid"]
+  - case: clone_node_max_too_high
+    input: |
+      === HANA_NODES ===
+          clone-max=2
+          clone-node-max=2
+          interleave=true
+          promotable=true
+      === TOPOLOGY ===
+          clone-max=2
+          clone-node-max=1
+          interleave=true
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["clone-node-max=2 (should be 1)"]
+  # C25 fail-closed: no clone data and no resource-existence signal
+  - case: no_clone_data_fails_closed
+    input: |
+      === HANA_NODES ===
+      (pcs produced no clone lines)
+    expect:
+      status: FAILED
+      message_contains: ["Clone configuration undeterminable"]

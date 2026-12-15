@@ -11,9 +11,11 @@ it.
 Contract: cases prove the per-node check behavior (parse +
 expectations). Scope aggregation (cluster failover, all_nodes_equal)
 keeps its dedicated unit tests; multi-node cases are a deferred
-extension. Rules without an acceptance section are listed as skipped
-until migration completes - the pin that REQUIRES one activates only
-after all rules carry cases (maintainer decision, 2026-12-15).
+extension. Context-dependent custom handlers (CHK_HADR_HOOKS) prove
+their GUARD paths here; their full validation keeps its dedicated
+tests. The acceptance gate below is ACTIVE (maintainer decision
+2026-12-15: activate after full migration): every enabled rule must
+carry at least one case.
 """
 
 from pathlib import Path
@@ -95,3 +97,19 @@ def test_case_names_are_unique_per_rule():
         rule = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
         names = [c["case"] for c in rule.get("acceptance") or []]
         assert len(names) == len(set(names)), f"{rule_file.stem}: duplicate case names"
+
+
+def test_every_enabled_rule_has_acceptance_cases():
+    """The acceptance gate (maintainer decision 2026-12-15: active after
+    full migration). A rule without evidence is not reviewable from its
+    file alone - spec and evidence must travel together."""
+    missing = []
+    for rule_file in sorted(RULES_DIR.glob("CHK_*.yaml")):
+        rule = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
+        if rule.get("enabled", True) and not rule.get("acceptance"):
+            missing.append(rule_file.stem)
+    assert not missing, (
+        f"Rules without acceptance cases: {missing}. Every enabled rule "
+        "carries spec + evidence in one file (reviewability design); add "
+        "at least one case per rule."
+    )

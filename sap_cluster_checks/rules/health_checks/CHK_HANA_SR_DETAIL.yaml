@@ -104,3 +104,19 @@ validation_logic:
     - key: not_hana_node
       operator: info_if_exists
       pass_message: "Not a HANA node"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl) - secondary site view
+  - case: secondary_site_hana2
+    input_file: secondary_site_hana2.txt
+    expect:
+      status: PASSED
+  - case: active_replication
+    input: |
+      ReplicationStatus : Active
+      ReplicationMode : SYNC
+      OperationMode : logreplay
+    expect:
+      status: PASSED
+      parsed:
+        replication_status: "Active"
+        replication_mode: "SYNC"

@@ -48,3 +48,39 @@ validation_logic:
     - key: alert_config
       operator: info_if_exists
       pass_message: "Alert config: ${alert_config}"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl), trimmed to the
+  # sections the parser consumes - fencing configured, alerts section
+  # present but empty (no NO_ALERTS marker)
+  - case: fencing_without_alert_marker
+    input: |
+      === ALERTS ===
+      === FENCING ===
+        * hana2-kubevirt-fence	(stonith:fence_kubevirt):	 Started hana-03
+    expect:
+      status: PASSED
+  - case: no_alerts_marker_warns
+    input: |
+      === ALERTS ===
+      NO_ALERTS
+      === FENCING ===
+        * hana2-kubevirt-fence	(stonith:fence_kubevirt):	 Started hana-03
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["No SAPHanaSR alerts configured"]
+  - case: alerts_and_fencing_pass
+    input: |
+      === ALERTS ===
+      Alerts: Alert: SAPHanaSR-alert (path=/usr/share/sap-hana-ha/SAPHanaSR-alert.py)
+      === FENCING ===
+        * hana2-kubevirt-fence	(stonith:fence_kubevirt):	 Started hana-03
+    expect:
+      status: PASSED
+  - case: no_fencing_at_all
+    input: |
+      === ALERTS ===
+      === FENCING ===
+    expect:
+      status: FAILED
+      message_contains: ["No STONITH/fencing configuration found"]

@@ -59,3 +59,31 @@ validation_logic:
       value: true
       severity: WARNING
       message: "A fence resource carries a literal passwd/password parameter - credentials in the CIB are readable on every node and end up in sosreports; prefer credential indirection"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: fencing_enabled
+    input: |
+        cluster-name=hana2_cluster
+        stonith-enabled=True
+        stonith-timeout=90
+        ---
+        * hana2-kubevirt-fence	(stonith:fence_kubevirt):	 Started hana-03
+    expect:
+      status: PASSED
+      parsed:
+        stonith_resource: "stonith:"
+  - case: stonith_disabled_for_testing
+    input: |
+        stonith-enabled=false
+    expect:
+      status: FAILED
+      message_contains: ["STONITH is disabled"]
+  - case: literal_passwd_in_fence_resource
+    input: |
+        stonith-enabled=true
+        Resource: fence_ipmi (class=stonith type=fence_ipmilan)
+        passwd=topsecret
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["literal passwd/password parameter"]

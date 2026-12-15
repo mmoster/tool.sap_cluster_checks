@@ -40,3 +40,20 @@ validation_logic:
       operator: exists
       value: true
       message: "No secondary/unpromoted node detected - no failover target"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: primary_and_secondary_sites
+    input: |
+      * Clone Set: cln_SAPHanaCon_S4D_HDB00 (promotable):
+        * Promoted: [ hana-03 ]
+        * Unpromoted: [ hana-04 ]
+    expect:
+      status: PASSED
+  - case: no_promoted_node
+    input: |
+      * Clone Set: cln_SAPHanaTop_S4D_HDB00:
+        * Started: [ hana-03 hana-04 ]
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No primary/promoted node detected"]

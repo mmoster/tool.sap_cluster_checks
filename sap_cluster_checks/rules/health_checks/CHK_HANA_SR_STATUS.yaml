@@ -43,3 +43,30 @@ validation_logic:
       operator: exists
       value: true
       message: "No HANA primary found - System Replication may not be active"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: primary_and_secondary_present
+    input: |
+        * Clone Set: cln_SAPHanaCon_S4D_HDB00 [rsc_SAPHanaCon_S4D_HDB00] (promotable):
+          * Promoted: [ hana-03 ]
+          * Unpromoted: [ hana-04 ]
+    expect:
+      status: PASSED
+      parsed:
+        hana_promoted: "Promoted: [ hana"
+  - case: no_promoted_fails
+    input: |
+        * Clone Set: cln_SAPHanaCon_S4D_HDB00 [rsc_SAPHanaCon_S4D_HDB00] (promotable):
+          * Started: [ hana-03 hana-04 ]
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No HANA primary found"]
+  - case: sr_error_fails
+    input: |
+        * Clone Set: cln_SAPHanaCon_S4D_HDB00:
+          * Masters: [ hana-03 ]
+        SFAIL on SITE2
+    expect:
+      status: FAILED
+      message_contains: ["reports errors"]

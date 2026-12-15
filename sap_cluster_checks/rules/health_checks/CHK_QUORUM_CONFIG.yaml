@@ -61,3 +61,24 @@ validation_logic:
     - key: qdevice
       operator: info_if_exists
       pass_message: "Quorum device (qdevice) configured"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: two_node_quorum
+    input: |
+      quorum {
+          provider: corosync_votequorum
+          two_node: 1
+      }
+    expect:
+      status: PASSED
+      parsed:
+        two_node: "two_node: 1"
+  - case: no_quorum_section
+    input: |
+      totem {
+          version: 2
+      }
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No quorum section found"]

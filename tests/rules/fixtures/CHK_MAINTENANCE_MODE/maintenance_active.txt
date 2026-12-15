@@ -1,0 +1,20 @@
+=== MAINTENANCE ===
+scope=crm_config name=maintenance-mode value=true
+=== NODE_MAINTENANCE ===
+  * hana2-kubevirt-fence	(stonith:fence_kubevirt):	 Started hana-03 (maintenance)
+  * rsc_vip_S4D_HDB00_primary	(ocf:heartbeat:IPaddr2):	 Started hana-03 (maintenance)
+  * Clone Set: cln_SAPHanaTop_S4D_HDB00 [rsc_SAPHanaTop_S4D_HDB00] (maintenance):
+    * rsc_SAPHanaTop_S4D_HDB00	(ocf:heartbeat:SAPHanaTopology):	 Started hana-03 (maintenance)
+    * rsc_SAPHanaTop_S4D_HDB00	(ocf:heartbeat:SAPHanaTopology):	 Started hana-04 (maintenance)
+  * Clone Set: cln_SAPHanaCon_S4D_HDB00 [rsc_SAPHanaCon_S4D_HDB00] (promotable, maintenance):
+    * rsc_SAPHanaCon_S4D_HDB00	(ocf:heartbeat:SAPHanaController):	 Promoted hana-03 (maintenance)
+    * rsc_SAPHanaCon_S4D_HDB00	(ocf:heartbeat:SAPHanaController):	 Unpromoted hana-04 (maintenance)
+  * Clone Set: cln_SAPHanaFil_S4D_HDB00 [rsc_SAPHanaFil_S4D_HDB00] (maintenance):
+    * rsc_SAPHanaFil_S4D_HDB00	(ocf:heartbeat:SAPHanaFilesystem):	 Started hana-03 (maintenance)
+    * rsc_SAPHanaFil_S4D_HDB00	(ocf:heartbeat:SAPHanaFilesystem):	 Started hana-04 (maintenance)
+=== CRM_MON ===
+Cluster Summary:
+  * Stack: corosync (Pacemaker is running)
+  * Current DC: hana-03 (version 2.1.9-1.2.el9_6-49aab9983) - partition with quorum
+  * Last updated: Mon Dec 14 07:15:28 2026 on hana-04
+  * Last change:  Mon Dec 14 07:14:30 2026 by root via root on hana-04

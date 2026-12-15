@@ -83,3 +83,33 @@ validation_logic:
     - key: watchdog_module
       operator: info_if_exists
       pass_message: "Watchdog module: ${watchdog_module}"
+acceptance:
+  # SBD clusters only (dispatched behind the sbd_fencing_in_use gate);
+  # realistic captured-shaped output - the hana2/ndc corpora do not
+  # use SBD fencing
+  - case: sbd_active_with_watchdog
+    input: |
+      === SBD_SERVICE ===
+      active
+      === SBD_CONFIG ===
+      SBD_DEVICE="/dev/mapper/sbd_disk"
+      SBD_WATCHDOG_DEV="/dev/watchdog"
+      === WATCHDOG ===
+      softdog                  16384  0
+    expect:
+      status: PASSED
+      parsed:
+        sbd_device: "/dev/mapper/sbd_disk"
+        watchdog_device: "/dev/watchdog"
+  - case: sbd_inactive_without_config
+    input: |
+      === SBD_SERVICE ===
+      sbd_inactive
+      === SBD_CONFIG ===
+      no_sbd_config
+      === WATCHDOG ===
+      no_watchdog_module
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["SBD fencing will not work"]

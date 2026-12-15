@@ -1,0 +1,26 @@
+HANA_INSTALLED
+SID=S4D
+INSTANCE=00
+SIDADM=s4dadm
+SIDADM_EXISTS=yes
+HANA_STATUS=HANA installed (SID=S4D, instance=00, user=s4dadm) - 3 processes running
+HANA_RUNNING=yes
+--- HDB_INFO_START ---
+USER          PID     PPID  %CPU        VSZ        RSS COMMAND
+s4dadm    3005050  3005049   3.0       4856       3584 /bin/sh /usr/sap/S4D/HDB00/HDB info
+s4dadm    3005132  3005050   0.0       7612       3584  \_ ps fx -U s4dadm -o user:8,pid:8,ppid:8,pcpu:5,vsz:10,rss:10,args
+s4dadm    3002882        1   0.5      23964      14232 /usr/lib/systemd/systemd --user
+s4dadm    3002884  3002882   0.0     177640      10240  \_ (sd-pam)
+s4dadm      20604        1   0.0     550460      39980 hdbrsutil  --start --port 30003 --volume 3 --volumesuffix mnt00001/hdb00003.00003 --identifier 1788945036
+s4dadm      19743        1   0.0     550392      39908 hdbrsutil  --start --port 30001 --volume 1 --volumesuffix mnt00001/hdb00001 --identifier 1788944944
+s4dadm      19210        1   0.0       8924       3060 sapstart pf=/usr/sap/S4D/SYS/profile/S4D_HDB00_hana-03
+s4dadm      19217    19210   0.0     440344      88196  \_ /usr/sap/S4D/HDB00/hana-03/trace/hdb.sapS4D_HDB00 -d -nw -f /usr/sap/S4D/HDB00/hana-03/daemon.ini pf=/usr/sap/S4D/SYS/profile/S4D_HDB00_hana-03
+s4dcrypt    19241    19217   0.9      97748      54504      \_ lss {Controller}
+s4dadm      19244    19217   5.2   11759336    8607624      \_ hdbnameserver
+s4dadm      20458    19217   1.4    1444380     229308      \_ hdbcompileserver
+s4dadm      20461    19217   1.5    5431536    4841336      \_ hdbpreprocessor
+s4dadm      20501    19217   6.1   15633276   12426560      \_ hdbindexserver -port 30003
+s4dadm      20504    19217   2.8    6749564    1868088      \_ hdbxsengine -port 30007
+s4dadm      21088    19217   1.4    2458752     496152      \_ hdbwebdispatcher
+s4dadm      18935        1   0.0     713904      75676 /usr/sap/S4D/HDB00/exe/sapstartsrv pf=/usr/sap/S4D/SYS/profile/S4D_HDB00_hana-03
+--- HDB_INFO_END ---

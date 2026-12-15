@@ -48,3 +48,19 @@ parser:
 validation_logic:
   scope: per_node
   custom_check: hadr_hooks_validation
+acceptance:
+  # Acceptance proves the GUARD contract of this custom check on a
+  # context-free engine: full validation needs prior-check results
+  # (CHK_HANA_INSTALLED, CHK_PACKAGE_CONSISTENCY) and is covered by
+  # tests/unit/test_engine_hadr_validation.py and the corpus replays.
+  - case: insufficient_output_skips
+    input: "unrelated output without section markers"
+    expect:
+      status: SKIPPED
+      message_contains: ["requires SSH/local access"]
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: full_capture_without_context_skips_on_missing_sid
+    input_file: full_capture_hana2.txt
+    expect:
+      status: SKIPPED
+      message_contains: ["SID not detected"]

@@ -61,3 +61,20 @@ validation_logic:
     - key: node_maintenance
       operator: info_if_exists
       pass_message: "Maintenance: ${node_maintenance}"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: no_maintenance
+    input: |
+      === MAINTENANCE ===
+      maintenance-mode=false
+      === NODE_MAINTENANCE ===
+      no_node_maintenance
+    expect:
+      status: PASSED
+  # Real captured output (corpus: hana2_cluster_maintenance.jsonl)
+  - case: cluster_in_maintenance
+    input_file: maintenance_active.txt
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["maintenance mode is ACTIVE"]

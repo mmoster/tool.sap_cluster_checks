@@ -16,7 +16,8 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Current state
 
-- 1475 tests green, coverage 91% (9643 statements); steps.py, engine.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- 1555 tests green, coverage 91% (9661 statements); steps.py, engine.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- Acceptance-in-YAML: all 31 rules carry spec + evidence (75 cases) executed by tests/rules/test_acceptance.py; the acceptance gate fails CI for enabled rules without cases; `sap-hc --describe <CHECK_ID>` renders them (reviewability design, docs/superpowers/specs/)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
 - Python >= 3.9; dependencies: PyYAML, fpdf2 (optional, PDF only)

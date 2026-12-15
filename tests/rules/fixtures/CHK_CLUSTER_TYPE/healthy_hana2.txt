@@ -1,0 +1,61 @@
+=== NODES ===
+2
+1 hana-03 member
+2 hana-04 member
+=== HANA_RESOURCES ===
+  * Clone Set: cln_SAPHanaTop_S4D_HDB00 [rsc_SAPHanaTop_S4D_HDB00]:
+  * Clone Set: cln_SAPHanaCon_S4D_HDB00 [rsc_SAPHanaCon_S4D_HDB00] (promotable):
+  * Clone Set: cln_SAPHanaFil_S4D_HDB00 [rsc_SAPHanaFil_S4D_HDB00]:
+=== CLONE_MAX ===
+    clone-max=2
+=== MAJORITY_MAKER ===
+none
+=== SR_TOPOLOGY_ATTR ===
+sr_topology_attr=ScaleUp
+=== HDBNSUTIL_SR_STATE ===
+sidadm_user=s4dadm
+
+System Replication State
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+online: true
+
+mode: primary
+operation mode: primary
+site id: 1
+site name: SITE1
+
+is source system: true
+is secondary/consumer system: false
+has secondaries/consumers attached: true
+is a takeover active: false
+is primary suspended: false
+
+Host Mappings:
+~~~~~~~~~~~~~~
+
+hana-03 -> [SITE2] hana-04
+hana-03 -> [SITE1] hana-03
+
+
+Site Mappings:
+~~~~~~~~~~~~~~
+SITE1 (primary/primary)
+    |---SITE2 (sync/logreplay)
+
+Tier of SITE1: 1
+Tier of SITE2: 2
+
+Replication mode of SITE1: primary
+Replication mode of SITE2: sync
+
+Operation mode of SITE1: primary
+Operation mode of SITE2: logreplay
+
+Mapping: SITE1 -> SITE2
+
+Hint based routing site: 
+done.
+=== HOSTS_PER_SITE ===
+site_SITE1_hosts=1
+site_SITE2_hosts=1

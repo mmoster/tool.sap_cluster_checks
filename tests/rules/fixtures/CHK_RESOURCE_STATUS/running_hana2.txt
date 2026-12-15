@@ -1,0 +1,22 @@
+Cluster Summary:
+  * Stack: corosync (Pacemaker is running)
+  * Current DC: hana-03 (version 2.1.9-1.2.el9_6-49aab9983) - partition with quorum
+  * Last updated: Fri Dec 11 14:45:43 2026 on hana-03
+  * Last change:  Fri Dec 11 14:45:33 2026 by root via root on hana-03
+  * 2 nodes configured
+  * 8 resource instances configured
+
+Node List:
+  * Online: [ hana-03 hana-04 ]
+
+Full List of Resources:
+  * hana2-kubevirt-fence	(stonith:fence_kubevirt):	 Started hana-03
+  * rsc_vip_S4D_HDB00_primary	(ocf:heartbeat:IPaddr2):	 Started hana-03
+  * Clone Set: cln_SAPHanaTop_S4D_HDB00 [rsc_SAPHanaTop_S4D_HDB00]:
+    * Started: [ hana-03 hana-04 ]
+  * Clone Set: cln_SAPHanaCon_S4D_HDB00 [rsc_SAPHanaCon_S4D_HDB00] (promotable):
+    * Promoted: [ hana-03 ]
+    * Unpromoted: [ hana-04 ]
+  * Clone Set: cln_SAPHanaFil_S4D_HDB00 [rsc_SAPHanaFil_S4D_HDB00]:
+    * Started: [ hana-03 hana-04 ]
+HANA_RESOURCE_STATE=running

@@ -101,3 +101,12 @@ validation_logic:
       operator: exists
       severity: WARNING
       message: "resource-discovery=never missing on the avoidance constraints - orphaned resource messages possible on the avoided node"
+acceptance:
+  # Real captured output (corpus: ndc_scaleout_cluster.jsonl)
+  - case: ndc_majority_maker_protected
+    input_file: ndc_majority_maker.txt
+    expect:
+      status: PASSED
+      parsed:
+        majority_maker_node: "ndc1hana03"
+        detection_method: "location_constraint"

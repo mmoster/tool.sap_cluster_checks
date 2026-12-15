@@ -93,3 +93,32 @@ validation_logic:
       operator: not_exists
       severity: WARNING
       message: "Unmanaged resources detected - some resources may not be under cluster control."
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: stable_cluster
+    input_file: stable_hana2.txt
+    expect:
+      status: PASSED
+  - case: recently_started_warns
+    input: |
+      === PACEMAKER_AGE ===
+      pacemaker_age_seconds=120
+      === CLUSTER_STATUS ===
+      Cluster Summary:
+        * Stack: corosync (Pacemaker is running)
+        * Current DC: hana-03 (version 2.1.9) - partition with quorum
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["less than 5 minutes"]
+  - case: no_dc_is_critical
+    input: |
+      === PACEMAKER_AGE ===
+      pacemaker_age_seconds=99999
+      === CLUSTER_STATUS ===
+      Cluster Summary:
+        * Stack: corosync - OFFLINE, no quorum
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["no DC"]

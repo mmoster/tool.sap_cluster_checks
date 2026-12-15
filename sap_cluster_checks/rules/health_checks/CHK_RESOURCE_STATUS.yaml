@@ -109,3 +109,17 @@ validation_logic:
     - key: resource_maintenance
       operator: info_if_exists
       pass_message: "HANA resource is in maintenance mode (maintenance meta attribute set)"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: hana_resources_running
+    input_file: running_hana2.txt
+    expect:
+      status: PASSED
+  - case: hana_resources_stopped
+    input: |
+        * Clone Set: cln_SAPHanaCon_S4D_HDB00 (promotable):
+          * Stopped: [ hana-03 hana-04 ]
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["SAP HANA resources are not running"]

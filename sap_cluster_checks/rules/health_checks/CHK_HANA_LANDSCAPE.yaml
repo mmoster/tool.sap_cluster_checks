@@ -113,3 +113,17 @@ validation_logic:
     - key: not_hana_node
       operator: info_if_exists
       pass_message: "Not a HANA node"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: healthy_landscape
+    input_file: hana2_landscape.txt
+    expect:
+      status: PASSED
+      parsed:
+        overall_status: "ok"
+        hana_topology: "Scale-Up"
+  - case: not_a_hana_node
+    input: "NOT_HANA_NODE"
+    expect:
+      status: PASSED
+      message_contains: ["Not a HANA node"]

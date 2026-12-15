@@ -79,3 +79,35 @@ validation_logic:
     - key: no_authkey
       operator: info_if_exists
       pass_message: "No corosync authkey - node membership is not authenticated"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: encrypted_hana2
+    input: |
+      === TOTEM_CRYPTO ===
+      totem.crypto_cipher (str) = aes256
+      totem.crypto_hash (str) = sha256
+      === AUTHKEY ===
+      authkey mode=400 owner=root size=256
+    expect:
+      status: PASSED
+      parsed:
+        crypto_cipher: "aes256"
+        crypto_hash: "sha256"
+        authkey_mode: "400"
+  - case: authkey_world_readable
+    input: |
+      === TOTEM_CRYPTO ===
+      totem.crypto_cipher (str) = aes256
+      totem.crypto_hash (str) = sha256
+      === AUTHKEY ===
+      authkey mode=644 owner=root size=256
+    expect:
+      status: FAILED
+      message_contains: ["readable by non-root"]
+  - case: no_crypto_config
+    input: |
+      === TOTEM_CRYPTO ===
+      no_crypto_config
+    expect:
+      status: FAILED
+      message_contains: ["Corosync crypto not configured"]

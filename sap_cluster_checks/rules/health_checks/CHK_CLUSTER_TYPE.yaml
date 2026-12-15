@@ -209,3 +209,23 @@ validation_logic:
   expectations: []
   # No expectations - this is informational
   # The engine will determine cluster type based on parsed values
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: healthy_scaleup_hana2
+    input_file: healthy_hana2.txt
+    expect:
+      status: PASSED
+      parsed:
+        node_count: "2"
+        clone_max: "2"
+        sr_topology_attr: "ScaleUp"
+      message_contains: ["Scale-Up configuration"]
+  - case: nodes_without_hana_resources
+    input: |
+      === NODES ===
+      3
+      === HANA_RESOURCES ===
+      (none)
+    expect:
+      status: PASSED
+      message_contains: ["no SAP HANA resources found"]

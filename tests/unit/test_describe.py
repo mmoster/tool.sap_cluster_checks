@@ -69,12 +69,16 @@ class TestAcceptanceRendering:
         assert "-> FAILED" in out
         assert "message contains" in out
 
-    def test_rule_without_acceptance_has_no_section(self, capsys):
-        # rules without cases (not yet migrated) must not render an
-        # empty section
-        assert run_describe(["CHK_CLUSTER_TYPE"], RULES_PATH) == 0
-        out = capsys.readouterr().out
-        assert "Acceptance cases" not in out
+    def test_every_rule_renders_its_acceptance(self, capsys):
+        # the acceptance gate is active: every enabled rule carries
+        # cases, and every detail render must show them
+        from pathlib import Path
+
+        for rule_file in sorted(Path(RULES_PATH).glob("CHK_*.yaml")):
+            capsys.readouterr()
+            assert run_describe([rule_file.stem], RULES_PATH) == 0
+            out = capsys.readouterr().out
+            assert "Acceptance cases" in out, f"{rule_file.stem} renders no acceptance section"
 
 
 class TestTopics:

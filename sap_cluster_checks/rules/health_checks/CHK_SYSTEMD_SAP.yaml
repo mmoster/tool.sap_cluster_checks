@@ -30,3 +30,19 @@ validation_logic:
       operator: exists
       value: true
       message: "SAP Host Agent may not be running"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl): sapinit is
+  # inactive, the SAP Host Agent service is active
+  - case: hostagent_active
+    input: |
+      inactive
+      active
+    expect:
+      status: PASSED
+  - case: hostagent_stopped
+    input: |
+      stopped
+      stopped
+    expect:
+      status: FAILED
+      message_contains: ["SAP Host Agent may not be running"]

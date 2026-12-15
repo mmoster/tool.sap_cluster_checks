@@ -67,3 +67,21 @@ validation_logic:
     - key: not_hana_node
       operator: info_if_exists
       pass_message: "Not a HANA node"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl)
+  - case: hana2_sp08
+    input: |
+      HDB version info:
+        version:             2.00.089.04.1784014755
+        branch:              fa/hana2sp08
+        machine config:      linuxx86_64
+        compile date:        2026-07-14 07:49:58
+    expect:
+      status: PASSED
+      parsed:
+        hana_version: "2.00.089.04"
+        hana_sp: "08"
+  - case: not_a_hana_node
+    input: "NOT_HANA_NODE"
+    expect:
+      status: PASSED

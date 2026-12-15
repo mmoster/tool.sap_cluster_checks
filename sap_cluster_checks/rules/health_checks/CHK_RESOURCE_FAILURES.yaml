@@ -36,3 +36,19 @@ validation_logic:
       operator: not_exists
       value: true
       message: "Failed resource actions detected - may need cleanup with: pcs resource cleanup"
+acceptance:
+  # Real captured output (corpus: hana2_cluster.jsonl) - clean history
+  - case: clean_history
+    input: |
+      Cluster Summary:
+        * 2 nodes configured
+      Migration Summary:
+    expect:
+      status: PASSED
+  - case: failed_actions_detected
+    input: |
+      Failed Actions:
+        * rsc_SAPHanaCon monitoring failed on hana-04
+    expect:
+      status: FAILED
+      message_contains: ["Failed resource actions"]
