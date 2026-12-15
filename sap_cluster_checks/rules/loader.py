@@ -1,0 +1,76 @@
+"""Rule loading: YAML files -> RuleDefinition objects.
+
+RulesLoadingMixin carries load_rules (CHK_*.yaml files; disabled and
+corrupt files are skipped with a log line, never fatal) and
+list_rules (the --list-rules summary). The loader is the only writer
+of engine.rules.
+"""
+
+import logging
+from typing import Dict, List
+
+import yaml
+
+from .models import RuleDefinition
+
+logger = logging.getLogger(__name__)
+
+
+class RulesLoadingMixin:
+    """Loads CHK_*.yaml rule files into RuleDefinition objects."""
+
+    def load_rules(self) -> List[RuleDefinition]:
+        """Load all CHK_*.yaml rule files."""
+        self.rules = []
+
+        if not self.rules_path.exists():
+            logger.warning("Rules path does not exist: %s", self.rules_path)
+            return self.rules
+
+        rule_files = sorted(self.rules_path.glob("CHK_*.yaml"))
+        logger.info("Found %d rule files in %s", len(rule_files), self.rules_path)
+
+        for rule_file in rule_files:
+            try:
+                with open(rule_file, "r", encoding="utf-8") as f:
+                    data = yaml.safe_load(f)
+
+                if not data or not data.get("enabled", True):
+                    logger.info("Skip %s (disabled)", rule_file.name)
+                    continue
+
+                rule = RuleDefinition(
+                    check_id=data.get("check_id", rule_file.stem),
+                    version=data.get("version"),
+                    severity=data.get("severity", "WARNING"),
+                    description=data.get("description", ""),
+                    enabled=data.get("enabled", True),
+                    optional=data.get("optional", False),
+                    hana_nodes_only=data.get("hana_nodes_only", False),
+                    skip_standby=data.get("skip_standby", False),
+                    source_definitions=data.get("source_definitions", {}),
+                    parser=data.get("parser", {}),
+                    validation_logic=data.get("validation_logic", {}),
+                    topology_filter=data.get("topology_filter"),
+                    workload_filter=data.get("workload_filter"),
+                    raw_yaml=data,
+                )
+                self.rules.append(rule)
+                logger.info("Load %s: %s", rule.check_id, rule.description)
+
+            except Exception as e:
+                logger.error("Failed to load %s: %s", rule_file.name, e)
+
+        return self.rules
+
+    def list_rules(self) -> List[Dict[str, str]]:
+        """Return a summary list of loaded rules."""
+        return [
+            {
+                "check_id": r.check_id,
+                "severity": r.severity,
+                "description": r.description,
+                "enabled": r.enabled,
+            }
+            for r in self.rules
+        ]
