@@ -16,6 +16,9 @@ from sap_cluster_checks.rules.engine import (
     Severity,
 )
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.handlers.hadr"
+
 RAW_OK = "=== GLOBAL_INI ===\n[system_replication]\nsite_id = 1\nsite_name = SITE1\n"
 
 

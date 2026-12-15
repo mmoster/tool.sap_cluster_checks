@@ -12,6 +12,9 @@ from sap_cluster_checks.rules.engine import (
     RuleDefinition,
 )
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.models"
+
 
 class TestCheckResult:
     def test_post_init_initializes_details(self):

@@ -7,6 +7,9 @@ import pytest
 from sap_cluster_checks.rules.dispatch import CheckDispatch, DispatchStep
 from sap_cluster_checks.rules.engine import RuleDefinition
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.dispatch"
+
 FIXTURES = Path(__file__).parent / "fixtures"
 TEST_MANIFEST = str(FIXTURES / "test_dispatch.yaml")
 
@@ -140,3 +143,27 @@ class TestValidateAgainstRules:
             RuleDefinition(check_id=cid) for cid in ["CHK_A", "CHK_B", "CHK_C", "CHK_D", "CHK_E"]
         ]
         assert dispatch.validate_against_rules(rules) == []
+
+
+class TestGateFromManifest:
+    """V6 (review plan): the gate written in the manifest reaches the
+    model. Without it a gated check (SBD watchdog) would run on every
+    cluster - before, only tests outside this file noticed."""
+
+    def test_shipped_manifest_gates_sbd_watchdog(self):
+        d = CheckDispatch()
+        assert d.load()
+        gates = {c.check_id: c.gate for ph in d.get_step("pacemaker").phases for c in ph.checks}
+        assert gates["CHK_SBD_WATCHDOG"] == "sbd_fencing_in_use"
+
+    def test_gate_is_read_and_absent_gate_is_none(self, tmp_path):
+        m = tmp_path / "dispatch.yaml"
+        m.write_text(
+            "steps:\n  s:\n    phases:\n      - name: p\n        checks:\n"
+            "          - check_id: CHK_A\n            gate: my_gate\n"
+            "          - check_id: CHK_B\n"
+        )
+        d = CheckDispatch(manifest_path=str(m))
+        assert d.load()
+        gates = {c.check_id: c.gate for c in d.get_step("s").phases[0].checks}
+        assert gates == {"CHK_A": "my_gate", "CHK_B": None}

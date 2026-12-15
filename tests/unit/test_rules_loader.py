@@ -14,6 +14,9 @@ from sap_cluster_checks.rules.engine import (
     get_rhel_major,
 )
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.loader"
+
 VALID_RULE = """\
 check_id: CHK_TEST_ONE
 description: A valid rule for loading tests

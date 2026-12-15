@@ -18,6 +18,9 @@ import pytest
 
 from sap_cluster_checks.rules.engine import RulesEngine
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.sosreport"
+
 
 def _make_sos_dir(base, name, marker):
     """Create a sosreport dir under base containing an id marker file."""

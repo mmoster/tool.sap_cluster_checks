@@ -10,6 +10,9 @@ from pathlib import Path
 
 from sap_cluster_checks.rules.engine import RulesEngine
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.handlers.hadr"
+
 
 def _create_extras_files(extras_dir: Path, files: dict):
     """Helper to create mock sos_extras files.

@@ -2,6 +2,9 @@
 
 from sap_cluster_checks.rules.engine import RulesEngine
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.execution"
+
 
 def _transform(cmd):
     """Helper: call _transform_pcs_for_cib on a fresh engine."""

@@ -8,7 +8,7 @@ THE shared versions; test files build closures (fake executors,
 redefinable methods) on top, exactly as before - only the boilerplate
 init is centralized.
 
-Sibling helpers (ssh_replay, test_engine_fallback constants) import
+Sibling helpers (ssh_replay, test_rules_sosreport_fallback constants) import
 natively through the pyproject pythonpath setting; no test manipulates
 sys.path.
 """

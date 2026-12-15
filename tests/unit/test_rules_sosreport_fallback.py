@@ -11,6 +11,9 @@ from sap_cluster_checks.rules.engine import (
     RulesEngine,
 )
 
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.sosreport"
+
 QUORUMTOOL_OUTPUT = """\
 Quorum information
 ------------------

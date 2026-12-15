@@ -20,7 +20,10 @@ from sap_cluster_checks.rules.engine import (
 
 # T8/T10 (review round 2): sibling import via the pyproject pythonpath -
 # the old sys.path.insert hack was never needed
-from test_engine_fallback import QUORUMTOOL_OUTPUT  # real captured shape
+from test_rules_sosreport_fallback import QUORUMTOOL_OUTPUT  # real captured shape
+
+# Module under review (test map: tests/unit/test_rules_module_map.py)
+MODULE_UNDER_TEST = "sap_cluster_checks.rules.scopes"
 
 
 def _engine_and_rule():
