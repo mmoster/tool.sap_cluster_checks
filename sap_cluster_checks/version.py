@@ -32,6 +32,9 @@ custom_check handler registry; SSH/SCP failure reasons are no longer
 truncated in diagnostics.
 v3.5.1 fixes two SOSreport discovery bugs: substring node matching
 (hana1 took hana10's report) and an unvalidated etc/hostname pass.
+v3.5.2 makes CHK_HANA_PROCESS_STATUS fail on stopped HANA processes,
+CRITICAL on the primary site, WARNING (missing redundancy) on the
+secondary.
 """
 
-__version__ = "3.5.1"
+__version__ = "3.5.2"

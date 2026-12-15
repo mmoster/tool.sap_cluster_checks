@@ -5,7 +5,7 @@
 > (tests/unit/test_docs_consistency.py) so this file cannot drift
 > silently. Full history: [CHANGELOG.md](CHANGELOG.md).
 
-**Current release:** v3.5.1 (2026-12-15)
+**Current release:** v3.5.2 (2026-12-15)
 
 ## What this is
 
@@ -16,7 +16,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Current state
 
-- 1595 tests green, coverage 93% (9715 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- 1601 tests green, coverage 93% (9715 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
 - Acceptance-in-YAML: all 31 rules carry spec + evidence (75 cases) executed by tests/rules/test_acceptance.py; the acceptance gate fails CI for enabled rules without cases; `sap-hc --describe <CHECK_ID>` renders them (reviewability design, docs/superpowers/specs/)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
@@ -59,6 +59,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 | Release | Date | Content |
 |---|---|---|
+| v3.5.2 | 2026-12-15 | CHK_HANA_PROCESS_STATUS v2.0: stopped HANA is CRITICAL on the primary site, WARNING (missing redundancy) on the secondary, CRITICAL when the role is undeterminable |
 | v3.5.1 | 2026-12-15 | SOSreport discovery: short-name node matching (hana1 no longer takes hana10's report), validated etc/hostname pass, honest debug messages |
 | v3.5.0 | 2026-12-15 | Engine split: eight focused rules/ modules behind the unchanged facade, custom_check handler registry; SSH/SCP failure reasons no longer truncated; coverage round 5 (93%) |
 | v3.4.0 | 2026-12-15 | Reviewability: acceptance cases in every rule YAML (75 cases, generic harness, gate-enforced), --describe renders them, doc-truth pins, coverage round 4 (91%, five modules at 100%) |

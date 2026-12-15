@@ -1,5 +1,29 @@
 # Changelog
 
+## v3.5.2 (2026-12-15)
+
+Patch release: CHK_HANA_PROCESS_STATUS now fails on a stopped HANA
+process, judged by the node's system replication site role.
+
+### Fixed
+
+- CHK_HANA_PROCESS_STATUS could never fail: match_mode any plus two
+  always-passing info expectations let a stopped (GRAY) hdbdaemon
+  pass, and optional: true downgraded any CRITICAL anyway (user
+  report). The rule (v2.0) now judges failed/stopped processes by the
+  node's site role, read from global.ini [system_replication] mode:
+  - primary site: CRITICAL - the database service is affected
+  - secondary site: WARNING - the primary still serves, but the
+    replication redundancy is missing (no failover target); the
+    administration should check the secondary
+  - role undeterminable (sosreport analysis, older recordings):
+    CRITICAL - downgraded only on positive secondary evidence
+  Processes in transition (YELLOW), a failed GetProcessList, and an
+  empty process list are WARNINGs; non-hdb processes such as
+  localsecurestore are covered; majority makers pass and standby
+  nodes stay skipped. Rule severity is now CRITICAL. Verified live:
+  the primary reports site mode primary, the secondary sync
+
 ## v3.5.1 (2026-12-15)
 
 Patch release: two SOSreport discovery bugs, both found while
