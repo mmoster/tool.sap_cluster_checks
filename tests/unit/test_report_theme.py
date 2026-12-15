@@ -57,6 +57,7 @@ def test_module_falls_back_when_fpdf2_is_missing():
 
 
 @NEEDS_PDF
+@NEEDS_PDFTOTEXT
 def test_two_line_header_for_long_cluster_names(tmp_path):
     # > 20 chars: the header grows and the cluster name moves to a
     # second line instead of overflowing the red bar
@@ -67,6 +68,7 @@ def test_two_line_header_for_long_cluster_names(tmp_path):
 
 
 @NEEDS_PDF
+@NEEDS_PDFTOTEXT
 def test_status_badge_with_explicit_coordinates(tmp_path):
     pdf = HealthCheckPDF(cluster_name="clu")
     pdf.add_page()
@@ -77,6 +79,7 @@ def test_status_badge_with_explicit_coordinates(tmp_path):
 
 
 @NEEDS_PDF
+@NEEDS_PDFTOTEXT
 def test_check_result_row_near_page_bottom_starts_a_fresh_page(tmp_path):
     pdf = HealthCheckPDF(cluster_name="clu")
     pdf.add_page()
@@ -88,6 +91,7 @@ def test_check_result_row_near_page_bottom_starts_a_fresh_page(tmp_path):
 
 
 @NEEDS_PDF
+@NEEDS_PDFTOTEXT
 def test_check_result_row_with_node_but_no_message(tmp_path):
     pdf = HealthCheckPDF(cluster_name="clu")
     pdf.add_page()
@@ -97,6 +101,7 @@ def test_check_result_row_with_node_but_no_message(tmp_path):
 
 
 @NEEDS_PDF
+@NEEDS_PDFTOTEXT
 def test_command_block_renders_description_and_every_line(tmp_path):
     pdf = HealthCheckPDF(cluster_name="clu")
     pdf.add_page()
@@ -108,6 +113,7 @@ def test_command_block_renders_description_and_every_line(tmp_path):
 
 
 @NEEDS_PDF
+@NEEDS_PDFTOTEXT
 def test_recommendation_box_priorities_and_commands(tmp_path):
     pdf = HealthCheckPDF(cluster_name="clu")
     pdf.add_page()

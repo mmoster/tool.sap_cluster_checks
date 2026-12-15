@@ -62,7 +62,12 @@ jobs:
           python-version: '3.14'
 
       - name: Install dependencies
-        run: pip install pytest pytest-cov pyyaml fpdf2 jsonschema
+        # poppler-utils: the theme render tests extract text with
+        # pdftotext; without it the coverage job would silently run a
+        # different (smaller) suite than the test matrix (T4 direction)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+          pip install pytest pytest-cov pyyaml fpdf2 jsonschema
 
       - name: Run unit tests with coverage
         run: >
