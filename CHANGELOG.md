@@ -1,5 +1,71 @@
 # Changelog
 
+## v3.4.0 (2026-12-15)
+
+The reviewability release: every health check carries its own
+acceptance cases inside its rule YAML, so a review reads one file -
+specification and evidence together - and CI proves the binding
+through a generic harness. The coverage last-mile round underneath
+closes at 91 percent with five modules at 100. 1329 tests at
+v3.3.1, 1555 now.
+
+### Added
+
+- Acceptance cases in the rule YAMLs: an optional `acceptance`
+  section per rule (schema-validated), each case with inline
+  `input` or an `input_file` reference and expected status,
+  severity, parsed subset, and message substrings. All 31 rules
+  carry 75 cases; inputs are real captured outputs from the three
+  replay corpora (large captures as fixture files under
+  tests/rules/fixtures/<CHECK_ID>/). tests/rules/test_acceptance.py
+  executes every case through the real loader, parser, and
+  validation logic with a stubbed executor. The acceptance gate is
+  active: an enabled rule without cases fails CI (design:
+  docs/superpowers/specs/2026-12-15-reviewability-design.md)
+- `sap-hc --describe <CHECK_ID>` renders the acceptance cases with
+  their expected outcomes, so specification and evidence are
+  visible by running the tool itself - no repository access needed
+  to review a rule
+- Documentation truth pins: the check inventory table in
+  docs/EXTENDING_HEALTH_CHECKS.md (which listed 22 of 31 checks
+  with stale descriptions) is pinned in CI against the rule YAMLs -
+  count, severities, and descriptions
+- STATUS.md: the CI-pinned orientation file for AI tools and
+  contributors (architecture map, conventions, coverage backlog)
+- AI attribution policy (CONTRIBUTING.md): AI-assisted work carries
+  an `Assisted-by: <tool>` trailer instead of Co-Authored-By -
+  provenance without authorship claims
+
+### Fixed
+
+- The report generator's standalone epilog documented
+  'python report_generator.py', which breaks on the module's
+  relative imports. The working invocation is
+  'python -m sap_cluster_checks.report_generator'; the __main__
+  block moved into a testable main(argv=None) and a subprocess
+  smoke test pins the invocation
+- executor.is_secret_key crashed with AttributeError on non-string
+  keys: key.strip() failed before the except TypeError written for
+  it could fire. An isinstance guard makes the contract honest:
+  non-strings are never secret keys
+- Coverage round 4 closes the documented last-mile list:
+  rules/engine.py, executor.py, lib/next_steps.py,
+  lib/hana_status.py, and report/theme.py at 100 percent,
+  report_generator.py at 99 (only its __main__ guard, like cli.py).
+  Total coverage 88 to 91 percent with 146 tests added: sosreport
+  read/run edges and the collect chain, scope dispatch (cluster
+  retry, any_node, all_nodes_equal mismatch categorization), HADR
+  guard branches and the findings summary, rule loading edges, the
+  recording mode, ssh/scp/ansible error boundaries, real-render
+  theme tests asserting on extracted PDF text, and scenario advice
+  branches
+
+### CI
+
+- The coverage job installs poppler-utils so it runs the identical
+  suite as the test matrix (the theme render tests extract text
+  with pdftotext; without it the jobs silently diverged)
+
 ## v3.3.1 (2026-12-14)
 
 Patch release: the '--describe --update' double-flag form is

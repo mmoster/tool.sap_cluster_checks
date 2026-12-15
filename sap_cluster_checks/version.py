@@ -20,6 +20,12 @@ admin-invoked upgrade path, and the maintenance-mode parser gap
 fixed that the live lab-cluster test exposed.
 v3.3.1 tolerates the '--describe --update' double-flag form: describe
 documents, never acts.
+v3.4.0 is the reviewability release: acceptance cases live in the
+rule YAMLs (spec + evidence in one file, executed by a generic
+harness, gate-enforced, rendered by --describe), the check inventory
+docs are pinned against the rules, and the coverage last-mile round
+closes at 91 percent with engine.py, executor.py, next_steps.py,
+hana_status.py, and theme.py fully covered.
 """
 
-__version__ = "3.3.1"
+__version__ = "3.4.0"

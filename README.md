@@ -31,7 +31,7 @@ To pin a specific release instead of main, use a release wheel (the version
 must match the current release - CI pins this URL against version.py):
 
 ```bash
-pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/download/v3.3.1/sap_cluster_checks-3.3.1-py3-none-any.whl"
+pipx install "sap-cluster-checks[pdf] @ https://github.com/mmoster/tool.sap_cluster_checks/releases/download/v3.4.0/sap_cluster_checks-3.4.0-py3-none-any.whl"
 ```
 
 Requirements: RHEL for SAP Solutions 8.x/9.x/10.x, Python 3.9+, PyYAML;
