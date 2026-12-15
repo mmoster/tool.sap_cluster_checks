@@ -123,13 +123,16 @@ class SOSReportDiscoveryMixin:
                     sosreports[hostname] = item_path
                     print(f"  Found: {hostname} -> {item}")
 
-        # Also check for extracted sosreports by reading etc/hostname
+        # Also check for extracted sosreports by reading etc/hostname.
+        # Same shared resolver as above: this loop used to read the file
+        # raw - bypassing the S4 plausibility check (remote-controlled
+        # content became a config key unvalidated) and crashing the
+        # whole discovery on an unreadable etc/hostname
         for item in os.listdir(self.sosreport_dir):
             item_path = os.path.join(self.sosreport_dir, item)
             hostname_file = os.path.join(item_path, "etc/hostname")
             if os.path.isdir(item_path) and os.path.exists(hostname_file):
-                with open(hostname_file, "r", encoding="utf-8") as f:
-                    hostname = f.read().strip().split(".")[0]  # Get short hostname
+                hostname = self._resolve_sosreport_hostname(item_path, item)
                 if hostname and hostname not in sosreports:
                     sosreports[hostname] = item_path
                     print(f"  Found: {hostname} -> {item}")
@@ -369,7 +372,7 @@ class SOSReportDiscoveryMixin:
                 if match:
                     return match.group(1)
             except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("brokering seed-host hostname failed: %s", e)
+                logger.debug("corosync.conf cluster-name read failed: %s", e)
         # Try pcs status output
         pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
         if pcs_status.exists():
@@ -379,7 +382,7 @@ class SOSReportDiscoveryMixin:
                 if match:
                     return match.group(1)
             except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("hostname alias probe failed: %s", e)
+                logger.debug("pcs status cluster-name read failed: %s", e)
         # Try crm_mon output
         crm_mon = sos_path / "sos_commands/pacemaker/crm_mon_-1"
         if crm_mon.exists():
@@ -390,7 +393,7 @@ class SOSReportDiscoveryMixin:
                 if match:
                     return match.group(1)
             except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("hostname alias probe failed: %s", e)
+                logger.debug("crm_mon cluster-name read failed: %s", e)
         return None
 
     def get_cluster_nodes_from_sosreport(self, sosreport_path: str) -> List[str]:
@@ -693,7 +696,7 @@ class SOSReportDiscoveryMixin:
                     if site_names:
                         config["sites"] = site_names
                 except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("parsing SR site names failed: %s", e)
+                    logger.debug("parsing CIB site attributes failed: %s", e)
         # Set site1_name/site2_name from sites list
         sites = config.get("sites", [])
         if len(sites) >= 1 and not config.get("site1_name"):
@@ -804,9 +807,14 @@ class SOSReportDiscoveryMixin:
                                 cluster_node
                             )
                 else:
-                    # Try partial match (hostname might be short vs FQDN)
+                    # Short name vs FQDN ('hana-04' vs 'hana-04.example.com'):
+                    # compare the first DNS label. A substring test matched
+                    # 'hana1' to 'hana10' and handed one node another
+                    # node's sosreport (the C7/A3 class, fixed in the engine
+                    # resolver but missed here)
+                    node_short = cluster_node.split(".")[0]
                     for sos_hostname, sos_path_match in available_sosreports.items():
-                        if cluster_node in sos_hostname or sos_hostname in cluster_node:
+                        if sos_hostname.split(".")[0] == node_short:
                             discovered[cluster_node] = sos_path_match
                             # Add to cluster nodes list
                             if cluster_name and cluster_name in self.config.clusters:
@@ -866,8 +874,9 @@ class SOSReportDiscoveryMixin:
                         cib_nodes = parser.get_nodes()
                         if cib_nodes.get("success") and cib_nodes.get("nodes"):
                             expected_nodes = cib_nodes["nodes"]
-                except Exception:
-                    pass  # Fall back to corosync.conf nodes
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    # fall back to the corosync.conf nodes
+                    logger.debug("cib.xml node list for cluster matching failed: %s", e)
 
                 for hostname, sos_path in list(unassigned.items()):
                     # Check if hostname exactly matches any expected node
