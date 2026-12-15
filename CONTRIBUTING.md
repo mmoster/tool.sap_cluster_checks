@@ -125,6 +125,27 @@ reviewed, understood, and owned by a human maintainer before it is merged
 (see the [SAP LinuxLab submission criteria]). Unreviewed generated code
 will not be accepted.
 
+## AI attribution
+
+Why no `Co-Authored-By`: that trailer asserts authorship, and authorship
+is what the sign-off certifies. Every commit is signed by a human who
+reviewed, understood, and owns the change (see the human review policy
+above). An AI can neither hold copyright nor certify the origin of the
+work, so crediting it as a co-author would blur exactly the provenance
+the sign-off establishes.
+
+When AI tools produced part or all of a change, make that visible with
+an informational trailer instead:
+
+```
+Assisted-by: <tool or model>
+```
+
+The trailer documents tool involvement without asserting authorship:
+the human committer remains the sole author, and the trailer is
+provenance, not credit. This is the Red Hat convention for AI-assisted
+contributions.
+
 ## Supported platforms
 
 This tool targets **Red Hat Enterprise Linux for SAP Solutions 8.x, 9.x,

@@ -24,6 +24,6 @@
 
 ## Conventions
 - All communication, documentation, and commit messages are in English
-- Commit messages: do NOT add Co-Authored-By lines
+- Commit messages: do NOT add Co-Authored-By lines. When AI produced part or all of the change, append an `Assisted-by: <tool>` trailer instead (see CONTRIBUTING.md "AI attribution")
 - Use standard hyphens (`-`) in markdown and text. Never use em-dashes or en-dashes.
 - Always add new tests when adding or changing functionality (engine operators, validation logic, etc.)

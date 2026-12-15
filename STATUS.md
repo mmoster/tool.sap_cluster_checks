@@ -59,7 +59,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Conventions and guards (read before changing code)
 
-- English everywhere; standard hyphens only (no em/en-dashes); commit messages imperative, no Co-Authored-By
+- English everywhere; standard hyphens only (no em/en-dashes); commit messages imperative, no Co-Authored-By - AI-assisted work carries an `Assisted-by: <tool>` trailer instead (CONTRIBUTING.md "AI attribution")
 - Three-stream contract (CONTRIBUTING.md): stdout = report flow; stderr via `logging` = diagnostics (`-v` INFO, `-vv`/`--debug` DEBUG); plain stderr = CLI validation errors. Never gate diagnostics behind `if debug:` prints
 - `--describe` only documents; `--update` is the only code path that changes a deployment; updates are manual by design (no network during health check runs)
 - Every functional change ships with tests. Offline patterns: stub-driven flows (`tests/unit/conftest.py` mini-host), corpus replay (`tests/unit/ssh_replay.py` + `tests/fixtures/ssh_replay/*.jsonl`: `hana2_cluster` healthy, `hana2_cluster_maintenance`, `ndc_scaleout`)
