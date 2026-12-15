@@ -16,7 +16,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Current state
 
-- 1555 tests green, coverage 91% (9719 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- 1579 tests green, coverage 93% (9715 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
 - Acceptance-in-YAML: all 31 rules carry spec + evidence (75 cases) executed by tests/rules/test_acceptance.py; the acceptance gate fails CI for enabled rules without cases; `sap-hc --describe <CHECK_ID>` renders them (reviewability design, docs/superpowers/specs/)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
@@ -81,13 +81,15 @@ Coverage below 90% with reasons (as of this release):
 | Module | Coverage | Why |
 |---|---|---|
 | `access/discover_access.py` | ~38% | Expected: live-SSH/interactive paths are offline-untestable; corpus covers the hosts path |
-| `report/sections.py` | 85% | PDF section render branches (failure-condition blocks the all-pass fixture never enters) |
-| `lib/install_status.py` | 85% | Install-probe chain branches |
-| `lib/cluster_config.py` | 85% | Config parse branches |
 | `lib/menu.py` | 83% | Interactive menu paths (TTY-driven) |
 | `lib/update.py` | 81% | `--update` deployment-changing paths (live-verified on a9, offline-untestable) |
 | `lib/interactive.py` | 87% | Interactive startup/scan paths (TTY-driven) |
-| `access/sosreport_discovery.py` | 87% | Discovery branches over archive layouts |
+| `access/sosreport_discovery.py` | 87% | Discovery branches over archive layouts (offline-testable; next candidate) |
+| `lib/cluster_report.py` | 89% | Report data-model edge branches |
+
+Coverage round 5 (2026-12-15, after v3.4.0): report/sections.py
+85->96%, lib/cluster_config.py 85->100% (a dead ImportError guard
+removed), lib/install_status.py 85->98%; total 91->93%.
 
 Coverage round 4 (2026-12-15) closed the previous last-mile list:
 engine.py 85->100%, executor.py 78->100%, theme.py 72->100%,
