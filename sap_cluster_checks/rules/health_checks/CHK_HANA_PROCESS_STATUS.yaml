@@ -4,8 +4,35 @@
 # Each HANA process reports GREEN (ok), YELLOW (starting/stopping),
 # RED (failed), or GRAY (not running).
 #
+# Verdicts depend on the node's system replication site role (v2.0):
+#   - PRIMARY site: HANA processes must run. RED/GRAY is CRITICAL -
+#     the database service itself is affected.
+#   - SECONDARY site: the primary still serves, but the replication
+#     redundancy is missing - no failover target. RED/GRAY is a
+#     WARNING for the administration to check (between failure and
+#     needs-attention).
+#   - Role undeterminable (no global.ini [system_replication] mode,
+#     sosreport analysis, recordings predating v2.0): CRITICAL - a
+#     stopped process is only downgraded on POSITIVE secondary
+#     evidence (fail closed).
+# YELLOW is a transition (WARNING). A failed GetProcessList or an
+# empty process list means the state is undeterminable (WARNING).
+# Majority makers report NOT_HANA_NODE and pass; standby nodes are
+# skipped (skip_standby) because a stopped HANA is expected there.
+#
+# Role source: global.ini [system_replication] mode of the node's
+# site - 'primary' vs 'sync'/'syncmem'/'async'. Site-level (shared per
+# site, so scale-out workers carry their site's role) and readable
+# while HANA is stopped. The live command marks stopped process lines
+# '(secondary site)' only when the role is positively secondary.
+#
+# v1.0 could never fail: match_mode any plus always-passing info
+# expectations let a stopped hdbdaemon pass, and optional: true
+# downgraded any CRITICAL anyway (user report, 2026-12-15).
+#
 # Sources:
-#   - SOSreport: sos_commands/saphana/{SID}_{NR}_status
+#   - SOSreport: sos_commands/saphana/{SID}_{NR}_status (no role ->
+#     fail closed)
 #   - Live: "sapcontrol -nr <NR> -function GetProcessList" as sidadm
 #
 # Prerequisite (sosreport): requires the 'saphana' sos plugin.
@@ -14,14 +41,14 @@
 # To include it explicitly: sos report -o saphana
 #
 check_id: CHK_HANA_PROCESS_STATUS
-version: "1.0"
-severity: WARNING
-optional: true
+version: "2.0"
+severity: CRITICAL
 skip_standby: true
 description: SAP HANA process health status
 remediation: >-
   Inspect failed HANA processes with 'sapcontrol -nr <NN> -function GetProcessList' and
-  the HANA trace files; restart via the cluster, not manually.
+  the HANA trace files; restart via the cluster, not manually. A stopped secondary
+  leaves the primary without a failover target - restore it promptly.
 enabled: true
 
 source_definitions:
@@ -32,15 +59,22 @@ source_definitions:
       SIDADM=$(echo "$SID" | tr '[:upper:]' '[:lower:]')adm
       if id "$SIDADM" >/dev/null 2>&1; then
         OUTPUT=$(su - "$SIDADM" -c "sapcontrol -nr $INST -function GetProcessList" 2>/dev/null)
-        echo "$OUTPUT"
+        # Site role from global.ini [system_replication] mode
+        GINI="/usr/sap/$SID/SYS/global/hdb/custom/config/global.ini"
+        SRMODE=$(awk -F= '/^\[system_replication\]/{f=1;next} /^\[/{f=0} f && $1 ~ /^[ \t]*mode[ \t]*$/ {gsub(/[ \t]/,"",$2); print $2; exit}' "$GINI" 2>/dev/null)
+        echo "SR_SITE_MODE=${SRMODE:-unknown}"
+        case "$SRMODE" in
+          sync|syncmem|async)
+            # positively secondary: mark stopped processes - the
+            # primary serves, the redundancy is what is missing
+            echo "$OUTPUT" | sed -E 's/,[[:space:]]*(RED|GRAY)[[:space:]]*,/, \1 (secondary site),/' ;;
+          *)
+            echo "$OUTPUT" ;;
+        esac
         # Emit summary for parser
         TOTAL=$(echo "$OUTPUT" | grep -cE 'GREEN|YELLOW|RED|GRAY')
         GREEN=$(echo "$OUTPUT" | grep -c 'GREEN')
         echo "PROCESS_SUMMARY=${GREEN}/${TOTAL} processes GREEN"
-        if echo "$OUTPUT" | grep -qE ',\s*(YELLOW|RED|GRAY)\s*,'; then
-          PROBLEM=$(echo "$OUTPUT" | grep -E ',\s*(YELLOW|RED|GRAY)\s*,' | head -1 | sed 's/,\s*/|/g')
-          echo "PROCESS_PROBLEM=$PROBLEM"
-        fi
       else
         echo "NOT_HANA_NODE"
       fi
@@ -53,22 +87,36 @@ parser:
   type: regex
   multiline: true
   search_patterns:
-    # sapcontrol returned OK
+    # sapcontrol answered OK or FAIL
     - name: getprocesslist
       regex: "GetProcessList\\s+(OK|FAIL)"
       group: 1
-    # Any process in non-healthy state (from raw CSV)
-    - name: process_problem
-      regex: "(hdb\\w+),\\s*[^,]+,\\s*(YELLOW|RED|GRAY)"
+    # Process failed or not running on a primary or role-undetermined
+    # node (name, description, dispstatus) - any process, not only hdb*
+    - name: process_stopped
+      regex: "(\\w+),\\s*[^,\\n]+,\\s*(RED|GRAY)\\s*,"
       group: 0
-    # Confirm at least one healthy process exists
-    - name: process_green
-      regex: "(hdb\\w+),\\s*[^,]+,\\s*GREEN"
+    # Process failed or not running on a positively secondary node
+    - name: process_stopped_secondary
+      regex: "(\\w+),\\s*[^,\\n]+,\\s*(RED|GRAY) \\(secondary site\\),"
       group: 0
+    # Process in transition (starting/stopping)
+    - name: process_degraded
+      regex: "(\\w+),\\s*[^,\\n]+,\\s*YELLOW\\s*,"
+      group: 0
+    # Site role reported by the live command
+    - name: sr_site_mode
+      regex: "SR_SITE_MODE=(\\S+)"
+      group: 1
     # Summary from live_cmd
     - name: process_summary
       regex: "PROCESS_SUMMARY=(.*)"
       group: 1
+    # Live summary reporting zero processes at all (sapstartsrv down,
+    # empty answer) - undeterminable, not healthy
+    - name: no_processes
+      regex: "PROCESS_SUMMARY=0/0 "
+      group: 0
     # Not a HANA node
     - name: not_hana_node
       regex: "(NOT_HANA_NODE)"
@@ -76,40 +124,85 @@ parser:
 
 validation_logic:
   scope: node
-  match_mode: any
+  match_mode: all
   expectations:
-    - key: process_problem
+    - key: process_stopped
       operator: not_exists
-      message: "HANA process not healthy - check sapcontrol GetProcessList"
-    - key: process_green
-      operator: exists
-      value: true
-      message: "No healthy HANA processes found"
+      severity: CRITICAL
+      message: "HANA process failed or stopped (${process_stopped}) on the primary site or a node with undeterminable site role - the database service is affected"
+    - key: process_stopped_secondary
+      operator: not_exists
+      severity: WARNING
+      message: "HANA on the secondary site is not running (${process_stopped_secondary}) - the primary still serves, but the replication redundancy is missing (no failover target); have the administration check the secondary"
+    - key: process_degraded
+      operator: not_exists
+      severity: WARNING
+      message: "HANA process in transition (${process_degraded}) - re-check once HANA has finished starting or stopping"
+    - key: getprocesslist
+      operator: in_if_exists
+      value: ["OK"]
+      severity: WARNING
+      message: "sapcontrol GetProcessList failed - HANA process state undeterminable"
+    - key: no_processes
+      operator: not_exists
+      severity: WARNING
+      message: "sapcontrol reported no HANA processes - check sapstartsrv and the HANA instance"
     - key: process_summary
       operator: info_if_exists
-      pass_message: "${process_summary}"
+      pass_message: "${process_summary} (site mode: ${sr_site_mode})"
     - key: not_hana_node
       operator: info_if_exists
       pass_message: "Not a HANA node"
+
 acceptance:
-  # Real captured output (corpus: hana2_cluster.jsonl)
-  - case: all_green
+  # Real captured output (corpus: hana2_cluster.jsonl); the site-mode
+  # line as hana-03 reports it live (global.ini mode = primary)
+  - case: all_green_primary
     input: |
+      SR_SITE_MODE=primary
       11.12.2026 14:45:52
       GetProcessList
       OK
       name, description, dispstatus, textstatus, starttime, elapsedtime, pid
       hdbdaemon, HDB Daemon, GREEN, Running, 2026 11 30 07:43:42, 271:02:10, 3529877
+      localsecurestore, Local Secure Store, GREEN, Running, 2026 11 30 07:43:43, 271:02:09, 3529901
       PROCESS_SUMMARY=8/8 processes GREEN
     expect:
       status: PASSED
       parsed:
-        process_summary: "8/8 processes GREEN"
-  # Real captured output (corpus: ndc_scaleout_cluster.jsonl) - stopped
-  # daemon. NOTE: match_mode any + info_if_exists fallbacks mean the
-  # check still PASSES; the problem stays visible in the parsed values
-  # and the report details.
-  - case: stopped_daemon_reports_problem
+        sr_site_mode: "primary"
+      message_contains: ["8/8 processes GREEN (site mode: primary)"]
+  - case: stopped_daemon_on_primary_is_critical
+    input: |
+      SR_SITE_MODE=primary
+      GetProcessList
+      OK
+      name, description, dispstatus, textstatus, starttime, elapsedtime, pid
+      hdbdaemon, HDB Daemon, GRAY, Stopped, , , 1356220
+      PROCESS_SUMMARY=0/1 processes GREEN
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["primary site", "hdbdaemon"]
+  # hana-04 is a secondary (global.ini mode = sync): the live command
+  # marks the stopped line - missing redundancy, not a service outage
+  - case: stopped_daemon_on_secondary_is_missing_redundancy
+    input: |
+      SR_SITE_MODE=sync
+      GetProcessList
+      OK
+      name, description, dispstatus, textstatus, starttime, elapsedtime, pid
+      hdbdaemon, HDB Daemon, GRAY (secondary site), Stopped, , , 1356220
+      PROCESS_SUMMARY=0/1 processes GREEN
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["secondary site is not running", "redundancy is missing"]
+      not_message_contains: ["database service is affected"]
+  # Real captured output (corpus: ndc_scaleout_cluster.jsonl), recorded
+  # before v2.0 - no site-mode line, so the role is undeterminable and
+  # the stopped daemon stays CRITICAL (fail closed)
+  - case: stopped_daemon_with_unknown_role_fails_closed
     input: |
       09.12.2026 16:00:08
       GetProcessList
@@ -119,6 +212,47 @@ acceptance:
       PROCESS_SUMMARY=0/1 processes GREEN
       PROCESS_PROBLEM=hdbdaemon|HDB Daemon|GRAY|Stopped|||1356220
     expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["undeterminable site role"]
+  - case: failed_non_hdb_process_is_critical
+    input: |
+      SR_SITE_MODE=primary
+      GetProcessList
+      OK
+      name, description, dispstatus, textstatus, starttime, elapsedtime, pid
+      hdbdaemon, HDB Daemon, GREEN, Running, 2026 11 30 07:43:42, 271:02:10, 3529877
+      localsecurestore, Local Secure Store, RED, Stopped, , , 3529901
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["localsecurestore"]
+  - case: starting_process_warns
+    input: |
+      SR_SITE_MODE=primary
+      GetProcessList
+      OK
+      name, description, dispstatus, textstatus, starttime, elapsedtime, pid
+      hdbdaemon, HDB Daemon, GREEN, Running, 2026 11 30 07:43:42, 0:00:10, 3529877
+      hdbindexserver, HDB Indexserver-S4D, YELLOW, Initializing, 2026 11 30 07:44:07, 0:00:05, 3530593
+      PROCESS_SUMMARY=1/2 processes GREEN
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["in transition", "hdbindexserver"]
+  - case: getprocesslist_fail_warns
+    input: |
+      SR_SITE_MODE=sync
+      GetProcessList
+      FAIL: NIECONN_REFUSED (Connection refused), NiRawConnect failed in plugin_fopen()
+      PROCESS_SUMMARY=0/0 processes GREEN
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["GetProcessList failed", "reported no HANA processes"]
+  # Majority maker / app server node
+  - case: not_a_hana_node
+    input: "NOT_HANA_NODE"
+    expect:
       status: PASSED
-      parsed:
-        process_problem: "hdbdaemon, HDB Daemon, GRAY"
+      message_contains: ["Not a HANA node"]
