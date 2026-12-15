@@ -194,7 +194,7 @@
         },
         "custom_check": {
           "enum": ["clone_max_validation", "hadr_hooks_validation"],
-          "description": "Name of a dedicated validation method in rules/engine.py, used when expectations cannot express the check. New custom checks must be added to the engine and here together."
+          "description": "Name of a registered custom_check handler (rules/handlers/), used when expectations cannot express the check. New custom checks are a new handler module plus a registry entry plus this enum - nothing in the execution path changes."
         },
         "compare_keys": {
           "type": "array",

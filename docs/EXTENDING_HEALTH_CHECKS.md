@@ -195,7 +195,7 @@ Run the tool and check that your new check appears. The dispatch manifest is val
 
 ## How to Update an Existing Health Check
 
-All modifications to existing checks are done by editing the corresponding `CHK_*.yaml` file. No Python changes are needed unless the check uses `custom_check`.
+All modifications to existing checks are done by editing the corresponding `CHK_*.yaml` file. No Python changes are needed unless the check uses `custom_check` (registered in `rules/handlers/`).
 
 ### Change Severity
 

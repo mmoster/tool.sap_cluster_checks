@@ -16,7 +16,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Current state
 
-- 1555 tests green, coverage 91% (9661 statements); steps.py, engine.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- 1555 tests green, coverage 91% (9719 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
 - Acceptance-in-YAML: all 31 rules carry spec + evidence (75 cases) executed by tests/rules/test_acceptance.py; the acceptance gate fails CI for enabled rules without cases; `sap-hc --describe <CHECK_ID>` renders them (reviewability design, docs/superpowers/specs/)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
@@ -41,7 +41,13 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 | `access/sosreport_ops.py` | `-F` / `-R` sosreport collection workflows |
 | `access/config_display.py` | `--show-config`, `-E` ansible export, `-D` |
 | `access/archive_safety.py` | Archive validation before extraction (sosreports are untrusted input) |
-| `rules/engine.py` | `RuleDefinition`, `RulesEngine` (load, execute, data-source info, CIB resource summary) |
+| `rules/models.py` | Data model (CheckStatus, Severity, CheckResult, RuleDefinition, get_rhel_major); engine.py re-exports |
+| `rules/engine.py` | `RulesEngine` facade + core run state (access config, method recording, summary, CIB resources config). Composed from the mixins below |
+| `rules/loader.py` | `RulesLoadingMixin`: CHK_*.yaml -> RuleDefinition (disabled/corrupt files skip with a log) |
+| `rules/execution.py` | `ExecutionMixin`: preflight probing, pcs/-f cib.xml transform, command execution, parsing, expectation evaluation, the per-node run with live-to-archive fallback |
+| `rules/sosreport.py` | `SosreportMixin`: node-dir resolution (token boundary), sos_cmd runner, file readers, the collect chain (sos_path -> sos_cmd -> alternates) |
+| `rules/scopes.py` | `ScopesMixin`: `run_check` scope dispatch (per_node, cluster retry/degraded failover, any_node, all_nodes_equal), topology/workload filters |
+| `rules/handlers/` | custom_check registry: `resolve_handler` dispatches detection/clone_max/hadr; a new mechanism is a module + registry entry + schema enum |
 | `rules/dispatch.py` | `rules/check_dispatch.yaml` manifest model (steps, phases, gates) |
 | `rules/operators.py` | Expectation operators |
 | `rules/health_checks/*.yaml` | The 31 rule definitions; schema: `schema/rule.schema.json` (`additionalProperties: false`, optional `remediation` field) |
