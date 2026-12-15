@@ -8,11 +8,11 @@ This module contains functions for:
 """
 
 import os
-import re
 from pathlib import Path
 
 import yaml
 
+from ..access.sosreport_discovery import read_cluster_name_from_sosreport
 from .utils import scan_for_resources, extract_sosreports_parallel
 from .installation import print_guide, print_suggestions
 import logging
@@ -74,31 +74,9 @@ def _show_suggest_tips(config_path: Path):
     print_suggestions(step, rhel_major)
 
 
-def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
-    """Extract a cluster name from a sosreport's corosync.conf or pcs status output."""
-    sos_path = Path(sosreport_path)
-
-    # Try corosync.conf first
-    corosync_conf = sos_path / "etc/corosync/corosync.conf"
-    if corosync_conf.exists():
-        try:
-            content = corosync_conf.read_text()
-            match = re.search(r"cluster_name:\s*(\S+)", content)
-            if match:
-                return match.group(1)
-        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-            logger.debug("corosync.conf cluster-name read failed: %s", e)
-    # Try pcs status output
-    pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
-    if pcs_status.exists():
-        try:
-            content = pcs_status.read_text()
-            match = re.search(r"Cluster name:\s*(\S+)", content)
-            if match:
-                return match.group(1)
-        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-            logger.debug("pcs status cluster-name read failed: %s", e)
-    return None
+# One implementation for discovery and startup (review plan V3): the
+# name stays importable from here for existing callers
+get_cluster_name_from_sosreport = read_cluster_name_from_sosreport
 
 
 def group_nodes_by_cluster(existing_nodes: list, nodes_config: dict, clusters_config: dict) -> dict:

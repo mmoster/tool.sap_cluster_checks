@@ -41,6 +41,19 @@ class TestGetClusterNameFromSosreport:
     def test_missing_path(self, tmp_path):
         assert get_cluster_name_from_sosreport(str(tmp_path / "nope")) is None
 
+    def test_startup_shares_the_discovery_implementation(self, tmp_path):
+        """V3: one implementation for discovery and startup - the
+        startup now also gets the crm_mon fallback it lacked."""
+        from sap_cluster_checks.access.sosreport_discovery import (
+            read_cluster_name_from_sosreport,
+        )
+
+        assert get_cluster_name_from_sosreport is read_cluster_name_from_sosreport
+        crm = tmp_path / "sos_commands" / "pacemaker" / "crm_mon_-1"
+        crm.parent.mkdir(parents=True)
+        crm.write_text("Cluster s4hc status\n")
+        assert get_cluster_name_from_sosreport(str(tmp_path)) == "s4hc"
+
 
 class TestGroupNodesByCluster:
     def test_sosreport_detection_wins(self, tmp_path):

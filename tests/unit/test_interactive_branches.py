@@ -66,7 +66,8 @@ def test_cluster_name_reader_names_its_source(tmp_path, caplog):
         f.write_text("cluster_name: x\n")
         f.chmod(0o000)
 
-    with caplog.at_level(logging.DEBUG, logger=LOGGER):
+    # one implementation (V3): it lives in the sosreport discovery module
+    with caplog.at_level(logging.DEBUG, logger="sap_cluster_checks.access.sosreport_discovery"):
         assert ia.get_cluster_name_from_sosreport(str(sos)) is None
 
     assert "corosync.conf cluster-name read failed" in caplog.text

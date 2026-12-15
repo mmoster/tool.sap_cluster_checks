@@ -20,6 +20,50 @@ from typing import Dict, List, Optional, Any
 logger = logging.getLogger(__name__)
 
 
+def read_cluster_name_from_sosreport(sosreport_path: str) -> Optional[str]:
+    """Cluster name of a sosreport: corosync.conf, then pcs status, then crm_mon.
+
+    THE single implementation: the access discovery and the interactive
+    startup (lib/interactive.py) both use it - the startup used to keep
+    its own copy without the crm_mon fallback (review plan V3).
+    """
+    sos_path = Path(sosreport_path)
+
+    # Try corosync.conf first
+    corosync_conf = sos_path / "etc/corosync/corosync.conf"
+    if corosync_conf.exists():
+        try:
+            content = corosync_conf.read_text()
+            # Look for cluster_name: <name> in totem section
+            match = re.search(r"cluster_name:\s*(\S+)", content)
+            if match:
+                return match.group(1)
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("corosync.conf cluster-name read failed: %s", e)
+    # Try pcs status output
+    pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
+    if pcs_status.exists():
+        try:
+            content = pcs_status.read_text()
+            match = re.search(r"Cluster name:\s*(\S+)", content)
+            if match:
+                return match.group(1)
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("pcs status cluster-name read failed: %s", e)
+    # Try crm_mon output
+    crm_mon = sos_path / "sos_commands/pacemaker/crm_mon_-1"
+    if crm_mon.exists():
+        try:
+            content = crm_mon.read_text()
+            # Some versions show cluster name in the header
+            match = re.search(r"Cluster\s+(\S+)\s+status", content, re.IGNORECASE)
+            if match:
+                return match.group(1)
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("crm_mon cluster-name read failed: %s", e)
+    return None
+
+
 class SOSReportDiscoveryMixin:
     """Mixin providing SOSreport discovery methods for AccessDiscovery."""
 
@@ -359,42 +403,8 @@ class SOSReportDiscoveryMixin:
         return (True, "cluster status unknown from sosreport")
 
     def get_cluster_name_from_sosreport(self, sosreport_path: str) -> Optional[str]:
-        """Extract cluster name from a sosreport's corosync.conf or pcs status output."""
-        sos_path = Path(sosreport_path)
-
-        # Try corosync.conf first
-        corosync_conf = sos_path / "etc/corosync/corosync.conf"
-        if corosync_conf.exists():
-            try:
-                content = corosync_conf.read_text()
-                # Look for cluster_name: <name> in totem section
-                match = re.search(r"cluster_name:\s*(\S+)", content)
-                if match:
-                    return match.group(1)
-            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("corosync.conf cluster-name read failed: %s", e)
-        # Try pcs status output
-        pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
-        if pcs_status.exists():
-            try:
-                content = pcs_status.read_text()
-                match = re.search(r"Cluster name:\s*(\S+)", content)
-                if match:
-                    return match.group(1)
-            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("pcs status cluster-name read failed: %s", e)
-        # Try crm_mon output
-        crm_mon = sos_path / "sos_commands/pacemaker/crm_mon_-1"
-        if crm_mon.exists():
-            try:
-                content = crm_mon.read_text()
-                # Some versions show cluster name in the header
-                match = re.search(r"Cluster\s+(\S+)\s+status", content, re.IGNORECASE)
-                if match:
-                    return match.group(1)
-            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("crm_mon cluster-name read failed: %s", e)
-        return None
+        """Cluster name of a sosreport - see read_cluster_name_from_sosreport."""
+        return read_cluster_name_from_sosreport(sosreport_path)
 
     def get_cluster_nodes_from_sosreport(self, sosreport_path: str) -> List[str]:
         """Extract cluster node list from a sosreport's corosync.conf."""
