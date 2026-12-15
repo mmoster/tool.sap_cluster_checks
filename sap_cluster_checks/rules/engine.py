@@ -3,6 +3,14 @@ Rules Engine for SAP Pacemaker Cluster Health Check
 
 Loads and executes health check rules from YAML files.
 Supports both live command execution and SOSreport parsing.
+
+Public facade: RulesEngine plus the re-exported data model
+(CheckStatus, Severity, CheckResult, RuleDefinition,
+get_rhel_major) from models.py. The implementation lives in focused
+mixins - loading (loader.py), sosreport machinery (sosreport.py),
+per-node execution (execution.py), scope aggregation (scopes.py), and
+the custom_check handlers (handlers/) - each readable on its own;
+see STATUS.md's architecture map.
 """
 
 import logging
@@ -11,7 +19,6 @@ import re
 import shlex
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from enum import Enum
 from pathlib import Path
 from typing import List, Dict, Optional, Any, Tuple, Set
 
@@ -19,91 +26,21 @@ import yaml
 
 from ..lib import CIBParser
 
-from ..lib.compat import dataclass
-
 from .. import executor
 
 from .operators import evaluate_expectation
 
+# Re-exported for every existing importer: the data model moved to
+# models.py (cycle-free import base for the mixin modules)
+from .models import (  # noqa: F401  (re-export)
+    CheckResult,
+    CheckStatus,
+    RuleDefinition,
+    Severity,
+    get_rhel_major,
+)
+
 logger = logging.getLogger(__name__)
-
-
-class Severity(Enum):
-    """Check severity levels."""
-
-    INFO = "INFO"
-    WARNING = "WARNING"
-    CRITICAL = "CRITICAL"
-
-
-class CheckStatus(Enum):
-    """Check result status."""
-
-    PASSED = "PASSED"
-    FAILED = "FAILED"
-    SKIPPED = "SKIPPED"
-    ERROR = "ERROR"
-
-
-@dataclass
-class CheckResult:
-    """Result of a single health check."""
-
-    check_id: str = None
-    description: str = None
-    status: CheckStatus = None
-    severity: Severity = None
-    message: str = None
-    details: Dict[str, Any] = None
-    node: Optional[str] = None
-
-    def __post_init__(self):
-        if self.details is None:
-            self.details = {}
-
-
-@dataclass
-class RuleDefinition:
-    """Parsed rule definition from YAML."""
-
-    check_id: str = None
-    version: str = None
-    severity: str = None
-    description: str = None
-    enabled: bool = True
-    optional: bool = False  # If True, failures are warnings in non-strict mode
-    hana_nodes_only: bool = False  # If True, skip majority maker nodes (no HANA)
-    skip_standby: bool = False  # If True, skip nodes in standby (resource not managed)
-    source_definitions: Dict[str, Any] = None
-    parser: Dict[str, Any] = None
-    validation_logic: Dict[str, Any] = None
-    topology_filter: Any = None  # str, list of str, or None (all topologies)
-    # SAP workload filter (sap_hana / sap_app / list of / None = all):
-    # None keeps existing rules running everywhere exactly as before;
-    # rules for one workload kind name it (sap_app rules for ASCS/ERS
-    # clusters, HANA rules can be stamped sap_hana over time)
-    workload_filter: Any = None
-    raw_yaml: Dict[str, Any] = None
-
-    def __post_init__(self):
-        if self.raw_yaml is None:
-            self.raw_yaml = {}
-
-
-def get_rhel_major(access_config, default=9):
-    """Get RHEL major version from an access config (dataclass or dict)."""
-    if hasattr(access_config, "clusters"):
-        for cluster_info in access_config.clusters.values():
-            rv = cluster_info.get("rhel_version", "")
-            match = re.search(r"(\d+)", str(rv))
-            if match:
-                return int(match.group(1))
-    elif isinstance(access_config, dict):
-        rv = access_config.get("rhel_version", "")
-        match = re.search(r"(\d+)", str(rv))
-        if match:
-            return int(match.group(1))
-    return default
 
 
 class RulesEngine:
