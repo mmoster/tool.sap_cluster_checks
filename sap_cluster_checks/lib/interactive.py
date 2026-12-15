@@ -11,10 +11,7 @@ import os
 import re
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError:
-    yaml = None
+import yaml
 
 from .utils import scan_for_resources, extract_sosreports_parallel
 from .installation import print_guide, print_suggestions
@@ -38,10 +35,6 @@ def _show_suggest_tips(config_path: Path):
         print("  ./sap_cluster_checks.py --suggest pacemaker")
         print("  ./sap_cluster_checks.py --suggest sap")
         print("  ./sap_cluster_checks.py --suggest all")
-        return
-
-    if not yaml:
-        print("\nCannot read status file: PyYAML not available.")
         return
 
     try:
@@ -94,7 +87,7 @@ def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
             if match:
                 return match.group(1)
         except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-            logger.debug("minion/config hostname parse failed: %s", e)
+            logger.debug("corosync.conf cluster-name read failed: %s", e)
     # Try pcs status output
     pcs_status = sos_path / "sos_commands/pacemaker/pcs_status"
     if pcs_status.exists():
@@ -104,7 +97,7 @@ def get_cluster_name_from_sosreport(sosreport_path: str) -> str:
             if match:
                 return match.group(1)
         except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-            logger.debug("minion/config hostname parse failed: %s", e)
+            logger.debug("pcs status cluster-name read failed: %s", e)
     return None
 
 
@@ -196,7 +189,7 @@ USAGE EXAMPLES
     clusters_config = {}
     nodes_config = {}
     config = {}
-    if config_path.exists() and yaml:
+    if config_path.exists():
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 config = yaml.safe_load(f) or {}
@@ -281,11 +274,9 @@ USAGE EXAMPLES
                 pass
 
             # User entered node names
-            nodes = response.split()
-            if nodes:
-                return nodes, True
-
-            return None, False
+            # response is stripped and non-empty here (the empty answer is
+            # handled above), so split() always yields at least one name
+            return response.split(), True
 
         # Single known cluster
         cluster_name = list(cluster_node_map.keys())[0] if cluster_node_map else None
@@ -337,11 +328,9 @@ USAGE EXAMPLES
                 return ["local"], True
 
             # User entered node names
-            nodes = response.split()
-            if nodes:
-                return nodes, True
-
-            return None, False
+            # response is stripped and non-empty here (the empty answer is
+            # handled above), so split() always yields at least one name
+            return response.split(), True
 
     # Shared handling for single-cluster case (existing config, single cluster)
     print("-" * 63)
@@ -371,17 +360,14 @@ USAGE EXAMPLES
         return None, False
 
     if response == "":
-        # Continue with existing nodes
-        if existing_nodes:
-            return existing_nodes, True
-        return ["local"], True
+        # Continue with existing nodes (this branch is only reached
+        # with a non-empty existing configuration)
+        return existing_nodes, True
 
     # User entered node names
-    nodes = response.split()
-    if nodes:
-        return nodes, True
-
-    return None, False
+    # response is stripped and non-empty here (the empty answer is
+    # handled above), so split() always yields at least one name
+    return response.split(), True
 
 
 def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
