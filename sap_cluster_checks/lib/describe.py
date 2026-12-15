@@ -140,14 +140,14 @@ def _check_to_step_map(dispatch):
     return mapping
 
 
-def _print_overview(rules_path) -> int:
+def _print_overview(rules_path, dispatch_path=None) -> int:
     from ..rules.dispatch import CheckDispatch
 
     rules = _load_rules(rules_path)
     if not rules:
         print(f"error: no rules found under {rules_path}", file=sys.stderr)
         return 1
-    dispatch = CheckDispatch()
+    dispatch = CheckDispatch(dispatch_path)
     dispatch.load()
     step_map = _check_to_step_map(dispatch)
 
@@ -174,7 +174,7 @@ def _print_overview(rules_path) -> int:
     return 0
 
 
-def _print_check(check_id, rules_path) -> int:
+def _print_check(check_id, rules_path, dispatch_path=None) -> int:
     from ..rules.dispatch import CheckDispatch
 
     rules = _load_rules(rules_path)
@@ -189,7 +189,7 @@ def _print_check(check_id, rules_path) -> int:
         return 1
 
     raw = rule.raw_yaml or {}
-    dispatch = CheckDispatch()
+    dispatch = CheckDispatch(dispatch_path)
     dispatch.load()
     step_info = _check_to_step_map(dispatch).get(check_id, (None, None, None))
     step_name, gate, topology = step_info
@@ -284,17 +284,17 @@ def _print_topic(topic) -> int:
     return 0
 
 
-def run_describe(targets, rules_path) -> int:
+def run_describe(targets, rules_path, dispatch_path=None) -> int:
     """Entry point for --describe. Returns the process exit code."""
     targets = list(targets or [])
     if not targets:
-        return _print_overview(rules_path)
+        return _print_overview(rules_path, dispatch_path)
     code = 0
     for target in targets:
         if target in TOPICS:
             code = _print_topic(target) or code
         elif target.startswith("CHK_") or Path(str(rules_path), f"{target}.yaml").exists():
-            code = _print_check(target, rules_path) or code
+            code = _print_check(target, rules_path, dispatch_path) or code
         else:
             print(
                 f"error: unknown check or topic '{target}'. "

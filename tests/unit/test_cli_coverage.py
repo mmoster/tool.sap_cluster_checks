@@ -253,6 +253,9 @@ class TestInitDispatchManifestFailure:
         from sap_cluster_checks import cli
 
         class _BrokenDispatch:
+            def __init__(self, manifest_path=None):
+                pass
+
             def load(self):
                 return False
 

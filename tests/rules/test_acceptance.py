@@ -43,52 +43,28 @@ def pytest_generate_tests(metafunc):
         metafunc.parametrize("rule_id,case", _collect_cases())
 
 
-def _resolve_input(rule_id: str, case: dict) -> str:
-    if "input" in case:
-        return case["input"]
-    path = FIXTURES_DIR / rule_id / case["input_file"]
-    assert path.is_file(), f"input_file {path} does not exist"
-    return path.read_text(encoding="utf-8")
+def test_acceptance(rule_id, case):
+    """One rule, one input, one expected outcome - spec is proof.
 
-
-def test_acceptance(rule_id, case, monkeypatch):
-    """One rule, one input, one expected outcome - spec is proof."""
-    from sap_cluster_checks.rules.engine import CheckStatus, RulesEngine, Severity
+    The rule comes through the REAL loader; evaluation and the case
+    comparison are the ones sap-hc --try-rule uses (lib/try_rule.py),
+    so the tool and CI agree on when a case holds.
+    """
+    from sap_cluster_checks.lib.try_rule import (
+        case_mismatches,
+        resolve_case_input,
+        run_rule_on_text,
+    )
+    from sap_cluster_checks.rules.engine import RulesEngine
 
     engine = RulesEngine()
     engine.load_rules()
     rule = next(r for r in engine.rules if r.check_id == rule_id)
 
-    text = _resolve_input(rule_id, case)
-
-    def fake_exec(cmd, node, method, user=None, **kwargs):
-        # preflight probe ('command -v X ... && echo OK || echo MISSING')
-        # answers OK; the live command returns the case input verbatim
-        if cmd.startswith("command -v "):
-            return True, "OK"
-        return True, text
-
-    monkeypatch.setattr(engine, "_execute_command", fake_exec)
-    result = engine._run_check_on_node(rule, "acceptance", method="ssh")
-
-    expect = case["expect"]
-    assert result.status == CheckStatus[expect["status"]], (
-        f"expected {expect['status']}, got {result.status} with message {result.message!r}"
-    )
-    if "severity" in expect:
-        assert result.severity == Severity[expect["severity"]], (
-            f"expected severity {expect['severity']}, got {result.severity}"
-        )
-    if "parsed" in expect:
-        parsed = (result.details or {}).get("parsed", {})
-        for key, value in expect["parsed"].items():
-            assert key in parsed, f"parsed output lacks {key!r}; parsed={parsed}"
-            assert parsed[key] == value, f"parsed[{key!r}] is {parsed[key]!r}, expected {value!r}"
-    message = result.message or ""
-    for needle in expect.get("message_contains", []):
-        assert needle in message, f"message {message!r} lacks {needle!r}"
-    for needle in expect.get("not_message_contains", []):
-        assert needle not in message, f"message {message!r} must not contain {needle!r}"
+    text = resolve_case_input(rule_id, case, FIXTURES_DIR)
+    result = run_rule_on_text(rule, text, engine)
+    problems = case_mismatches(result, case["expect"])
+    assert not problems, "; ".join(problems)
 
 
 def test_case_names_are_unique_per_rule():

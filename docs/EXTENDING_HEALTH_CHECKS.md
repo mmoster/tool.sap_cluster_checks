@@ -180,6 +180,12 @@ Notes:
 - Prefer real captured output over hand-written input.
 - `sap-hc --describe <CHECK_ID>` lists the cases with their expected
   outcomes.
+- `sap-hc --try-rule <rule.yaml>` runs one rule file's cases offline
+  through the real engine, with the same comparison CI uses. The file
+  may be an edited copy anywhere; `--rule-input <file|->` evaluates
+  captured command output instead (for example from a sosreport).
+  Exit code 0 = all cases hold, 1 = a case failed, 2 = unreadable or
+  schema-invalid rule.
 - The rule schema (`schema/rule.schema.json`) validates the section;
   case names must be unique per rule.
 
@@ -307,6 +313,10 @@ To move a check to a different step, phase, or change its gate/topology filter, 
 ---
 
 ## Dispatch Manifest Reference
+
+To try a changed manifest without editing the installed one, pass a
+copy: `sap-hc --dispatch-path my_dispatch.yaml --describe` (or with a
+normal run).
 
 ### Steps and Phases
 

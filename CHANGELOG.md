@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `--try-rule <rule.yaml> [--rule-input <file|->]`: run one rule file
+  (also an edited copy anywhere) through the real engine offline - its
+  acceptance cases, or captured command output. The CI acceptance
+  harness uses the same evaluation and case comparison.
+- `--dispatch-path <yaml>`: use a copy of the check dispatch manifest
+  for a run or for `--describe`.
+
+### Changed
+
+- The interactive startup reads cluster names with the same
+  implementation as the access discovery, including the crm_mon
+  fallback it lacked (a node whose name only crm_mon carried was
+  grouped as unknown).
+- lib/steps.py split into steps (orchestration), phase_hooks,
+  step_report and run_summary; code moved verbatim, the pipeline API
+  stays importable from lib.steps.
+- Rules engine tests are named after their modules
+  (test_rules_<module>*.py) and declare MODULE_UNDER_TEST; a test keeps
+  the map complete.
+- Coverage 93 -> 97 percent; dead code removed on the way (four unused
+  report-model methods, an import fallback for a hard dependency,
+  unreachable returns). The access discovery thread pool no longer
+  shadows the executor module.
+
 ## v3.5.2 (2026-12-15)
 
 Patch release: CHK_HANA_PROCESS_STATUS now fails on a stopped HANA

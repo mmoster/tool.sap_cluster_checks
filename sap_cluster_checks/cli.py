@@ -143,6 +143,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         strict_mode: bool = False,
         generate_pdf: bool = False,
         force_offline: bool = False,
+        dispatch_path: str = None,
     ):
         self.config_dir = Path(config_dir) if config_dir else DEFAULT_OUTPUT_DIR
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -182,11 +183,14 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self._standby_nodes = []  # Nodes in standby (from CHK_NODE_STATUS)
 
         # Load dispatch manifest
-        self.dispatch = CheckDispatch()
+        self.dispatch = CheckDispatch(dispatch_path)
         if not self.dispatch.load():
-            print(
-                "[ERROR] rules/check_dispatch.yaml not found. Re-clone from repository to restore."
-            )
+            if dispatch_path:
+                print(f"[ERROR] dispatch manifest {dispatch_path} not found or invalid.")
+            else:
+                print(
+                    "[ERROR] rules/check_dispatch.yaml not found. Re-clone from repository to restore."
+                )
             sys.exit(1)
 
         # Gate registry for dispatch-driven execution.
@@ -859,6 +863,28 @@ Examples:
         help="Path to CHK_*.yaml rules directory (default: ./rules/health_checks)",
     )
     parser.add_argument(
+        "--dispatch-path",
+        metavar="YAML",
+        help=(
+            "Use this check dispatch manifest instead of the installed "
+            "rules/check_dispatch.yaml (review and rule development: which "
+            "check runs in which step, phase and gate)"
+        ),
+    )
+    parser.add_argument(
+        "--try-rule",
+        metavar="RULE_YAML",
+        help=(
+            "Run ONE rule YAML (may be an edited copy anywhere) through the real "
+            "engine offline: its acceptance cases, or --rule-input; contacts no host"
+        ),
+    )
+    parser.add_argument(
+        "--rule-input",
+        metavar="FILE",
+        help="With --try-rule: captured command output to evaluate ('-' = stdin)",
+    )
+    parser.add_argument(
         "--list-rules",
         "-L",
         action="store_true",
@@ -1015,6 +1041,8 @@ Examples:
     )
 
     args = parser.parse_args()
+    if args.rule_input and not args.try_rule:
+        parser.error("--rule-input requires --try-rule")
 
     # Logging: diagnostics (rule loading, engine internals) go to stderr;
     # the pretty terminal output (banners, boxes, results) stays on
@@ -1332,6 +1360,7 @@ Examples:
         and not args.show_config
         and not args.delete_reports
         and not args.list_rules
+        and not args.try_rule
         and args.describe is None
         and not args.force
         and not args.export_ansible
@@ -1387,6 +1416,12 @@ Examples:
 
         restart_process_without_flags()
 
+    # Handle try-rule action (offline, one rule file)
+    if args.try_rule:
+        from .lib.try_rule import run_try_rule
+
+        sys.exit(run_try_rule(args.try_rule, args.rule_input))
+
     # Handle list-rules action
     if args.list_rules:
         rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
@@ -1410,7 +1445,7 @@ Examples:
         from .lib.describe import run_describe
 
         rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
-        sys.exit(run_describe(args.describe, rules_path))
+        sys.exit(run_describe(args.describe, rules_path, args.dispatch_path))
 
     # Create health check instance
     # PDF generation is enabled by default, can be disabled with --no-pdf
@@ -1467,6 +1502,7 @@ Examples:
         hosts_file=hosts_file,
         workers=args.workers,
         rules_path=args.rules_path,
+        dispatch_path=args.dispatch_path,
         verbosity=verbosity,
         ansible_group=args.group,
         cluster_name=args.cluster,
@@ -1532,6 +1568,7 @@ Examples:
             hosts_file=hosts_file,
             workers=args.workers,
             rules_path=args.rules_path,
+            dispatch_path=args.dispatch_path,
             verbosity=verbosity,
             ansible_group=args.group,
             cluster_name=None,  # Force rediscovery
