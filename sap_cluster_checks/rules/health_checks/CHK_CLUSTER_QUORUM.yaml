@@ -34,3 +34,39 @@ validation_logic:
       operator: not_exists
       value: true
       message: "Cluster explicitly reports no quorum"
+
+acceptance:
+  # Real captured output (corpus: tests/fixtures/ssh_replay/hana2_cluster.jsonl)
+  - case: quorate_hana2
+    input: |
+      * Current DC: hana-03 (version 2.1.9-1.2.el9_6-49aab9983) - partition with quorum
+    expect:
+      status: PASSED
+      parsed:
+        quorate: "partition with quorum"
+  - case: quorate_yes
+    input: |
+      Quorum information
+      ------------------
+      Quorate:    Yes
+    expect:
+      status: PASSED
+      parsed:
+        quorate: "Quorate:    Yes"
+  - case: no_quorum
+    input: |
+      Quorum information
+      ------------------
+      Quorate:    No
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains:
+        - "does not have quorum"
+        - "explicitly reports no quorum"
+  - case: empty_output_fails_closed
+    input: ""
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["does not have quorum"]

@@ -53,6 +53,30 @@ class TestCheckDetail:
         assert "Remediation:" not in out, "optional field: INFO checks carry none"
 
 
+class TestAcceptanceRendering:
+    """Maintainer decision 2026-12-15: --describe <CHECK_ID> shows the
+    acceptance cases, so spec and evidence are visible by running the
+    tool - no file or AI tool needed to review a rule."""
+
+    def test_acceptance_cases_are_listed_with_outcomes(self, capsys):
+        assert run_describe(["CHK_CLUSTER_QUORUM"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "Acceptance cases" in out
+        assert "tests/rules/test_acceptance.py" in out
+        assert "quorate_hana2" in out
+        assert "-> PASSED" in out
+        assert "no_quorum" in out
+        assert "-> FAILED" in out
+        assert "message contains" in out
+
+    def test_rule_without_acceptance_has_no_section(self, capsys):
+        # rules without cases (not yet migrated) must not render an
+        # empty section
+        assert run_describe(["CHK_CLUSTER_TYPE"], RULES_PATH) == 0
+        out = capsys.readouterr().out
+        assert "Acceptance cases" not in out
+
+
 class TestTopics:
     def test_cron_topic(self, capsys):
         assert run_describe(["cron"], RULES_PATH) == 0

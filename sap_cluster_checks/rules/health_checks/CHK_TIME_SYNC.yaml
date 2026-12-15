@@ -66,3 +66,36 @@ validation_logic:
     - key: system_time
       operator: info_if_exists
       pass_message: "Offset: ${system_time}"
+
+acceptance:
+  # Real captured output (corpus: tests/fixtures/ssh_replay/hana2_cluster.jsonl)
+  - case: active_and_normal
+    input: |
+      === CHRONYD ===
+      active
+      === TRACKING ===
+      Stratum         : 3
+      System time     : 0.000075235 seconds slow of NTP time
+      Leap status     : Normal
+    expect:
+      status: PASSED
+      parsed:
+        chronyd_active: "active"
+        stratum: "3"
+        leap_status: "Normal"
+  - case: chronyd_inactive
+    input: |
+      === CHRONYD ===
+      chronyd_inactive
+    expect:
+      status: FAILED
+      message_contains: ["chronyd is not active"]
+  - case: leap_not_synchronised
+    input: |
+      === CHRONYD ===
+      active
+      === TRACKING ===
+      Leap status     : Not synchronised
+    expect:
+      status: FAILED
+      message_contains: ["Time synchronization abnormal"]

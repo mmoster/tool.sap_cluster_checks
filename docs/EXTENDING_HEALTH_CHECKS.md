@@ -145,9 +145,45 @@ Add one row to the check table at the top of this document
 table is pinned in CI against the rule YAMLs, so a forgotten row
 fails `test_docs_consistency.py` with the exact missing entry.
 
+### Step 4: Add Acceptance Cases (spec + evidence in one file)
+
+Add an `acceptance` section to the rule YAML. Each case feeds its input
+through the real parser and validation logic and asserts the expected
+outcome; CI executes every case (`tests/rules/test_acceptance.py`), so
+the reviewer reads your YAML and trusts CI for the proof:
+
+```yaml
+acceptance:
+  - case: healthy            # becomes the test id <CHECK_ID>/healthy
+    input: |
+      <real captured output - corpus or live run>
+    expect:
+      status: PASSED
+      parsed:                # optional subset match on parsed keys
+        my_value: "expected"
+  - case: broken
+    input: |
+      <output that must fail>
+    expect:
+      status: FAILED
+      message_contains: ["the failure message fragment"]
+```
+
+Notes:
+- Exactly one of `input` (inline, preferred for small outputs) or
+  `input_file` (path under `tests/rules/fixtures/<CHECK_ID>/`, for
+  large outputs).
+- `expect.severity` pins per-expectation severity overrides;
+  `not_message_contains` asserts absence.
+- Prefer real captured output over hand-written input.
+- `sap-hc --describe <CHECK_ID>` lists the cases with their expected
+  outcomes.
+- The rule schema (`schema/rule.schema.json`) validates the section;
+  case names must be unique per rule.
+
 **That's it.** No Python code needed.
 
-### Step 4: Verify
+### Step 5: Verify
 
 Run the tool and check that your new check appears. The dispatch manifest is validated at startup against loaded YAML rule files - you'll see a warning if:
 - A check is in the manifest but has no YAML rule file

@@ -33,3 +33,26 @@ validation_logic:
       operator: exists
       value: true
       message: "No Designated Controller (DC) - cluster may have communication issues"
+
+acceptance:
+  # Real captured output (corpus: tests/fixtures/ssh_replay/hana2_cluster.jsonl),
+  # trimmed to the lines the parser consumes
+  - case: dc_present
+    input: |
+      Cluster Summary:
+        * Stack: corosync (Pacemaker is running)
+        * Current DC: hana-03 (version 2.1.9-1.2.el9_6-49aab9983) - partition with quorum
+        * 2 nodes configured
+        * 8 resource instances configured
+    expect:
+      status: PASSED
+      parsed:
+        dc_present: "Current DC"
+  - case: no_dc
+    input: |
+      Cluster Summary:
+        * Stack: corosync (Pacemaker is running)
+        * 2 nodes configured
+    expect:
+      status: FAILED
+      message_contains: ["No Designated Controller"]

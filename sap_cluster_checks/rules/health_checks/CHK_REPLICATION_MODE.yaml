@@ -57,3 +57,26 @@ validation_logic:
     - key: syncmem_mode
       operator: info_if_exists
       pass_message: "Replication mode is syncmem (faster). Primary waits until secondary receives log data in memory. For maximum security, consider sync mode where primary waits until secondary persists to disk."
+
+acceptance:
+  # Real captured output (corpus: tests/fixtures/ssh_replay/hana2_cluster.jsonl)
+  - case: sync_mode
+    input: "sync"
+    expect:
+      status: PASSED
+      parsed:
+        sync_mode: "sync"
+  - case: syncmem_mode
+    input: "hana-s4d_site_srmode=syncmem"
+    expect:
+      status: PASSED
+      parsed:
+        syncmem_mode: "syncmem"
+  # The per-expectation severity override (CRITICAL) is pinned here:
+  # the rule-level severity is WARNING.
+  - case: async_mode_is_critical
+    input: "hana-s4d_site_srmode=async"
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["ASYNC"]

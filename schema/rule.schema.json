@@ -174,8 +174,7 @@
     "validation_logic": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["scope"],
-      "properties": {
+      "required": ["scope"],      "properties": {
         "scope": {
           "enum": ["cluster", "node", "per_node", "all_nodes_equal"],
           "description": "Aggregation scope: cluster (one passing node represents the cluster), node/per_node (every node evaluated, per_node is the enforced variant), all_nodes_equal (compared across nodes via compare_keys)."
@@ -249,6 +248,67 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "Success message for info operators and verbose reports. Supports ${key} placeholders."
+              }
+            }
+          }
+        }
+      }
+    },
+    "acceptance": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Acceptance cases executed by tests/rules/test_acceptance.py: each case feeds its input (or input_file) as the live command's output through the real parser and validation logic and asserts the expected outcome. Specification and evidence live in this one file - a reviewer reads the YAML, CI proves it. Prefer real captured output (corpus or live run).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["case", "expect"],
+        "oneOf": [
+          { "required": ["input"] },
+          { "required": ["input_file"] }
+        ],
+        "properties": {
+          "case": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Case name, unique per rule; used as the test id <CHECK_ID>/<case>."
+          },
+          "input": {
+            "type": "string",
+            "description": "Raw command output fed to the parser as the live command's stdout."
+          },
+          "input_file": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_./-]+$",
+            "description": "File with the raw output, relative to tests/rules/fixtures/<CHECK_ID>/; use for large outputs to keep diffs readable."
+          },
+          "expect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+              "status": {
+                "enum": ["PASSED", "FAILED", "SKIPPED", "ERROR"],
+                "description": "Engine result status for this input."
+              },
+              "severity": {
+                "enum": ["CRITICAL", "WARNING", "INFO"],
+                "description": "Optional: also assert the result severity (pins per-expectation overrides)."
+              },
+              "parsed": {
+                "type": "object",
+                "description": "Optional subset match: every key/value listed here must equal the parsed output exactly."
+              },
+              "message_contains": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Optional substrings the result message must contain."
+              },
+              "not_message_contains": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Optional substrings the result message must NOT contain."
               }
             }
           }

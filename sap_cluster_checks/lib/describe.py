@@ -251,6 +251,25 @@ def _print_check(check_id, rules_path) -> int:
         if pass_msg:
             print(f"      PASS: {pass_msg.splitlines()[0]}")
 
+    acceptance = raw.get("acceptance") or []
+    if acceptance:
+        print("\n  Acceptance cases (CI executes each input through parser")
+        print("  and validation - tests/rules/test_acceptance.py):")
+        for case in acceptance:
+            expect = case.get("expect", {})
+            notes = []
+            if "input" in case:
+                lines = case["input"].splitlines() or [""]
+                notes.append(f"inline input, {len(lines)} line(s)")
+            elif "input_file" in case:
+                notes.append(f"input_file {case['input_file']}")
+            for needle in expect.get("message_contains", []):
+                notes.append(f"message contains {needle!r}")
+            note = "; ".join(notes)
+            print(f"    {case.get('case', '?'):<34} -> {expect.get('status', '?')}")
+            if note:
+                print(f"        {note}")
+
     remediation = raw.get("remediation")
     if remediation:
         print(f"\n  Remediation: {remediation}")

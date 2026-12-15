@@ -31,3 +31,17 @@ validation_logic:
       operator: not_exists
       value: true
       message: "HANA autostart is enabled - conflicts with cluster management"
+
+acceptance:
+  # Real captured output (corpus: tests/fixtures/ssh_replay/hana2_cluster.jsonl)
+  - case: autostart_disabled
+    input: "Autostart = 0"
+    expect:
+      status: PASSED
+      parsed:
+        autostart_disabled: "Autostart = 0"
+  - case: autostart_enabled
+    input: "Autostart = 1"
+    expect:
+      status: FAILED
+      message_contains: ["autostart is enabled"]
