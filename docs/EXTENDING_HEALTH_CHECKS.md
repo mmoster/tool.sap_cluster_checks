@@ -28,7 +28,7 @@ Currently **31 checks** are defined:
 | `CHK_HANA_INSTALLED` | INFO | Detect SAP HANA database installation and status |
 | `CHK_HANA_LANDSCAPE` | WARNING | SAP HANA landscape topology (Scale-Up vs Scale-Out) |
 | `CHK_HANA_PROCESS_STATUS` | CRITICAL | SAP HANA process health status |
-| `CHK_HANA_SR_DETAIL` | WARNING | SAP HANA System Replication details (mode, status, backlog) |
+| `CHK_HANA_SR_DETAIL` | CRITICAL | SAP HANA System Replication status (active on the primary) and details |
 | `CHK_HANA_SR_STATUS` | CRITICAL | Verify HANA System Replication status is healthy |
 | `CHK_HANA_VERSION` | INFO | SAP HANA database version details |
 | `CHK_MAINTENANCE_MODE` | WARNING | Detect cluster or node maintenance mode |

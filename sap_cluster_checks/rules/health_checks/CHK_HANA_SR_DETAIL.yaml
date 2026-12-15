@@ -1,11 +1,32 @@
-# CHK_HANA_SR_DETAIL - SAP HANA System Replication details
+# CHK_HANA_SR_DETAIL - SAP HANA System Replication status and details
 #
-# Shows replication mode, status, backlog, and operation mode
-# from HANA's own perspective (not just Pacemaker resource state).
+# Verdict (v2.0): a missing or non-active replication status is
+# CRITICAL (maintainer decision 2026-12-16), judged by what the node's
+# own output shows:
+#   - PRIMARY (live): systemReplicationStatus.py prints
+#     'overall system replication status: <X>'. X must be ACTIVE;
+#     anything else (ERROR, SYNCING, INITIALIZING, UNKNOWN) is CRITICAL.
+#   - sosreport (hdbcons replicainfo): 'ReplicationStatus : <X>' must be
+#     ReplicationStatus_Active / Active, otherwise CRITICAL.
+#   - SECONDARY (positively identified: hdbnsutil 'mode: sync|syncmem|
+#     async'): the status is reported only on the primary by design
+#     ('not primary system replication site'), so a missing status is
+#     expected here and passes; the primary's own check judges the pair.
+#   - Neither a status nor a secondary role (HANA down on the primary,
+#     empty output, role undeterminable): CRITICAL - fail closed.
+# Majority makers report NOT_HANA_NODE and pass; standby nodes are
+# skipped (skip_standby).
+#
+# v1.0 could never fail: match_mode any plus an always-passing info
+# expectation on replication_mode passed 'ReplicationStatus : ERROR'
+# and empty output, optional: true downgraded anyway, and the status
+# regex only matched the sosreport format - the live primary line
+# 'overall system replication status' was never read (review
+# 2026-12-15, finding A1).
 #
 # Sources:
 #   - SOSreport: sos_commands/saphana/{SID}_replicainfo (hdbcons replication info)
-#   - Live: "hdbnsutil -sr_state" or systemReplicationStatus.py as sidadm
+#   - Live: systemReplicationStatus.py and "hdbnsutil -sr_state" as sidadm
 #
 # Prerequisite (sosreport): requires the 'saphana' sos plugin.
 # The plugin runs automatically when HANA is installed on the node.
@@ -13,14 +34,15 @@
 # To include it explicitly: sos report -o saphana
 #
 check_id: CHK_HANA_SR_DETAIL
-version: "1.0"
-severity: WARNING
-optional: true
+version: "2.0"
+severity: CRITICAL
 skip_standby: true
-description: SAP HANA System Replication details (mode, status, backlog)
+description: SAP HANA System Replication status (active on the primary) and details
 remediation: >-
-  Verify replication details with 'hdbnsutil -sr_state'; replication mode and operational
-  mode must match the planned SLA on both sites.
+  On the primary run 'python systemReplicationStatus.py' as <sid>adm: the overall status
+  must be ACTIVE. Otherwise check the secondary (running, registered, reachable) and the
+  replication details with 'hdbnsutil -sr_state'; replication mode and operation mode must
+  match the planned SLA on both sites.
 enabled: true
 
 source_definitions:
@@ -89,15 +111,45 @@ parser:
     - name: not_hana_node
       regex: "(NOT_HANA_NODE)"
       group: 1
+    # Live primary: overall status from systemReplicationStatus.py
+    - name: sr_overall_status
+      regex: "overall system replication status:\\s*(\\w+)"
+      group: 1
+    # Positively secondary: hdbnsutil 'mode: sync|syncmem|async' (a line
+    # of its own; 'Replication mode of SITE2: sync' does not match)
+    - name: sr_secondary_mode
+      regex: "(?im)^mode:[ \\t]+(sync|syncmem|async)[ \\t]*$"
+      group: 1
+    # Anything that lets the status be judged: a status line, a
+    # secondary role, or a non-HANA node. Absent -> fail closed.
+    - name: sr_evidence
+      regex: "(?im)(overall system replication status:|ReplicationStatus\\s+:|^mode:[ \\t]+(?:sync|syncmem|async)[ \\t]*$|NOT_HANA_NODE)"
+      group: 1
 
 validation_logic:
   scope: node
-  match_mode: any
+  match_mode: all
   expectations:
+    - key: sr_evidence
+      operator: exists
+      severity: CRITICAL
+      message: "No system replication status on a node that is not a positively identified secondary (HANA down on the primary, or role undeterminable) - the replication state is unknown"
+    - key: sr_overall_status
+      operator: in_if_exists
+      value: ["ACTIVE"]
+      severity: CRITICAL
+      message: "System replication is not active on the primary (overall status: ${sr_overall_status}) - no protected failover target"
     - key: replication_status
-      operator: in
+      operator: in_if_exists
       value: ["ReplicationStatus_Active", "Active"]
-      message: "HANA System Replication is not active (status: check hdbnsutil -sr_state)"
+      severity: CRITICAL
+      message: "System replication is not active (status: ${replication_status}) - no protected failover target"
+    - key: sr_overall_status
+      operator: info_if_exists
+      pass_message: "System replication status on the primary: ${sr_overall_status}"
+    - key: sr_secondary_mode
+      operator: info_if_exists
+      pass_message: "Secondary site (mode ${sr_secondary_mode}) - the replication status is reported by the primary"
     - key: replication_mode
       operator: info_if_exists
       pass_message: "SR mode=${replication_mode}, op_mode=${operation_mode}, status=${replication_status}, backlog=${replay_backlog_bytes} bytes, SSL=${ssl_active}"
@@ -105,12 +157,78 @@ validation_logic:
       operator: info_if_exists
       pass_message: "Not a HANA node"
 acceptance:
-  # Real captured output (corpus: hana2_cluster.jsonl) - secondary site view
+  # Real captured output (corpus: hana2_cluster.jsonl, hana-03): the
+  # primary reports overall status ACTIVE
+  - case: primary_active_hana2
+    input_file: primary_active_hana2.txt
+    expect:
+      status: PASSED
+      parsed:
+        sr_overall_status: "ACTIVE"
+      message_contains: ["System replication status on the primary: ACTIVE"]
+  # Same real output, overall status line changed to ERROR
+  - case: primary_status_error_is_critical
+    input: |
+      status system replication site "2": ERROR
+      overall system replication status: ERROR
+
+      System Replication State
+      ~~~~~~~~~~~~~~~~~~~~~~~~
+
+      online: true
+
+      mode: primary
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["not active on the primary", "ERROR"]
+  - case: primary_status_syncing_is_critical
+    input: |
+      overall system replication status: SYNCING
+      mode: primary
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["SYNCING"]
+  # Real captured output (corpus: hana2_cluster.jsonl, hana-04): the
+  # secondary has no status by design - expected, passes
   - case: secondary_site_hana2
     input_file: secondary_site_hana2.txt
     expect:
       status: PASSED
-  - case: active_replication
+      parsed:
+        sr_secondary_mode: "SYNC"
+      message_contains: ["Secondary site (mode SYNC)"]
+  # Real captured output (corpus: ndc_scaleout_cluster.jsonl,
+  # ndc1hana01): HANA down on the primary site - no status at all
+  - case: primary_hana_down_ndc_is_critical
+    input_file: primary_hana_down_ndc.txt
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No system replication status"]
+  # Real captured output (ndc2hana01): secondary role is still
+  # positively identified - its HANA outage is CHK_HANA_PROCESS_STATUS's
+  - case: secondary_hana_down_ndc
+    input_file: secondary_hana_down_ndc.txt
+    expect:
+      status: PASSED
+      parsed:
+        sr_secondary_mode: "syncmem"
+  - case: empty_output_fails_closed
+    input: ""
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No system replication status"]
+  - case: not_a_hana_node
+    input: |
+      NOT_HANA_NODE
+    expect:
+      status: PASSED
+      message_contains: ["Not a HANA node"]
+  # sosreport format (hdbcons replicainfo)
+  - case: sosreport_active_replication
     input: |
       ReplicationStatus : Active
       ReplicationMode : SYNC
@@ -120,3 +238,11 @@ acceptance:
       parsed:
         replication_status: "Active"
         replication_mode: "SYNC"
+  - case: sosreport_error_is_critical
+    input: |
+      ReplicationStatus : ReplicationStatus_Error
+      ReplicationMode : syncmem
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["ReplicationStatus_Error"]

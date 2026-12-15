@@ -1,0 +1,58 @@
+|Database |Host    |Port  |Service Name |Volume ID |Site ID |Site Name |Secondary |Secondary |Secondary |Secondary |Secondary     |Replication |Replication |Replication    |Secondary    |
+|         |        |      |             |          |        |          |Host      |Port      |Site ID   |Site Name |Active Status |Mode        |Status      |Status Details |Fully Synced |
+|-------- |------- |----- |------------ |--------- |------- |--------- |--------- |--------- |--------- |--------- |------------- |----------- |----------- |-------------- |------------ |
+|SYSTEMDB |hana-03 |30001 |nameserver   |        1 |      1 |SITE1     |hana-04   |    30001 |        2 |SITE2     |YES           |SYNC        |ACTIVE      |               |        True |
+|S4D      |hana-03 |30007 |xsengine     |        2 |      1 |SITE1     |hana-04   |    30007 |        2 |SITE2     |YES           |SYNC        |ACTIVE      |               |        True |
+|S4D      |hana-03 |30003 |indexserver  |        3 |      1 |SITE1     |hana-04   |    30003 |        2 |SITE2     |YES           |SYNC        |ACTIVE      |               |        True |
+
+status system replication site "2": ACTIVE
+overall system replication status: ACTIVE
+
+Local System Replication State
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+mode: PRIMARY
+site id: 1
+site name: SITE1
+
+System Replication State
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+online: true
+
+mode: primary
+operation mode: primary
+site id: 1
+site name: SITE1
+
+is source system: true
+is secondary/consumer system: false
+has secondaries/consumers attached: true
+is a takeover active: false
+is primary suspended: false
+
+Host Mappings:
+~~~~~~~~~~~~~~
+
+hana-03 -> [SITE2] hana-04
+hana-03 -> [SITE1] hana-03
+
+
+Site Mappings:
+~~~~~~~~~~~~~~
+SITE1 (primary/primary)
+    |---SITE2 (sync/logreplay)
+
+Tier of SITE1: 1
+Tier of SITE2: 2
+
+Replication mode of SITE1: primary
+Replication mode of SITE2: sync
+
+Operation mode of SITE1: primary
+Operation mode of SITE2: logreplay
+
+Mapping: SITE1 -> SITE2
+
+Hint based routing site: 
+done.

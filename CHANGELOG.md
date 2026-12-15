@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- CHK_HANA_SR_DETAIL could never fail (review finding A1): match_mode
+  any plus an always-passing info expectation passed
+  'ReplicationStatus : ERROR' and empty output, optional: true
+  downgraded anyway, and the status regex only knew the sosreport
+  format - the live primary's 'overall system replication status'
+  line was never read. The rule (v2.0, now CRITICAL) treats a missing
+  or non-active replication status as CRITICAL (maintainer decision):
+  - primary: the overall status must be ACTIVE
+  - sosreport: ReplicationStatus must be Active
+  - positively identified secondary (hdbnsutil mode sync/syncmem/
+    async): no status by design, passes - the primary judges the pair
+  - neither a status nor a secondary role (HANA down on the primary,
+    empty output): CRITICAL, fail closed
+
 ## v3.6.0 (2026-12-15)
 
 Minor release: review and rule-development tooling, a module split of
