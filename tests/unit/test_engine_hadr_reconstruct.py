@@ -183,3 +183,94 @@ class TestReconstructWithSosreportDirectory:
         assert result is not None
         assert "=== GLOBAL_INI ===" in result
         assert "test = ok" in result
+
+
+class TestReconstructReadFailures:
+    """A matched sos_extras file that cannot be read (permissions, races)
+    must degrade to a debug log entry, never abort the reconstruction."""
+
+    def _engine_with_extras(self, tmp_path, files, unreadable=()):
+        sos_dir = tmp_path / "sosreport-node1-12345"
+        extras_dir = sos_dir / "sos_commands" / "sos_extras" / "sap_hana_ha"
+        extras_dir.mkdir(parents=True, exist_ok=True)
+        for name, content in files.items():
+            target = extras_dir / name
+            target.write_text(content)
+            if name in unreadable:
+                target.chmod(0o000)
+        (sos_dir / "etc").mkdir(parents=True, exist_ok=True)
+        return RulesEngine(
+            access_config={
+                "nodes": {
+                    "node1": {
+                        "sosreport_path": str(sos_dir),
+                        "preferred_method": "sosreport",
+                    }
+                }
+            }
+        )
+
+    def test_unreadable_global_ini_is_skipped(self, tmp_path):
+        # global.ini unreadable -> its section stays empty and the
+        # reconstruction is useless (None), not a crash
+        engine = self._engine_with_extras(
+            tmp_path,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
+                "cat_.etc.redhat-release": "RHEL 9.4\n",
+            },
+            unreadable=("cat_.hana.shared.S4D.global.hdb.custom.config.global.ini",),
+        )
+        assert engine._reconstruct_hadr_from_extras("node1") is None
+
+    def test_unreadable_sudoers_file_is_skipped(self, tmp_path):
+        engine = self._engine_with_extras(
+            tmp_path,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
+                "cat_.etc.sudoers.d.20-saphana": "s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute\n",
+            },
+            unreadable=("cat_.etc.sudoers.d.20-saphana",),
+        )
+        result = engine._reconstruct_hadr_from_extras("node1")
+        assert result is not None
+        assert "=== SUDOERS ===" in result
+
+    def test_unreadable_provider_file_is_skipped(self, tmp_path):
+        engine = self._engine_with_extras(
+            tmp_path,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
+                "ls_.usr.share.SAPHanaSR.SAPHanaSR.py": "/usr/share/SAPHanaSR/SAPHanaSR.py\n",
+            },
+            unreadable=("ls_.usr.share.SAPHanaSR.SAPHanaSR.py",),
+        )
+        result = engine._reconstruct_hadr_from_extras("node1")
+        assert result is not None
+        assert "=== PROVIDER_FILES ===" in result
+
+    def test_unreadable_package_file_is_skipped(self, tmp_path):
+        engine = self._engine_with_extras(
+            tmp_path,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
+                "rpm_-q_sap-hana-ha": "sap-hana-ha-2.7.0-1.el9.noarch\n",
+            },
+            unreadable=("rpm_-q_sap-hana-ha",),
+        )
+        result = engine._reconstruct_hadr_from_extras("node1")
+        assert result is not None
+        assert "=== PACKAGES ===" in result
+
+    def test_unreadable_redhat_release_is_skipped(self, tmp_path):
+        engine = self._engine_with_extras(
+            tmp_path,
+            {
+                "cat_.hana.shared.S4D.global.hdb.custom.config.global.ini": "[trace]\nha_dr = info\n",
+                "cat_.etc.redhat-release": "RHEL 9.4\n",
+            },
+            unreadable=("cat_.etc.redhat-release",),
+        )
+        result = engine._reconstruct_hadr_from_extras("node1")
+        assert result is not None
+        assert "=== RHEL ===" in result

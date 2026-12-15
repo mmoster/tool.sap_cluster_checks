@@ -449,3 +449,104 @@ class TestQdevice:
         )
         assert result.details["has_majority_maker"] is False
         assert result.details["has_qdevice"] is True
+
+
+class TestHdbnsutilEdgeParsing:
+    """Edge paths of the hdbnsutil -sr_state read in type detection."""
+
+    def test_non_numeric_site_hosts_count_is_ignored(self):
+        """'N/A' or garbage in site_hosts_count must not crash detection -
+        it degrades to hdbnsutil_host_count 0."""
+        result = _detect(
+            _parsed(
+                site_hosts_count="not-a-number",
+            )
+        )
+        assert result.details["cluster_type"] == "Scale-Up"
+        assert result.details["hdbnsutil_host_count"] == 0
+        assert result.details["hdbnsutil_confirms_scaleout"] is False
+
+    def test_standby_secondary_with_glob_topology_scaleout(self):
+        """hdbnsutil from a standby secondary sees only itself (host_count
+        1); the glob_topology CIB attribute corrects a false Scale-Up."""
+        result = _detect(
+            _parsed(
+                saphana_resource=None,
+                saphana_controller=None,
+                saphana_topology=None,
+                node_count="4",
+                site_hosts_count="1",
+                sr_topology_attr="scaleout",
+            )
+        )
+        assert result.details["cluster_type"] == "Scale-Out"
+        assert result.details["inferred_from_hana_topology"] is True
+        assert "glob_topology" in result.message
+
+    def test_all_secondaries_standby_with_glob_topology_scaleout(self):
+        """No hdbnsutil data at all (site_hosts_count absent): the
+        glob_topology attribute alone still identifies scale-out."""
+        result = _detect(
+            _parsed(
+                saphana_resource=None,
+                saphana_controller=None,
+                saphana_topology=None,
+                node_count="4",
+                site_hosts_count=None,
+                sr_topology_attr="scaleout",
+            )
+        )
+        assert result.details["cluster_type"] == "Scale-Out"
+        assert "glob_topology" in result.message
+
+    def test_all_secondaries_standby_without_attr_is_unknown(self):
+        result = _detect(
+            _parsed(
+                saphana_resource=None,
+                saphana_controller=None,
+                saphana_topology=None,
+                node_count="4",
+                site_hosts_count=None,
+            )
+        )
+        assert result.details["cluster_type"] == "Unknown"
+
+    def test_standby_secondary_without_attr_stays_scale_up(self):
+        """host_count 1 without the scaleout attribute: Scale-Up inferred
+        from topology, no false scale-out."""
+        result = _detect(
+            _parsed(
+                saphana_resource=None,
+                saphana_controller=None,
+                saphana_topology=None,
+                node_count="3",
+                site_hosts_count="1",
+            )
+        )
+        assert result.details["cluster_type"] == "Scale-Up"
+
+
+class TestScaleUpExtraNodeMessages:
+    def test_extra_node_without_constraints_is_additional(self):
+        result = _detect(
+            _parsed(
+                node_count="3",
+                clone_max="2",
+                majority_maker=None,
+                majority_maker_node=None,
+            )
+        )
+        assert result.details["cluster_type"] == "Scale-Up"
+        assert "additional node(s)" in result.message
+
+    def test_fewer_nodes_than_clone_max_is_plain_message(self):
+        """node_count 1 with clone_max 2: no extra-node phrasing."""
+        result = _detect(
+            _parsed(
+                node_count="1",
+                clone_max="2",
+            )
+        )
+        assert result.details["cluster_type"] == "Scale-Up"
+        assert "additional node" not in result.message
+        assert "app server" not in result.message

@@ -6,18 +6,26 @@ tested with real commands. The ssh paths are exercised end to end by the
 live healthcheck runs against the example cluster.
 """
 
+import json
+import subprocess
+
 import pytest
 
 from sap_cluster_checks.executor import (  # noqa: E402
     SSH_BASE_OPTIONS,
     SSH_TRUST_NEW_OPTIONS,
+    _failed_output,
     build_ansible_argv,
     build_scp_argv,
     build_ssh_argv,
+    is_secret_key,
+    is_trust_new_hosts,
+    run_ansible,
     run_local,
     run_local_shell,
     run_scp,
     run_ssh,
+    set_recording_path,
     set_trust_new_hosts,
 )
 
@@ -248,3 +256,176 @@ def test_valid_hostnames_pass():
     # IPv6 literals and IPs are legitimate
     argv = build_scp_argv("192.168.1.10", "/r", "/l")
     assert "root@192.168.1.10:/r" in argv
+
+
+# --- Coverage round 4: error boundaries, ansible output handling, recording
+
+
+def _fake_run(monkeypatch, result):
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", lambda *a, **kw: result)
+
+
+class _R:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def test_is_trust_new_hosts_reflects_the_policy():
+    set_trust_new_hosts(True)
+    assert is_trust_new_hosts() is True
+    set_trust_new_hosts(False)
+    assert is_trust_new_hosts() is False
+
+
+def test_is_secret_key_rejects_non_strings():
+    # None arrives from missing mapping values; a crash here would take
+    # down the whole redaction seam
+    assert is_secret_key(None) is False
+    assert is_secret_key(123) is False
+
+
+def test_failed_output_without_stderr_is_pure_stdout():
+    assert _failed_output("stdout-only", "") == "stdout-only"
+    assert _failed_output("stdout-only", None) == "stdout-only"
+
+
+def test_run_local_timeout_is_reported(monkeypatch):
+    def raise_timeout(argv, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=argv, timeout=1)
+
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", raise_timeout)
+    ok, out = run_local(["sleep", "5"])
+    assert not ok
+    assert "timed out" in out
+
+
+def test_run_local_shell_generic_exception_is_reported(monkeypatch):
+    def boom(cmd, **kwargs):
+        raise RuntimeError("shell exploded")
+
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", boom)
+    ok, out = run_local_shell("echo hi")
+    assert not ok
+    assert "shell exploded" in out
+
+
+def test_run_ssh_timeout_is_reported(monkeypatch):
+    def raise_timeout(argv, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=argv, timeout=1)
+
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", raise_timeout)
+    ok, out = run_ssh("n", "true")
+    assert not ok
+    assert "timed out" in out
+
+
+def test_run_ssh_generic_exception_is_reported(monkeypatch):
+    _fake_run(monkeypatch, None)
+
+    def boom(argv, **kwargs):
+        raise OSError("no ssh binary")
+
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", boom)
+    ok, out = run_ssh("n", "true")
+    assert not ok
+    assert "no ssh binary" in out
+
+
+def test_run_scp_timeout_is_reported(monkeypatch):
+    def raise_timeout(argv, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=argv, timeout=1)
+
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", raise_timeout)
+    ok, out = run_scp("n", "/remote/f", "/local/f")
+    assert not ok
+    assert "timed out" in out
+
+
+def test_run_scp_generic_exception_is_reported(monkeypatch):
+    def boom(argv, **kwargs):
+        raise OSError("no scp binary")
+
+    monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", boom)
+    ok, out = run_scp("n", "/remote/f", "/local/f")
+    assert not ok
+    assert "no scp binary" in out
+
+
+class TestRunAnsible:
+    def test_success_strips_the_module_banner(self, monkeypatch):
+        _fake_run(monkeypatch, _R(stdout="hana-03 | CHANGED | rc=0 >>\ncrm_mon output"))
+        ok, out = run_ansible("hana-03", "crm_mon -1")
+        assert ok
+        assert out == "crm_mon output"
+
+    def test_success_without_banner_passes_output_through(self, monkeypatch):
+        _fake_run(monkeypatch, _R(stdout="plain output"))
+        ok, out = run_ansible("hana-03", "true")
+        assert ok
+        assert out == "plain output"
+
+    def test_timeout_is_reported(self, monkeypatch):
+        def raise_timeout(argv, **kwargs):
+            raise subprocess.TimeoutExpired(cmd=argv, timeout=1)
+
+        monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", raise_timeout)
+        ok, out = run_ansible("hana-03", "crm_mon -1")
+        assert not ok
+        assert "timed out" in out
+
+    def test_generic_exception_is_reported(self, monkeypatch):
+        def boom(argv, **kwargs):
+            raise OSError("no ansible binary")
+
+        monkeypatch.setattr("sap_cluster_checks.executor.subprocess.run", boom)
+        ok, out = run_ansible("hana-03", "crm_mon -1")
+        assert not ok
+        assert "no ansible binary" in out
+
+
+class TestRecordingMode:
+    """set_recording_path / SAP_HC_RECORD make every run_ssh call append
+    one redacted JSON line (the corpus format tests replay offline)."""
+
+    def _install_fake_ssh(self, monkeypatch, stdout="ok"):
+        _fake_run(monkeypatch, _R(stdout=stdout))
+
+    def test_run_ssh_appends_a_redacted_jsonl_line(self, tmp_path, monkeypatch):
+        rec = tmp_path / "record.jsonl"
+        set_recording_path(rec)
+        try:
+            self._install_fake_ssh(monkeypatch, stdout="fence_ipmilan passwd=hunter2")
+            ok, _ = run_ssh("hana-03", "pcs stonith config passwd=hunter2")
+            assert ok
+
+            lines = [json.loads(line) for line in rec.read_text().splitlines()]
+            assert len(lines) == 1
+            assert lines[0]["kind"] == "ssh"
+            assert lines[0]["host"] == "hana-03"
+            assert "REDACTED" in lines[0]["cmd"]
+            assert "hunter2" not in rec.read_text(), "secrets never hit disk"
+            assert "REDACTED" in lines[0]["output"]
+            assert (rec.stat().st_mode & 0o777) == 0o600
+        finally:
+            set_recording_path(None)
+
+    def test_recording_errors_never_break_the_call(self, tmp_path, monkeypatch):
+        # path in a missing directory: os.open fails inside the boundary
+        set_recording_path(tmp_path / "no-such-dir" / "rec.jsonl")
+        try:
+            self._install_fake_ssh(monkeypatch)
+            ok, out = run_ssh("hana-03", "true")
+            assert ok
+            assert out == "ok"
+        finally:
+            set_recording_path(None)
+
+    def test_env_var_recording_path(self, tmp_path, monkeypatch):
+        rec = tmp_path / "env.jsonl"
+        monkeypatch.setenv("SAP_HC_RECORD", str(rec))
+        self._install_fake_ssh(monkeypatch)
+        ok, _ = run_ssh("hana-03", "true")
+        assert ok
+        assert rec.exists(), "SAP_HC_RECORD alone must enable recording"

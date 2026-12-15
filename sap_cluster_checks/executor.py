@@ -117,10 +117,9 @@ def is_secret_key(key: str) -> bool:
     credentials. Ingestion and redaction must agree on what a secret
     is or the narrower side silently stores what the wider one masks.
     """
-    try:
-        return bool(re.fullmatch(_SECRET_KEY_GROUP, key.strip(), re.IGNORECASE))
-    except TypeError:
+    if not isinstance(key, str):
         return False
+    return bool(re.fullmatch(_SECRET_KEY_GROUP, key.strip(), re.IGNORECASE))
 
 
 # Hostname plausibility (RFC 1123-ish): alnum/hyphen/dot labels only.

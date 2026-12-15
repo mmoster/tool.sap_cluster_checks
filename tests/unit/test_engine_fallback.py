@@ -254,3 +254,251 @@ def test_sosreport_base_without_nodes_report_is_skipped(tmp_path, monkeypatch):
         "for this node - same class as a missing file in the report"
     )
     assert "SOSreport" in result.message
+
+
+# --------------------------------------------------------------------------
+# Sosreport read/run edge paths (coverage round 4): the machinery behind
+# _collect_from_sosreport, pinned directly
+# --------------------------------------------------------------------------
+
+
+def _make_node_sos(tmp_path, node="node1", with_etc=True):
+    sos = tmp_path / f"sosreport-{node}-12345"
+    sos.mkdir(parents=True, exist_ok=True)
+    if with_etc:
+        (sos / "etc").mkdir(exist_ok=True)
+    return sos
+
+
+class TestSosreportDirResolution:
+    def test_missing_base_dir_is_none(self, tmp_path):
+        engine = RulesEngine()
+        assert engine._sosreport_dir_for_node(tmp_path / "missing", "node1") is None
+
+
+class TestRunSosCmd:
+    def _engine(self):
+        return RulesEngine()
+
+    def test_tool_missing_locally_fails_cleanly(self, tmp_path):
+        ok, out = self._engine()._run_sos_cmd(
+            "definitely-not-a-tool-xyz {file}", "some/file", "node1", str(tmp_path)
+        )
+        assert not ok
+        assert "not found locally" in out
+
+    def test_node_without_report_dir_fails_cleanly(self, tmp_path):
+        # base exists but holds no report for the node
+        (tmp_path / "sosreport-othernode").mkdir()
+        ok, out = self._engine()._run_sos_cmd("cat {file}", "some/file", "node1", str(tmp_path))
+        assert not ok
+        assert "No sosreport directory for node 'node1'" in out
+
+    def test_glob_pattern_without_matches_fails_cleanly(self, tmp_path):
+        _make_node_sos(tmp_path)
+        ok, out = self._engine()._run_sos_cmd(
+            "cat {file}", "sos_commands/*/*.cfg", "node1", str(tmp_path)
+        )
+        assert not ok
+        assert "No files matching pattern" in out
+
+    def test_missing_file_fails_cleanly(self, tmp_path):
+        _make_node_sos(tmp_path)
+        ok, out = self._engine()._run_sos_cmd(
+            "cat {file}", "sos_commands/not/there.txt", "node1", str(tmp_path)
+        )
+        assert not ok
+        assert "File not found" in out
+
+    def test_glob_match_runs_the_command(self, tmp_path):
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        (target / "data.cfg").write_text("cib content")
+        ok, out = self._engine()._run_sos_cmd(
+            "cat {file}", "sos_commands/x/*.cfg", "node1", str(tmp_path)
+        )
+        assert ok
+        assert out.strip() == "cib content"
+
+    def test_executor_exception_is_a_clean_failure(self, tmp_path, monkeypatch):
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        (target / "data.txt").write_text("data")
+
+        def boom(cmd, timeout=None):
+            raise RuntimeError("local shell exploded")
+
+        monkeypatch.setattr("sap_cluster_checks.executor.run_local_shell", boom)
+        ok, out = self._engine()._run_sos_cmd(
+            "cat {file}", "sos_commands/x/data.txt", "node1", str(tmp_path)
+        )
+        assert not ok
+        assert "local shell exploded" in out
+
+
+class TestReadSosreport:
+    def _engine(self):
+        return RulesEngine()
+
+    def test_glob_match_reads_first_file(self, tmp_path):
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        (target / "a.txt").write_text("first")
+        ok, out = self._engine()._read_sosreport("sos_commands/x/*.txt", "node1", str(tmp_path))
+        assert ok
+        assert out == "first"
+
+    def test_glob_without_matches_fails_cleanly(self, tmp_path):
+        _make_node_sos(tmp_path)
+        ok, out = self._engine()._read_sosreport("sos_commands/x/*.txt", "node1", str(tmp_path))
+        assert not ok
+        assert "No files matching pattern" in out
+
+    def test_unreadable_glob_match_is_a_clean_failure(self, tmp_path):
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        secret = target / "a.txt"
+        secret.write_text("data")
+        secret.chmod(0o000)
+        ok, out = self._engine()._read_sosreport("sos_commands/x/*.txt", "node1", str(tmp_path))
+        assert not ok
+
+    def test_unreadable_plain_file_is_a_clean_failure(self, tmp_path):
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        secret = target / "a.txt"
+        secret.write_text("data")
+        secret.chmod(0o000)
+        ok, out = self._engine()._read_sosreport("sos_commands/x/a.txt", "node1", str(tmp_path))
+        assert not ok
+
+    def test_missing_plain_file_is_data_not_collected(self, tmp_path):
+        _make_node_sos(tmp_path)
+        ok, out = self._engine()._read_sosreport("sos_commands/x/a.txt", "node1", str(tmp_path))
+        assert not ok
+        assert "File not found" in out
+
+
+class TestCollectFromSosreport:
+    """The sos_path -> sos_cmd -> alternates chain of one rule."""
+
+    def _rule(self, **source_defs):
+        from sap_cluster_checks.rules.engine import RuleDefinition
+
+        defaults = {
+            "sos_path": None,
+            "sos_path_alternates": [],
+            "sos_cmd": None,
+            "sos_cmd_file": None,
+        }
+        defaults.update(source_defs)
+        return RuleDefinition(
+            check_id="CHK_X", description="d", severity="WARNING", source_definitions=defaults
+        )
+
+    def test_sos_cmd_fallback_marks_used_cib_xml(self, tmp_path):
+        # sos_path defined but its file is missing -> pcs -f cib.xml
+        # fallback runs and IS a true fallback (used_cib_xml)
+        sos = _make_node_sos(tmp_path)
+        cib = sos / "var" / "lib" / "pacemaker" / "cib"
+        cib.mkdir(parents=True)
+        (cib / "cib.xml").write_text("<cib/>")
+
+        engine = RulesEngine()
+        rule = self._rule(
+            sos_path="sos_commands/cluster/nothing",
+            sos_cmd="cat {file}",
+            sos_cmd_file="var/lib/pacemaker/cib/cib.xml",
+        )
+        ok, out = engine._collect_from_sosreport(rule, "node1", str(tmp_path))
+
+        assert ok
+        assert out.strip() == "<cib/>"
+        assert engine._used_cib_xml is True, "sos_path existed and failed: true fallback"
+
+    def test_sos_cmd_primary_source_does_not_mark_cib(self, tmp_path):
+        # no sos_path at all: sos_cmd is the primary source by design
+        sos = _make_node_sos(tmp_path)
+        cib = sos / "var" / "lib" / "pacemaker" / "cib"
+        cib.mkdir(parents=True)
+        (cib / "cib.xml").write_text("<cib/>")
+
+        engine = RulesEngine()
+        rule = self._rule(
+            sos_cmd="cat {file}",
+            sos_cmd_file="var/lib/pacemaker/cib/cib.xml",
+        )
+        ok, out = engine._collect_from_sosreport(rule, "node1", str(tmp_path))
+
+        assert ok
+        assert out.strip() == "<cib/>"
+        assert engine._used_cib_xml is False
+
+    def test_alternates_are_the_last_resort(self, tmp_path):
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        (target / "alternate.txt").write_text("alternate data")
+
+        engine = RulesEngine()
+        rule = self._rule(
+            sos_path="sos_commands/x/primary.txt",
+            sos_path_alternates=["sos_commands/x/alternate.txt"],
+        )
+        ok, out = engine._collect_from_sosreport(rule, "node1", str(tmp_path))
+
+        assert ok
+        assert out == "alternate data"
+
+    def test_try_sosreport_fallback_rejects_error_output(self, tmp_path):
+        # archive content starting with 'Error:' is a pcs error message,
+        # not usable check data
+        sos = _make_node_sos(tmp_path)
+        target = sos / "sos_commands" / "x"
+        target.mkdir(parents=True)
+        (target / "out.txt").write_text("Error: cluster is not running")
+
+        engine = RulesEngine()
+        rule = self._rule(sos_path="sos_commands/x/out.txt")
+        assert engine._try_sosreport_fallback(rule, "node1", str(tmp_path)) is None
+
+    def test_try_sosreport_fallback_without_base_is_none(self):
+        engine = RulesEngine()
+        rule = self._rule(sos_path="whatever")
+        assert engine._try_sosreport_fallback(rule, "node1", None) is None
+
+
+class TestFallbackProvenanceAnnotation:
+    """_run_check_on_node annotates results whose data came from the
+    live-to-archive fallback."""
+
+    def test_fallback_annotation_fills_missing_details(self, monkeypatch):
+        from sap_cluster_checks.rules.engine import (
+            CheckResult,
+            RuleDefinition,
+            Severity,
+        )
+
+        engine = RulesEngine()
+        rule = RuleDefinition(check_id="CHK_X", description="d", severity="WARNING")
+
+        def fake_impl(rule, node, method, user=None, sos_base=None):
+            engine._tl.used_sosreport_fallback = True
+            return CheckResult(
+                check_id="CHK_X",
+                description="d",
+                status=CheckStatus.SKIPPED,
+                severity=Severity.WARNING,
+                message="",
+            )
+
+        monkeypatch.setattr(engine, "_run_check_on_node_impl", fake_impl)
+        result = engine._run_check_on_node(rule, "node1", "ssh")
+
+        assert result.details == {"data_source": "sosreport-fallback"}
+        assert "data from SOSreport" in result.message

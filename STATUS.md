@@ -16,7 +16,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Current state
 
-- 1328 tests green, coverage 88% (9644 statements); steps.py 100%, cli.py 99%
+- 1475 tests green, coverage 91% (9643 statements); steps.py, engine.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
 - Python >= 3.9; dependencies: PyYAML, fpdf2 (optional, PDF only)
@@ -72,13 +72,24 @@ Coverage below 90% with reasons (as of this release):
 
 | Module | Coverage | Why |
 |---|---|---|
-| `access/discover_access.py` | ~40% | Expected: live-SSH/interactive paths are offline-untestable; corpus covers the hosts path |
-| `report_generator.py` | 66% | PDF render branches |
-| `lib/next_steps.py` | 71% | Advice paths after failures |
-| `lib/hana_status.py` | 72% | HANA status parsing branches |
-| `report/theme.py` | 72% | PDF layout branches |
-| `executor.py` | 78% | SCP/SSH edge paths |
-| `rules/engine.py` | 85% | sosreport fallback branches |
+| `access/discover_access.py` | ~38% | Expected: live-SSH/interactive paths are offline-untestable; corpus covers the hosts path |
+| `report/sections.py` | 85% | PDF section render branches (failure-condition blocks the all-pass fixture never enters) |
+| `lib/install_status.py` | 85% | Install-probe chain branches |
+| `lib/cluster_config.py` | 85% | Config parse branches |
+| `lib/menu.py` | 83% | Interactive menu paths (TTY-driven) |
+| `lib/update.py` | 81% | `--update` deployment-changing paths (live-verified on a9, offline-untestable) |
+| `lib/interactive.py` | 87% | Interactive startup/scan paths (TTY-driven) |
+| `access/sosreport_discovery.py` | 87% | Discovery branches over archive layouts |
+
+Coverage round 4 (2026-12-15) closed the previous last-mile list:
+engine.py 85->100%, executor.py 78->100%, theme.py 72->100%,
+next_steps.py 71->100%, hana_status.py 72->100%,
+report_generator.py 66->99% (only its `__main__` guard remains,
+like cli.py). Total 88->91% with 146 tests added; three fixes fell
+out of the round (standalone `python -m sap_cluster_checks.report_generator`
+invocation documented and tested, `is_secret_key` non-string guard
+that crashed instead of returning False, dead details-None branch in
+the fallback annotation removed).
 
 Deferred by maintainer decision: output slimming (Step-1 double
 banner; step-5 summary vs. "Health Check Complete" duplication) -

@@ -1654,8 +1654,7 @@ class RulesEngine:
         if getattr(self._tl, "used_sosreport_fallback", False):
             suffix = "(data from SOSreport - live unavailable)"
             result.message = f"{result.message} {suffix}" if result.message else suffix
-            if result.details is None:
-                result.details = {}
+            # details is always a dict: CheckResult.__post_init__ normalizes
             result.details["data_source"] = "sosreport-fallback"
         return result
 

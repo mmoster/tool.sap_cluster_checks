@@ -50,3 +50,58 @@ class TestTransformPcsForCib:
         result = _transform("pcs resource config")
         expected = f"pcs -f {RulesEngine.CIB_PATH} resource config"
         assert result == expected
+
+
+class TestExecuteCommandCibFallback:
+    """The transform is wired into _execute_command: a stopped cluster
+    with a cib.xml on disk answers pcs queries from the file."""
+
+    def test_pcs_query_uses_cib_when_cluster_stopped(self, monkeypatch):
+        engine = RulesEngine()
+        monkeypatch.setattr(engine, "_check_cluster_status", lambda *a, **kw: (False, True))
+        captured = {}
+
+        def fake_raw(cmd, node=None, method="ssh", user=None, timeout=None):
+            captured["cmd"] = cmd
+            return True, "resource config from cib"
+
+        monkeypatch.setattr(engine, "_execute_command_raw", fake_raw)
+
+        ok, out = engine._execute_command("pcs resource config", "node1", "ssh")
+
+        assert ok
+        assert out == "resource config from cib"
+        assert f"-f {RulesEngine.CIB_PATH}" in captured["cmd"], (
+            "cluster stopped + cib available: the query must run against cib.xml"
+        )
+
+    def test_cluster_running_keeps_original_command(self, monkeypatch):
+        engine = RulesEngine()
+        monkeypatch.setattr(engine, "_check_cluster_status", lambda *a, **kw: (True, True))
+        captured = {}
+
+        def fake_raw(cmd, node=None, method="ssh", user=None, timeout=None):
+            captured["cmd"] = cmd
+            return True, "live"
+
+        monkeypatch.setattr(engine, "_execute_command_raw", fake_raw)
+
+        ok, out = engine._execute_command("pcs resource config", "node1", "ssh")
+
+        assert ok
+        assert captured["cmd"] == "pcs resource config"
+
+    def test_non_pcs_command_never_probes_cluster_state(self, monkeypatch):
+        engine = RulesEngine()
+
+        def boom(*a, **kw):
+            raise AssertionError("crm_mon queries must not run for non-pcs commands")
+
+        monkeypatch.setattr(engine, "_check_cluster_status", boom)
+
+        def fake_raw(cmd, node=None, method="ssh", user=None, timeout=None):
+            return True, "ok"
+
+        monkeypatch.setattr(engine, "_execute_command_raw", fake_raw)
+        ok, _ = engine._execute_command("crm_mon -1", "node1", "ssh")
+        assert ok

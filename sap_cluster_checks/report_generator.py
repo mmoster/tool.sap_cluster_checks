@@ -228,8 +228,13 @@ def load_unified_yaml_report(yaml_path: str) -> tuple:
     return results, summary, cluster_info, None
 
 
-if __name__ == "__main__":
-    # Standalone mode - convert YAML to PDF
+def main(argv=None):
+    """Standalone mode - convert YAML to PDF.
+
+    Entry: python -m sap_cluster_checks.report_generator (running the
+    FILE directly breaks the relative imports - the E8 rule from
+    lib.utils applies here too).
+    """
     import argparse
 
     parser = argparse.ArgumentParser(
@@ -237,13 +242,13 @@ if __name__ == "__main__":
         epilog="""
 Examples:
   # Generate PDF from unified YAML report
-  python report_generator.py 20260410_120000_mycluster.yaml
+  python -m sap_cluster_checks.report_generator 20260410_120000_mycluster.yaml
 
   # Generate PDF with custom output path
-  python report_generator.py report.yaml -o custom_report.pdf
+  python -m sap_cluster_checks.report_generator report.yaml -o custom_report.pdf
 
   # Generate demo PDF (no YAML input)
-  python report_generator.py --demo
+  python -m sap_cluster_checks.report_generator --demo
         """,
     )
     parser.add_argument("yaml_report", nargs="?", help="YAML report file to convert to PDF")
@@ -261,7 +266,7 @@ Examples:
     )
     parser.add_argument("--demo", action="store_true", help="Generate a demo PDF with sample data")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     install_status = None
 
@@ -333,3 +338,7 @@ Examples:
         results, summary, cluster_info, args.output, install_status
     )
     print(f"PDF report generated: {output}")
+
+
+if __name__ == "__main__":
+    main()
