@@ -1,5 +1,30 @@
 # Changelog
 
+## v3.5.1 (2026-12-15)
+
+Patch release: two SOSreport discovery bugs, both found while
+covering the module (access/sosreport_discovery.py 87 to 98 percent).
+
+### Fixed
+
+- Cluster-node matching across SOSreports compared names by
+  substring: corosync node 'hana1' took the SOSreport of 'hana10',
+  so the wrong node's data was analyzed. The intended short-name vs
+  FQDN match ('hana-04' vs 'hana-04.example.com') now compares the
+  first DNS label - the same class fixed earlier in the engine's
+  directory resolver (review round 2, C7/A3)
+- The second discovery pass over extracted directories without the
+  'sosreport-' prefix read etc/hostname raw: it bypassed the
+  hostname plausibility check (review round 2, S4), so remote-
+  controlled content became a config key unvalidated, and an
+  unreadable etc/hostname aborted the whole discovery. It now uses
+  the shared validating resolver
+- Debug messages: the cluster-name readers logged copy-pasted
+  messages ('brokering seed-host hostname failed', 'hostname alias
+  probe failed') for corosync.conf, pcs status, and crm_mon read
+  failures; each now names its source. A silent 'except: pass' in
+  cluster matching now logs like every other read-failure path
+
 ## v3.5.0 (2026-12-15)
 
 The engine-split release: the 2261-line rules engine becomes eight

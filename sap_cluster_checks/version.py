@@ -30,6 +30,8 @@ v3.5.0 is the engine-split release: the rules engine becomes eight
 focused modules behind the unchanged RulesEngine facade with a
 custom_check handler registry; SSH/SCP failure reasons are no longer
 truncated in diagnostics.
+v3.5.1 fixes two SOSreport discovery bugs: substring node matching
+(hana1 took hana10's report) and an unvalidated etc/hostname pass.
 """
 
-__version__ = "3.5.0"
+__version__ = "3.5.1"

@@ -5,7 +5,7 @@
 > (tests/unit/test_docs_consistency.py) so this file cannot drift
 > silently. Full history: [CHANGELOG.md](CHANGELOG.md).
 
-**Current release:** v3.5.0 (2026-12-15)
+**Current release:** v3.5.1 (2026-12-15)
 
 ## What this is
 
@@ -59,6 +59,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 | Release | Date | Content |
 |---|---|---|
+| v3.5.1 | 2026-12-15 | SOSreport discovery: short-name node matching (hana1 no longer takes hana10's report), validated etc/hostname pass, honest debug messages |
 | v3.5.0 | 2026-12-15 | Engine split: eight focused rules/ modules behind the unchanged facade, custom_check handler registry; SSH/SCP failure reasons no longer truncated; coverage round 5 (93%) |
 | v3.4.0 | 2026-12-15 | Reviewability: acceptance cases in every rule YAML (75 cases, generic harness, gate-enforced), --describe renders them, doc-truth pins, coverage round 4 (91%, five modules at 100%) |
 | v3.3.1 | 2026-12-14 | `--describe --update` double-flag tolerated (describe documents, never acts) |
