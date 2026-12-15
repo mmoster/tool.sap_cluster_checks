@@ -1,0 +1,24 @@
+=== CLUSTER_NODES ===
+1 ndc1hana01 member
+2 ndc1hana02 member
+3 ndc1hana03 member
+4 ndc2hana01 member
+5 ndc2hana02 member
+=== MAJORITY_MAKER ===
+majority_maker_node=ndc1hana03
+detection_method=location_constraint
+=== HANA_PACKAGES ===
+resource-agents-sap-hana-scaleout-0.164.2-3.el9.noarch
+=== LOCATION_CONSTRAINTS ===
+        Expression: master-rsc_SAPHana_RH1_HDB10 lt 105
+        Expression: master-rsc_SAPHana_RH1_HDB10 gt 85
+  resource pattern 'rsc_SAPHana*' avoids node 'ndc2hana03' with score INFINITY
+  resource pattern 'rsc_SAPHana*' avoids node 'ndc1hana03' with score INFINITY
+  resource 'rsc_SAPHanaTopology_RH1_10-clone' avoids node 'ndc1hana03' with score INFINITY
+  resource 'rsc_SAPHanaFilesystem_RH1_10-clone' avoids node 'ndc1hana03' with score INFINITY
+  resource 'rsc_SAPHanaController_RH1_10-clone' avoids node 'ndc1hana03' with score INFINITY
+  resource 'rsc_SAPHanaController_RH1_10-clone'
+  resource 'rsc_SAPHanaTopology_RH1_10-clone'
+        Expression: master-rsc_SAPHanaController_RH1_10 gt 140
+        Expression: master-rsc_SAPHanaController_RH1_10 gt 140
+=== RESOURCE_DISCOVERY ===

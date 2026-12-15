@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- A broken check dispatch manifest is reported with its reason (YAML
+  syntax error with line and column, empty file, wrong shape) instead
+  of always "not found" (review finding R1).
+- A failing --record file is warned about once instead of silently
+  producing an incomplete recording (X1); unreadable clone-max/node
+  counts in the cluster type detection are logged before defaulting
+  to Scale-Up (R2).
+- CHK_MAJORITY_MAKER and CHK_HANA_LANDSCAPE carry failing acceptance
+  cases (A2, A3); both rules already behaved correctly.
+
 ### Fixed
 
 - CHK_HANA_SR_DETAIL could never fail (review finding A1): match_mode

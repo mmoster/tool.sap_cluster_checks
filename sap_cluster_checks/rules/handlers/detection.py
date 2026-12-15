@@ -6,9 +6,12 @@ validating expectations and always return PASSED with the parsed
 payload - the cluster_type classification lives in the details.
 """
 
+import logging
 from typing import Dict
 
 from ..models import CheckResult, CheckStatus, RuleDefinition, Severity
+
+logger = logging.getLogger(__name__)
 
 
 def handle_detection(engine, rule, parsed, node, output):
@@ -69,13 +72,18 @@ class DetectionMixin:
         try:
             node_count = int(node_count_str) if node_count_str else 0
         except (ValueError, TypeError):
+            logger.debug("CHK_CLUSTER_TYPE: unreadable node count %r, assuming 0", node_count_str)
             node_count = 0
 
         # Get clone-max value (number of HANA nodes)
         try:
             clone_max = int(clone_max_str) if clone_max_str else 2
         except (ValueError, TypeError):
-            clone_max = 2  # Default to Scale-Up assumption
+            # Default to the Scale-Up assumption - visibly (review R2)
+            logger.debug(
+                "CHK_CLUSTER_TYPE: unreadable clone-max %r, assuming 2 (Scale-Up)", clone_max_str
+            )
+            clone_max = 2
 
         # Detect based on resource presence
         has_saphana = saphana_resource is not None

@@ -185,12 +185,12 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         # Load dispatch manifest
         self.dispatch = CheckDispatch(dispatch_path)
         if not self.dispatch.load():
+            reason = getattr(self.dispatch, "load_error", None) or "not found or invalid"
             if dispatch_path:
-                print(f"[ERROR] dispatch manifest {dispatch_path} not found or invalid.")
+                print(f"[ERROR] dispatch manifest: {reason}")
             else:
-                print(
-                    "[ERROR] rules/check_dispatch.yaml not found. Re-clone from repository to restore."
-                )
+                print(f"[ERROR] rules/check_dispatch.yaml: {reason}")
+                print("        Re-clone from repository (or sap-hc --update) to restore.")
             sys.exit(1)
 
         # Gate registry for dispatch-driven execution.

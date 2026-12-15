@@ -110,3 +110,27 @@ acceptance:
       parsed:
         majority_maker_node: "ndc1hana03"
         detection_method: "location_constraint"
+  # The same real output with the resource-discovery=never lines
+  # removed: protected, but orphaned-resource noise possible
+  - case: missing_resource_discovery_never_warns
+    input_file: ndc_without_resource_discovery_never.txt
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["resource-discovery=never missing"]
+  # No avoidance constraint at all (review finding A2: the rule had no
+  # failing evidence) - the majority maker could run HANA resources
+  - case: no_avoidance_constraint_is_critical
+    input: |
+      majority_maker_node=ndc1hana03
+      detection_method=location_constraint
+      Location Constraints:
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No SAPHana avoidance location constraints"]
+  - case: empty_output_fails_closed
+    input: ""
+    expect:
+      status: FAILED
+      severity: CRITICAL

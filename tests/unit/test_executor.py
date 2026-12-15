@@ -422,6 +422,26 @@ class TestRecordingMode:
         finally:
             set_recording_path(None)
 
+    def test_recording_failure_is_warned_once(self, tmp_path, monkeypatch, caplog):
+        """X1 (review): the run continues, but an incomplete recording is
+        reported once instead of surfacing only at replay time."""
+        import logging
+
+        from sap_cluster_checks import executor as ex
+
+        monkeypatch.setattr(ex, "_recording_failed_warned", False)
+        set_recording_path(tmp_path / "no-such-dir" / "rec.jsonl")
+        try:
+            self._install_fake_ssh(monkeypatch)
+            with caplog.at_level(logging.WARNING, logger="sap_cluster_checks.executor"):
+                assert run_ssh("hana-03", "true")[0]
+                assert run_ssh("hana-03", "true")[0]
+        finally:
+            set_recording_path(None)
+        warnings = [r for r in caplog.records if "recording is incomplete" in r.getMessage()]
+        assert len(warnings) == 1
+        assert "no-such-dir" in warnings[0].getMessage()
+
     def test_env_var_recording_path(self, tmp_path, monkeypatch):
         rec = tmp_path / "env.jsonl"
         monkeypatch.setenv("SAP_HC_RECORD", str(rec))

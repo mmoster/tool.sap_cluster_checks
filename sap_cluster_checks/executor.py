@@ -95,6 +95,7 @@ DEFAULT_SCP_TIMEOUT = 30
 _recording_lock = threading.Lock()
 _recording_path = None  # explicit path; None = fall back to the env var
 _recording_warned = False
+_recording_failed_warned = False
 
 # Secret-shaped assignments in command output (fence agents carry
 # passwd=/password= parameters; pcs stonith config prints them)
@@ -193,7 +194,7 @@ def redact_secrets_deep(obj):
 
 
 def _record(record: dict) -> None:
-    global _recording_warned
+    global _recording_warned, _recording_failed_warned
     path = _active_recording_path()
     if not path:
         return
@@ -214,8 +215,12 @@ def _record(record: dict) -> None:
             )
             with os.fdopen(fd, "a") as f:
                 f.write(json.dumps(record) + "\n")
-    except Exception:
-        pass  # error boundary: recording must never break the call
+    except Exception as e:  # noqa: BLE001 - error boundary: recording must never break the call
+        # ...but a broken recording must not go unnoticed until the
+        # replay (review X1): warn once, the run itself continues
+        if not _recording_failed_warned:
+            _recording_failed_warned = True
+            logger.warning("Recording to %s failed, the recording is incomplete: %s", path, e)
 
 
 def _validate_target(host: str, user: str) -> None:

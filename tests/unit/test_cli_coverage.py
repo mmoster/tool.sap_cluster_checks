@@ -263,7 +263,9 @@ class TestInitDispatchManifestFailure:
         with pytest.raises(SystemExit) as exc:
             cli.ClusterHealthCheck(config_dir=str(tmp_path))
         assert exc.value.code == 1
-        assert "check_dispatch.yaml not found" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "rules/check_dispatch.yaml: not found or invalid" in out
+        assert "Re-clone" in out
 
 
 class TestReportDataBranches:

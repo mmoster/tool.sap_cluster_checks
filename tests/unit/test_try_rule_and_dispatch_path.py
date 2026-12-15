@@ -131,7 +131,19 @@ class TestDispatchPath:
         with pytest.raises(SystemExit) as exc:
             ClusterHealthCheck(config_dir=str(tmp_path), dispatch_path=str(tmp_path / "no.yaml"))
         assert exc.value.code == 1
-        assert "no.yaml not found or invalid" in capsys.readouterr().out
+        assert "no.yaml not found" in capsys.readouterr().out
+
+    def test_yaml_syntax_error_reports_the_position(self, tmp_path, capsys):
+        """R1: a broken manifest used to be reported as 'not found'."""
+        from sap_cluster_checks.cli import ClusterHealthCheck
+
+        bad = tmp_path / "dispatch.yaml"
+        bad.write_text("steps:\n  config:\n    phases: [\n")
+        with pytest.raises(SystemExit):
+            ClusterHealthCheck(config_dir=str(tmp_path / "out"), dispatch_path=str(bad))
+        out = capsys.readouterr().out
+        assert "cannot be read" in out
+        assert "line" in out and "not found" not in out
 
     def test_describe_reads_the_given_manifest(self, tmp_path):
         d = yaml.safe_load((RULES / "check_dispatch.yaml").read_text())

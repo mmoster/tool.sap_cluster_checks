@@ -167,3 +167,31 @@ class TestGateFromManifest:
         assert d.load()
         gates = {c.check_id: c.gate for c in d.get_step("s").phases[0].checks}
         assert gates == {"CHK_A": "my_gate", "CHK_B": None}
+
+
+class TestLoadError:
+    """R1 (review): load() says why it failed."""
+
+    def test_missing_file(self, tmp_path):
+        d = CheckDispatch(manifest_path=str(tmp_path / "none.yaml"))
+        assert d.load() is False
+        assert d.load_error.endswith("none.yaml not found")
+
+    def test_syntax_error_keeps_the_yaml_position(self, tmp_path):
+        bad = tmp_path / "bad.yaml"
+        bad.write_text("steps: [\n")
+        d = CheckDispatch(manifest_path=str(bad))
+        assert d.load() is False
+        assert "cannot be read" in d.load_error and "line" in d.load_error
+
+    def test_wrong_shape(self, tmp_path):
+        lst = tmp_path / "list.yaml"
+        lst.write_text("- a\n- b\n")
+        d = CheckDispatch(manifest_path=str(lst))
+        assert d.load() is False
+        assert "not a mapping" in d.load_error
+
+    def test_success_clears_the_error(self):
+        d = CheckDispatch()
+        assert d.load() is True
+        assert d.load_error is None

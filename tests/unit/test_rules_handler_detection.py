@@ -553,3 +553,16 @@ class TestScaleUpExtraNodeMessages:
         assert result.details["cluster_type"] == "Scale-Up"
         assert "additional node" not in result.message
         assert "app server" not in result.message
+
+
+class TestUnreadableCountsAreVisible:
+    """R2 (review): parse fallbacks default visibly in the debug log."""
+
+    def test_unreadable_clone_max_assumes_scale_up_and_logs(self, caplog):
+        import logging
+
+        with caplog.at_level(logging.DEBUG, logger="sap_cluster_checks.rules.handlers.detection"):
+            r = _detect(_parsed(clone_max="two", node_count="x"))
+        assert r.details["cluster_type"] == "Scale-Up"
+        assert "unreadable clone-max 'two', assuming 2 (Scale-Up)" in caplog.text
+        assert "unreadable node count 'x'" in caplog.text

@@ -127,3 +127,11 @@ acceptance:
     expect:
       status: PASSED
       message_contains: ["Not a HANA node"]
+  # The same real output with the overall host status changed to error
+  # (review finding A3: the rule had no failing evidence)
+  - case: landscape_error_warns
+    input_file: hana2_landscape_error.txt
+    expect:
+      status: FAILED
+      severity: WARNING
+      message_contains: ["HANA landscape overall status: error"]

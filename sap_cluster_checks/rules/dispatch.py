@@ -81,24 +81,33 @@ class CheckDispatch:
         self._manifest_path = manifest_path or self.DEFAULT_MANIFEST
         self._steps: Dict[str, DispatchStep] = {}
         self._loaded = False
+        # Why load() returned False (None after a successful load):
+        # missing file, YAML syntax error with position, wrong shape
+        self.load_error: Optional[str] = None
 
     @property
     def loaded(self) -> bool:
         return self._loaded
 
     def load(self) -> bool:
-        """Load the YAML manifest. Returns False if file not found."""
+        """Load the YAML manifest. Returns False when it cannot be used;
+        load_error then says why (review finding R1: a YAML syntax
+        error used to be reported as 'not found')."""
         path = Path(self._manifest_path)
+        self.load_error = None
         if not path.exists():
+            self.load_error = f"{path} not found"
             return False
 
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-        except Exception:
+        except (OSError, yaml.YAMLError) as e:
+            self.load_error = f"{path} cannot be read: {e}"
             return False
 
         if not data or not isinstance(data, dict):
+            self.load_error = f"{path} is empty or not a mapping"
             return False
 
         for step_name, step_data in data.get("steps", {}).items():
