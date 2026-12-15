@@ -775,7 +775,9 @@ def create_and_fetch_sosreports(
             if success:
                 size_mb = local_path.stat().st_size / (1024 * 1024)
                 return (hostname, str(local_path), f"Downloaded ({size_mb:.1f} MB)")
-            return (hostname, None, f"SCP failed: {output.strip()[:60]}")
+            # same truncation class as the SSH probe: the reason is the
+            # diagnostic, 'No such file or directory' paths included
+            return (hostname, None, f"SCP failed: {output.strip()}")
 
         except Exception as e:
             return (hostname, None, f"Error: {str(e)}")

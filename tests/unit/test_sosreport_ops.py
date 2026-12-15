@@ -470,6 +470,53 @@ def test_create_and_fetch_sosreports_full_workflow(tmp_path, monkeypatch, capsys
     assert "Downloaded 2 sosreports" in out
 
 
+def test_create_and_fetch_sosreports_scp_failure_reason_not_truncated(
+    tmp_path, monkeypatch, capsys
+):
+    """The SCP failure reason is the diagnostic (E2 spirit): the old
+    [:60] cut it off in the per-node fetch status line (user report,
+    2026-12-15 - same truncation class as the SSH probe)."""
+    monkeypatch.setattr(
+        ops_mod,
+        "discover_cluster_from_node",
+        lambda seed, user: {
+            "success": True,
+            "cluster_name": "s4h-cluster",
+            "cluster_running": True,
+            "nodes": ["hana-03"],
+        },
+    )
+    _fake_run_ssh(
+        monkeypatch,
+        [
+            ("echo ok", (True, "ok")),
+            ("SOS_INSTALLED", (True, "SOS_INSTALLED=yes\nSOS_CONF_OK=yes\nEXTRAS_OK=yes\n")),
+            ("hana-03 sos report", (True, "generated:\n  /var/tmp/sosreport-hana-03.tar.xz\n")),
+        ],
+    )
+    reason = (
+        "scp: /var/tmp/sosreport-hana-03.tar.xz: No such file or directory "
+        "AND THIS TAIL MUST SURVIVE THE STATUS LINE"
+    )
+    monkeypatch.setattr(
+        ops_mod.executor,
+        "run_scp",
+        lambda host, remote, local, **kw: (False, reason),
+    )
+
+    downloaded = ops_mod.create_and_fetch_sosreports(
+        "hana-03",
+        output_dir=str(tmp_path / "sos"),
+        configure_extensions=True,
+        interactive=False,
+    )
+
+    assert downloaded == []
+    out = capsys.readouterr().out
+    assert "SCP failed:" in out
+    assert reason in out, "the full SCP failure reason must reach the status line"
+
+
 def test_create_and_fetch_sosreports_reuses_existing_download(tmp_path, monkeypatch):
     """A locally existing archive is not fetched again."""
     monkeypatch.setattr(

@@ -315,6 +315,26 @@ def test_check_ssh_access_direct_and_via_ssh_config(tmp_path, monkeypatch):
     assert disc.check_ssh_access("hana-03") == (False, None)
 
 
+def test_check_ssh_access_debug_log_not_truncated(tmp_path, monkeypatch, caplog):
+    """--debug exists to see WHY access fails; the old [:60] cut hid
+    the reason exactly when it was needed (user report, 2026-12-15)."""
+    import logging as _logging
+
+    disc = _discovery(tmp_path)
+    reason = (
+        "Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password) "
+        "AND THIS TAIL MUST SURVIVE THE LOG"
+    )
+    monkeypatch.setattr(disc, "_is_port_open", lambda host, port=22, timeout=2: True)
+    _script_run_ssh(monkeypatch, [("echo ok", (False, reason))])
+
+    with caplog.at_level(_logging.DEBUG, logger="sap_cluster_checks.access.ssh_discovery"):
+        assert disc.check_ssh_access("hana-03") == (False, None)
+
+    joined = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert reason in joined, "the full failure reason must reach the debug log"
+
+
 def test_check_ansible_access(tmp_path, monkeypatch):
     disc = _discovery(tmp_path)
     monkeypatch.setattr(

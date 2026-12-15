@@ -1050,7 +1050,10 @@ class SSHDiscoveryMixin:
                 )
                 if success and "ok" in output:
                     return True, try_user
-                logger.debug("SSH %s@%s failed: %s", try_user, hostname, output.strip()[:60])
+                # E2 spirit: the failure reason IS the diagnostic - the
+                # old [:60] cut hid it exactly when --debug was used to
+                # find out why access fails (user report, 2026-12-15)
+                logger.debug("SSH %s@%s failed: %s", try_user, hostname, output.strip())
             except Exception as e:
                 # E1/T7 (review round 2): the executor turns ordinary
                 # connection failures into (False, reason) tuples - an
