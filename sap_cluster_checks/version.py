@@ -26,6 +26,10 @@ harness, gate-enforced, rendered by --describe), the check inventory
 docs are pinned against the rules, and the coverage last-mile round
 closes at 91 percent with engine.py, executor.py, next_steps.py,
 hana_status.py, and theme.py fully covered.
+v3.5.0 is the engine-split release: the rules engine becomes eight
+focused modules behind the unchanged RulesEngine facade with a
+custom_check handler registry; SSH/SCP failure reasons are no longer
+truncated in diagnostics.
 """
 
-__version__ = "3.4.0"
+__version__ = "3.5.0"

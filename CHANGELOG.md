@@ -1,5 +1,49 @@
 # Changelog
 
+## v3.5.0 (2026-12-15)
+
+The engine-split release: the 2261-line rules engine becomes eight
+focused modules behind the unchanged RulesEngine facade, so a
+mechanism change is reviewed in a 150-580 line module instead of a
+monolith. Behavior is unchanged - proven by the full suite on every
+split commit and a live before/after run against the lab cluster
+(41/41 check results identical). 1555 tests at v3.4.0, 1579 now.
+
+### Changed
+
+- Rules engine split along the YAML layers (reviewability design,
+  Phase 2): rules/models.py (data model, re-exported by engine.py),
+  rules/loader.py (rule loading), rules/sosreport.py (archive
+  resolution, readers, the sos_path -> sos_cmd -> alternates collect
+  chain), rules/execution.py (preflight, command execution, parsing,
+  expectation evaluation, the per-node run with live-to-archive
+  fallback), rules/scopes.py (run_check scope aggregation), and
+  rules/handlers/ (custom_check registry: detection, clone_max, hadr).
+  engine.py keeps the facade and core run state at 335 lines; every
+  module is fully covered. Importers of rules.engine are unaffected
+- custom_check dispatch goes through a handler registry instead of an
+  if-chain: a new mechanism is a new handler module plus a registry
+  entry plus the schema enum - the execution path stays untouched
+
+### Fixed
+
+- SSH and SCP failure reasons are no longer truncated: with --debug,
+  the SSH access probe logged the failure output cut to 60
+  characters - hiding the exact reason (Permission denied, ProxyJump
+  errors) precisely when the user asked to see it. The -F fetch
+  workflow cut the SCP failure reason in its per-node status line the
+  same way. Both now carry the full text (user report)
+- A dead ImportError guard around an in-package import in the
+  cluster config extraction is removed
+
+### Tests
+
+- Coverage round 5: report/sections.py 85 to 96 percent (unhealthy-
+  cluster render branches), lib/cluster_config.py 85 to 100 (source
+  selection per node), lib/install_status.py 85 to 98 (installed-rpms,
+  systemctl, unreadable archive files, live probe branches). Total
+  coverage 91 to 93 percent
+
 ## v3.4.0 (2026-12-15)
 
 The reviewability release: every health check carries its own
