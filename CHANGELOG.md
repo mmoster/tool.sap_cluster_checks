@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v3.6.0 (2026-12-15)
+
+Minor release: review and rule-development tooling, a module split of
+the step orchestration, and coverage round 6.
 
 ### Added
 

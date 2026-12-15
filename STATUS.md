@@ -5,7 +5,7 @@
 > (tests/unit/test_docs_consistency.py) so this file cannot drift
 > silently. Full history: [CHANGELOG.md](CHANGELOG.md).
 
-**Current release:** v3.5.2 (2026-12-15)
+**Current release:** v3.6.0 (2026-12-15)
 
 ## What this is
 
@@ -65,6 +65,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 | Release | Date | Content |
 |---|---|---|
+| v3.6.0 | 2026-12-15 | Review tooling: `--try-rule` (one rule file offline, same case comparison as CI) and `--dispatch-path`; lib/steps.py split into four modules; rules tests named after their modules; startup cluster-name crm_mon fallback; coverage 97% |
 | v3.5.2 | 2026-12-15 | CHK_HANA_PROCESS_STATUS v2.0: stopped HANA is CRITICAL on the primary site, WARNING (missing redundancy) on the secondary, CRITICAL when the role is undeterminable |
 | v3.5.1 | 2026-12-15 | SOSreport discovery: short-name node matching (hana1 no longer takes hana10's report), validated etc/hostname pass, honest debug messages |
 | v3.5.0 | 2026-12-15 | Engine split: eight focused rules/ modules behind the unchanged facade, custom_check handler registry; SSH/SCP failure reasons no longer truncated; coverage round 5 (93%) |

@@ -35,6 +35,9 @@ v3.5.1 fixes two SOSreport discovery bugs: substring node matching
 v3.5.2 makes CHK_HANA_PROCESS_STATUS fail on stopped HANA processes,
 CRITICAL on the primary site, WARNING (missing redundancy) on the
 secondary.
+v3.6.0 adds --try-rule and --dispatch-path for rule review and
+development, splits lib/steps.py, and gives the interactive startup
+the crm_mon cluster-name fallback.
 """
 
-__version__ = "3.5.2"
+__version__ = "3.6.0"
