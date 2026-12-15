@@ -323,11 +323,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
 
                     with ThreadPoolExecutor(
                         max_workers=min(len(all_hosts), self.MAX_WORKERS)
-                    ) as executor:
+                    ) as pool:
                         futures = {
-                            executor.submit(
-                                self.check_node_access, hostname, None, sos_path
-                            ): hostname
+                            pool.submit(self.check_node_access, hostname, None, sos_path): hostname
                             for hostname, sos_path in all_hosts.items()
                         }
                         for future in as_completed(futures):
@@ -363,27 +361,23 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                     # the cluster entry; the config extraction unions it
                     # with the archive hardware per node.
                     if not self.force_offline:
-                        try:
-                            from ..lib.node_hardware import collect_via_ssh
-                            from .. import executor
-                        except ImportError:
-                            collect_via_ssh = None
-                        if collect_via_ssh is not None:
-                            live_hw = {}
-                            for hostname, node_info in self.config.nodes.items():
-                                if node_info.get("preferred_method") != "ssh":
-                                    continue
-                                ssh_user = node_info.get("ssh_user") or "root"
+                        from ..lib.node_hardware import collect_via_ssh
 
-                                def _run(cmd, target=hostname, user=ssh_user):
-                                    ok, out = executor.run_ssh(target, cmd, user=user, timeout=15)
-                                    return out if ok else ""
+                        live_hw = {}
+                        for hostname, node_info in self.config.nodes.items():
+                            if node_info.get("preferred_method") != "ssh":
+                                continue
+                            ssh_user = node_info.get("ssh_user") or "root"
 
-                                hw = collect_via_ssh(_run)
-                                if hw:
-                                    live_hw[hostname] = hw
-                            if live_hw and cluster_name in self.config.clusters:
-                                self.config.clusters[cluster_name]["node_hardware"] = live_hw
+                            def _run(cmd, target=hostname, user=ssh_user):
+                                ok, out = executor.run_ssh(target, cmd, user=user, timeout=15)
+                                return out if ok else ""
+
+                            hw = collect_via_ssh(_run)
+                            if hw:
+                                live_hw[hostname] = hw
+                        if live_hw and cluster_name in self.config.clusters:
+                            self.config.clusters[cluster_name]["node_hardware"] = live_hw
 
                     self.config.sosreport_directory = self.sosreport_dir
                     self.config.discovery_complete = True
@@ -476,10 +470,10 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         # 4. Check access to all hosts using thread pool
         print(f"\n=== Checking access to {len(all_hosts)} hosts (multithreaded) ===")
 
-        with ThreadPoolExecutor(max_workers=self.MAX_WORKERS) as executor:
+        with ThreadPoolExecutor(max_workers=self.MAX_WORKERS) as pool:
             futures = {}
             for hostname, info in all_hosts.items():
-                future = executor.submit(
+                future = pool.submit(
                     self.check_node_access,
                     hostname,
                     info.get("ansible_info"),
