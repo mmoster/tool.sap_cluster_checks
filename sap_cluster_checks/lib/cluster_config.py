@@ -30,18 +30,15 @@ def extract_cluster_config(check, cluster_name: str = None) -> dict:
     # separate dict because `extracted` is replaced wholesale below.
     node_hardware = {}
     if check.access_config:
-        try:
-            from .node_hardware import collect_from_sosreport
-        except ImportError:
-            collect_from_sosreport = None
-        if collect_from_sosreport is not None:
-            for node_name, node_info in (check.access_config.nodes or {}).items():
-                sos_path = node_info.get("sosreport_path")
-                if not sos_path:
-                    continue
-                hardware = collect_from_sosreport(sos_path)
-                if hardware:
-                    node_hardware[node_name] = hardware
+        from .node_hardware import collect_from_sosreport
+
+        for node_name, node_info in (check.access_config.nodes or {}).items():
+            sos_path = node_info.get("sosreport_path")
+            if not sos_path:
+                continue
+            hardware = collect_from_sosreport(sos_path)
+            if hardware:
+                node_hardware[node_name] = hardware
 
     # Find source for extraction
     if check.access_config:
