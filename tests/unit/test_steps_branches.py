@@ -754,7 +754,9 @@ class TestRunAllChecksFlows:
             clusters={"clu1": {"nodes": ["n1"]}}, nodes={"n1": {}}
         )
         calls = []
-        monkeypatch.setattr(steps_mod, "show_config", lambda *a, **kw: calls.append((a, kw)))
+        import sap_cluster_checks.lib.run_summary as run_summary
+
+        monkeypatch.setattr(run_summary, "show_config", lambda *a, **kw: calls.append((a, kw)))
         check.run_all_checks()
         assert calls, "verbose mode renders the saved configuration after the run"
 

@@ -222,7 +222,7 @@ class TestExitCodes:
         # determinable -> exit 2 (in progress), never 0 (not 'all good')
         check = self._check(tmp_path, results=[])
         monkeypatch.setattr(
-            "sap_cluster_checks.lib.steps.final_install_status",
+            "sap_cluster_checks.lib.run_summary.final_install_status",
             lambda check: (False, 0, [], 7, {}),
         )
         with capsys.disabled():

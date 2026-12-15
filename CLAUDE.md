@@ -7,7 +7,7 @@
 
 ## Architecture
 - Main CLI entry: `sap_cluster_checks/cli.py` (ClusterHealthCheck class)
-- Step orchestration: `sap_cluster_checks/lib/steps.py` (run_all_checks, dispatch gates, post-phase hooks)
+- Step orchestration: `sap_cluster_checks/lib/steps.py` (run_all_checks, dispatch gates); post-phase hooks in `lib/phase_hooks.py`, report step in `lib/step_report.py`, end-of-run summary and exit code in `lib/run_summary.py`
 - In-tool docs: `sap_cluster_checks/lib/describe.py` (--describe; topics cron/sosreports/update)
 - Admin upgrade: `sap_cluster_checks/lib/update.py` (--update; the only deployment-changing path)
 - Cron drift report: `sap_cluster_checks/lib/drift_report.py` (--cron)

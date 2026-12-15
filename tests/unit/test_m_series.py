@@ -73,11 +73,12 @@ class TestM7OneSummary:
         assert counts["failed"] == 2 and counts["warning_count"] == 1
 
     def test_run_flow_uses_the_shared_definition(self):
-        # source pin: run_all_checks computes the second summary via
+        # source pin: the end-of-run summary (finish_run, split out of
+        # run_all_checks) computes the second summary via
         # results_count_line, never its own ad-hoc list comprehension
-        import sap_cluster_checks.lib.steps as steps_mod
+        import sap_cluster_checks.lib.run_summary as run_summary
 
-        source = inspect.getsource(steps_mod.run_all_checks)
+        source = inspect.getsource(run_summary.finish_run)
         assert "results_count_line(" in source
         assert 'hasattr(r, "status") and r.status == CheckStatus.FAILED' not in source, (
             "no second, drifting status filter in the run flow (M7)"
