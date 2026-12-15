@@ -144,3 +144,73 @@ class TestDispatchPath:
         assert repo.returncode == copy.returncode == 0
         assert "not dispatched" not in repo.stdout
         assert "not dispatched" in copy.stdout
+
+
+class TestTryRuleNeverExecutes:
+    def test_no_subprocess_for_any_shipped_rule(self, monkeypatch, capsys):
+        """--try-rule accepts YAML from anywhere; rule YAML is trusted by
+        run_local_shell's contract, so try-rule must never execute a
+        command - every shipped rule's cases run with subprocess and
+        os.system disarmed."""
+        import os
+        import subprocess
+
+        def boom(*a, **k):
+            raise AssertionError(f"--try-rule executed a command: {a[:1]}")
+
+        for name in ("run", "Popen", "check_output", "call"):
+            monkeypatch.setattr(subprocess, name, boom)
+        monkeypatch.setattr(os, "system", boom)
+        for f in sorted((RULES / "health_checks").glob("CHK_*.yaml")):
+            assert try_rule.run_try_rule(str(f)) == 0, f.name
+
+
+class TestCaseMismatches:
+    def _result(self, **kw):
+        rule = try_rule.rule_from_yaml(yaml.safe_load(REPLICATION.read_text()))
+        r = try_rule.run_rule_on_text(rule, "x_srmode=async\n")
+        for k, v in kw.items():
+            setattr(r, k, v)
+        return r
+
+    def test_each_expect_field_is_compared(self):
+        r = self._result()
+        assert try_rule.case_mismatches(r, {"status": "FAILED", "severity": "CRITICAL"}) == []
+        problems = try_rule.case_mismatches(
+            r,
+            {
+                "status": "FAILED",
+                "severity": "INFO",
+                "parsed": {"async_mode": "sync", "missing_key": 1},
+                "message_contains": ["NOPE"],
+                "not_message_contains": ["ASYNC"],
+            },
+        )
+        joined = " | ".join(problems)
+        assert "expected severity INFO" in joined
+        assert "parsed['async_mode'] is 'async', expected 'sync'" in joined
+        assert "lacks 'missing_key'" in joined
+        assert "lacks 'NOPE'" in joined
+        assert "must not contain 'ASYNC'" in joined
+
+
+class TestSchemaAvailability:
+    def test_skipped_without_jsonschema(self, monkeypatch, capsys):
+        import builtins
+
+        real_import = builtins.__import__
+
+        def no_jsonschema(name, *a, **k):
+            if name == "jsonschema":
+                raise ImportError(name)
+            return real_import(name, *a, **k)
+
+        monkeypatch.setattr(builtins, "__import__", no_jsonschema)
+        assert try_rule.run_try_rule(str(REPLICATION)) == 0
+        assert "schema: skipped (jsonschema not installed)" in capsys.readouterr().out
+
+    def test_skipped_without_schema_file(self, monkeypatch, tmp_path, capsys):
+        pytest.importorskip("jsonschema")
+        monkeypatch.setattr(try_rule, "SCHEMA_PATH", tmp_path / "none.json")
+        assert try_rule.run_try_rule(str(REPLICATION)) == 0
+        assert "not found" in capsys.readouterr().out
