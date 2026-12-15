@@ -16,7 +16,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Current state
 
-- 1601 tests green, coverage 93% (9715 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- 1663 tests green, coverage 97% (9684 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
 - Acceptance-in-YAML: all 31 rules carry spec + evidence (75 cases) executed by tests/rules/test_acceptance.py; the acceptance gate fails CI for enabled rules without cases; `sap-hc --describe <CHECK_ID>` renders them (reviewability design, docs/superpowers/specs/)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
@@ -79,15 +79,22 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 ## Where improvements are waiting
 
-Coverage below 90% with reasons (as of this release):
+Coverage below 90%: only `__main__.py` (the two-line `python -m`
+entry, exercised by the subprocess smoke tests, invisible to in-process
+coverage). Every other module is at 93% or higher.
 
-| Module | Coverage | Why |
-|---|---|---|
-| `access/discover_access.py` | ~38% | Expected: live-SSH/interactive paths are offline-untestable; corpus covers the hosts path |
-| `lib/menu.py` | 83% | Interactive menu paths (TTY-driven) |
-| `lib/update.py` | 81% | `--update` deployment-changing paths (live-verified on a9, offline-untestable) |
-| `lib/interactive.py` | 87% | Interactive startup/scan paths (TTY-driven) |
-| `lib/cluster_report.py` | 89% | Report data-model edge branches |
+Coverage round 6 (2026-12-15, after v3.5.2): the modules this file used
+to list as offline-untestable were not - access/discover_access.py
+38->93% (the whole -s SOSreport orchestration runs on on-disk sosreport
+trees with a stubbed SSH probe), lib/update.py 81->100% (against real
+local git repositories), lib/menu.py 83->100%, lib/interactive.py
+87->100%, lib/cluster_report.py 89->100%, hadr_provider/suggestions.py
+87->100%; total 93->97%. Fixes on the way: a name-shadowing trap in
+discover_all (the thread pool was named 'executor' and only a
+'dead-looking' re-import kept run_ssh working), four dead report-model
+methods including a hand-maintained key list, unreachable returns and a
+PyYAML fallback for a hard dependency in interactive.py, and
+copy-pasted debug messages in the cluster-name reader.
 
 Coverage round 5 (2026-12-15, after v3.4.0): report/sections.py
 85->96%, lib/cluster_config.py 85->100% (a dead ImportError guard
