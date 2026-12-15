@@ -21,6 +21,15 @@ from .. import executor
 
 logger = logging.getLogger(__name__)
 
+# Node names from 'pcs status nodes': only the words after a status
+# label. Splitting every line into words let 'Standby with resource(s)
+# running:' contribute the phantom node 'with' (valid hostname shape)
+# whenever crm_node -l failed and this fallback ran.
+PCS_STATUS_NODES_FILTER = (
+    "sed -nE 's/^[[:space:]]*(Online|Standby|Standby with resource\\(s\\) running|"
+    "Maintenance|Offline):[[:space:]]*//p' | tr ' ' '\\n' | grep -v '^$'"
+)
+
 
 def extract_site_names(sites_output: str, sid: str = "") -> List[str]:
     """Extract clean site names from SAPHanaSR-showAttr output.
@@ -724,7 +733,7 @@ class SSHDiscoveryMixin:
         discovery_commands = [
             # Pacemaker commands (work on RHEL)
             "crm_node -l | awk '{print $2}'",
-            "pcs status nodes | grep -E 'Online|Standby|Offline' | tr ' ' '\\n' | grep -v -E '^$|Online|Standby|Offline|:'",
+            f"pcs status nodes | {PCS_STATUS_NODES_FILTER}",
             "corosync-cmapctl -b nodelist.node | grep 'ring0_addr' | cut -d= -f2 | tr -d ' '",
         ]
 
@@ -855,7 +864,7 @@ class SSHDiscoveryMixin:
             # crm_node (Pacemaker command)
             "crm_node -l | awk '{print $2}'",
             # pcs status (RHEL primary method)
-            "pcs status nodes | grep -E 'Online|Standby|Offline' | tr ' ' '\\n' | grep -v -E '^$|Online|Standby|Offline|:'",
+            f"pcs status nodes | {PCS_STATUS_NODES_FILTER}",
             # corosync-cmapctl
             "corosync-cmapctl -b nodelist.node | grep 'ring0_addr' | cut -d= -f2 | tr -d ' '",
         ]

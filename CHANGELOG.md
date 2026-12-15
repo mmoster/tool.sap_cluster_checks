@@ -16,6 +16,12 @@
 
 ### Fixed
 
+- Phantom cluster node 'with': when `crm_node -l` failed, the
+  `pcs status nodes` fallback split every line into words, and
+  "Standby with resource(s) running:" added a node named 'with' (seen
+  live: checks SKIPPED on node 'with'). Only the names after a status
+  label are read now.
+
 - CHK_HANA_SR_DETAIL could never fail (review finding A1): match_mode
   any plus an always-passing info expectation passed
   'ReplicationStatus : ERROR' and empty output, optional: true

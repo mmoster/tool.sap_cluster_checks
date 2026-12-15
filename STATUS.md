@@ -19,7 +19,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 - Test map: every rules/ module has tests/unit/test_rules_<module>*.py
   declaring MODULE_UNDER_TEST; tests/unit/test_rules_module_map.py keeps
   that complete (a new module without tests turns CI red)
-- 1711 tests green, coverage 97% (9684 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
+- 1715 tests green, coverage 97% (9684 statements); rules/ split into focused modules (models, engine facade, loader, execution, sosreport, scopes, handlers/) each 100% covered except the register_handler seam; steps.py, executor.py, next_steps.py, hana_status.py, theme.py 100%; cli.py and report_generator.py 99% (their `__main__` guards)
 - Acceptance-in-YAML: all 31 rules carry spec + evidence (75 cases) executed by tests/rules/test_acceptance.py; the acceptance gate fails CI for enabled rules without cases; `sap-hc --describe <CHECK_ID>` renders them (reviewability design, docs/superpowers/specs/)
 - CI green on every push: ruff lint + pytest matrix py3.9-3.14 + coverage
 - 31 health check rules; 3 offline replay corpora (see below)
