@@ -926,6 +926,26 @@ def _render_hana_db_status(pdf, cluster_info):
     pdf.ln(5)
 
 
+def _capped_list(pdf, items: list, cap: int, label: str = "items") -> None:
+    """Render a mono-font list with an italic overflow notice.
+
+    M2/M1.12 (five-pillar review): this pattern existed five times with
+    five hand-synced overflow notices; one helper now. The items are
+    printed as-is (mono, indented); '... and N more <label>' follows
+    when the list exceeds the cap."""
+    for item in items[:cap]:
+        pdf.set_x(10)
+        pdf.multi_cell(0, 4, item)
+    if len(items) > cap:
+        overflow = len(items) - cap
+        notice = (
+            f"  ... and {overflow} more {label}".rstrip() if label else f"  ... and {overflow} more"
+        )
+        pdf.set_font(FONT_SANS, "I", 8)
+        pdf.set_x(10)
+        pdf.cell(0, 4, notice, new_x="LMARGIN", new_y="NEXT")
+
+
 def _render_configured_resources(pdf, cluster_info):
     """Render the configured resources section from cib.xml."""
     resource_config = cluster_info.get("resource_config")
@@ -939,19 +959,7 @@ def _render_configured_resources(pdf, cluster_info):
     if resources.get("list"):
         pdf.sub_section("Cluster Resources")
         pdf.set_font(FONT_MONO, "", 8)
-        for resource in resources.get("list", [])[:20]:
-            pdf.set_x(10)
-            pdf.multi_cell(0, 4, f"- {resource[:90]}")
-        if len(resources.get("list", [])) > 20:
-            pdf.set_font(FONT_SANS, "I", 8)
-            pdf.set_x(10)
-            pdf.cell(
-                0,
-                4,
-                f"  ... and {len(resources['list']) - 20} more resources",
-                new_x="LMARGIN",
-                new_y="NEXT",
-            )
+        _capped_list(pdf, [f"- {r[:90]}" for r in resources.get("list", [])], 20, "resources")
         pdf.ln(3)
 
     sap_hana = resource_config.get("sap_hana", {})
@@ -972,19 +980,7 @@ def _render_configured_resources(pdf, cluster_info):
     if resource_discovery:
         pdf.sub_section("Resource Discovery Settings")
         pdf.set_font(FONT_MONO, "", 8)
-        for rd in resource_discovery[:15]:
-            pdf.set_x(10)
-            pdf.multi_cell(0, 4, rd)
-        if len(resource_discovery) > 15:
-            pdf.set_font(FONT_SANS, "I", 8)
-            pdf.set_x(10)
-            pdf.cell(
-                0,
-                4,
-                f"  ... and {len(resource_discovery) - 15} more",
-                new_x="LMARGIN",
-                new_y="NEXT",
-            )
+        _capped_list(pdf, resource_discovery, 15, label="")
         pdf.ln(3)
 
     location = constraints.get("location", [])
@@ -1018,27 +1014,21 @@ def _render_configured_resources(pdf, cluster_info):
     if colocation:
         pdf.sub_section("Colocation Constraints")
         pdf.set_font(FONT_MONO, "", 8)
-        for col in colocation[:10]:
-            pdf.set_x(10)
-            pdf.multi_cell(0, 4, col)
+        _capped_list(pdf, colocation, 10)
         pdf.ln(3)
 
     order = constraints.get("order", [])
     if order:
         pdf.sub_section("Order Constraints")
         pdf.set_font(FONT_MONO, "", 8)
-        for ord_c in order[:10]:
-            pdf.set_x(10)
-            pdf.multi_cell(0, 4, ord_c)
+        _capped_list(pdf, order, 10)
         pdf.ln(3)
 
     stonith = resource_config.get("stonith", {})
     if stonith.get("devices"):
         pdf.sub_section("STONITH Devices (from cib.xml)")
         pdf.set_font(FONT_MONO, "", 8)
-        for device in stonith.get("devices", [])[:10]:
-            pdf.set_x(10)
-            pdf.multi_cell(0, 4, device)
+        _capped_list(pdf, stonith.get("devices", []), 10)
         pdf.ln(3)
 
     pdf.ln(5)
@@ -1182,9 +1172,9 @@ def _render_check_results(pdf, results, cluster_running, verbose):
                     skip_reasons.add("not applicable (Majority Maker)")
                 elif "scale-out" in msg.lower() or "scale-up" in msg.lower():
                     skip_reasons.add("not applicable (cluster type)")
-                elif "not applicable" in msg.lower():
-                    skip_reasons.add("not applicable")
                 else:
+                    # M2 nit (five-pillar review): the dead 'not
+                    # applicable' elif - its else did the same
                     skip_reasons.add("not applicable")
             reason_text = ", ".join(sorted(skip_reasons)) if skip_reasons else "not applicable"
             pdf.body_text(f"Skipped {len(skipped_checks)} checks ({reason_text})")
