@@ -388,8 +388,6 @@ class CIBParser:
             - majority_maker: identified majority maker node (if any)
             - majority_maker_info: details about majority maker constraints
         """
-        import re
-
         result = {
             "success": False,
             "raw_output": "",
@@ -414,6 +412,28 @@ class CIBParser:
         result["success"] = True
         result["raw_output"] = output
 
+        sections, resource_discovery, mm_constraints = self._scan_constraints(output)
+        result["location"] = sections["location"]
+        result["colocation"] = sections["colocation"]
+        result["order"] = sections["order"]
+        result["resource_discovery"] = resource_discovery
+        self._detect_majority_makers(result, mm_constraints)
+
+        return result
+
+    def _scan_constraints(self, output: str) -> tuple:
+        """Scan pcs constraint output: section state machine (both pcs
+        spellings, C1), resource-discovery contexts, and the majority-
+        maker constraint tracking. Returns (sections dict,
+        resource_discovery list, mm_constraints dict). Verbatim from
+        get_constraints (M2, five-pillar review).
+
+        NOTE: config_extractor._parse_constraints keeps a sibling copy
+        of the section machine (different collection shapes) - sharing
+        it is the remaining M1.3 follow-up."""
+        sections = {"location": [], "colocation": [], "order": []}
+        resource_discovery = []
+        mm_constraints = {}
         current_section = None
         previous_line = ""
 
@@ -455,17 +475,17 @@ class CIBParser:
             elif line_stripped and current_section:
                 # Add to appropriate section
                 if current_section == "location":
-                    result["location"].append(line_stripped)
+                    sections["location"].append(line_stripped)
                 elif current_section == "colocation":
-                    result["colocation"].append(line_stripped)
+                    sections["colocation"].append(line_stripped)
                 elif current_section == "order":
-                    result["order"].append(line_stripped)
+                    sections["order"].append(line_stripped)
 
             # Track resource-discovery settings with context (previous line has node info)
             if "resource-discovery=never" in line.lower():
                 # Previous line contains the node: "resource 'X' avoids node 'nodename'"
                 context = f"{previous_line} | {line_stripped}"
-                result["resource_discovery"].append(context)
+                resource_discovery.append(context)
 
                 # Extract node name and resource for majority maker detection
                 match = re.search(r"avoids node '([^']+)'", previous_line)
@@ -524,7 +544,12 @@ class CIBParser:
                         mm_constraints[node]["controller"] = True
 
             previous_line = line_stripped
+        return sections, resource_discovery, mm_constraints
 
+    def _detect_majority_makers(self, result: dict, mm_constraints: dict) -> None:
+        """Identify hana-excluded nodes from the scanned constraints
+        (all matches, C13; the legacy singulars keep the first).
+        Verbatim from get_constraints."""
         # Identify nodes excluded from both SAPHanaTopology AND
         # SAPHanaController. These are majority makers (Scale-Out,
         # clone-max>=4) or app servers (Scale-Up) - the actual
@@ -544,8 +569,6 @@ class CIBParser:
                         "has_controller_constraint": constraints["controller"],
                         "has_resource_discovery": constraints["resource_discovery"],
                     }
-
-        return result
 
     def get_properties(self) -> Dict[str, Any]:
         """Get cluster properties.
