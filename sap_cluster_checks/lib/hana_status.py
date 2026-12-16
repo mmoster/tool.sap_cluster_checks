@@ -289,63 +289,51 @@ class HanaStatusMixin:
                 continue
             user = node_access.get("ssh_user")
 
-            # 1. Try hdbnsutil -sr_stateConfiguration via sidadm (primary method)
+            # The SR-configuration probe chain (ordered fallbacks).
+            # M1.12 (five-pillar review): four hand-synced query blocks
+            # became one table - (command, sr_source label, [OK]
+            # message); the first probe that answers wins. The hdbnsutil
+            # probe needs a valid sidadm; the others run as-is.
+            probes = []
             if sidadm and re.match(r"^[a-z0-9]+adm$", sidadm):
-                sr_cmd = f"su - {sidadm} -c 'hdbnsutil -sr_stateConfiguration' 2>/dev/null"
-                self._debug_print(f"Running: {sr_cmd} on {node_name}")
+                probes.append(
+                    (
+                        f"su - {sidadm} -c 'hdbnsutil -sr_stateConfiguration' 2>/dev/null",
+                        "hdbnsutil -sr_stateConfiguration",
+                        "SR configuration retrieved via hdbnsutil",
+                    )
+                )
+            probes.extend(
+                [
+                    (
+                        "SAPHanaSR-stateConfiguration 2>/dev/null",
+                        "SAPHanaSR-stateConfiguration (CIB attributes)",
+                        "SR configuration retrieved from CIB",
+                    ),
+                    (
+                        "SAPHanaSR-showAttr 2>/dev/null",
+                        "SAPHanaSR-showAttr (CIB attributes)",
+                        "SR attributes retrieved from CIB",
+                    ),
+                    (
+                        "crm_mon -A1 2>/dev/null | grep -iE 'hana|srmode|sync|site|sra|srah|lss|srr'",
+                        "crm_mon -A1 (CIB node attributes)",
+                        "SR attributes retrieved from CIB node attributes",
+                    ),
+                ]
+            )
+            for sr_cmd, source_label, ok_message in probes:
+                self._debug_print(f"Trying: {sr_cmd} on {node_name}")
 
                 success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
                     sr_cmd, node_name, method, user
                 )
 
                 if success and output and output.strip() and "not found" not in output.lower():
-                    self._hana_db_status["sr_source"] = "hdbnsutil -sr_stateConfiguration"
+                    self._hana_db_status["sr_source"] = source_label
                     self._hana_db_status["sr_info"] = output.strip()
-                    print(f"  [OK] SR configuration retrieved via hdbnsutil on {node_name}")
+                    print(f"  [OK] {ok_message} via {node_name}")
                     return
-
-            # 2. Try SAPHanaSR-stateConfiguration (ANGI packages only)
-            sr_cmd = "SAPHanaSR-stateConfiguration 2>/dev/null"
-            self._debug_print(f"Trying: {sr_cmd} on {node_name}")
-
-            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                sr_cmd, node_name, method, user
-            )
-
-            if success and output and output.strip() and "not found" not in output.lower():
-                self._hana_db_status["sr_source"] = "SAPHanaSR-stateConfiguration (CIB attributes)"
-                self._hana_db_status["sr_info"] = output.strip()
-                print(f"  [OK] SR configuration retrieved from CIB via {node_name}")
-                return
-
-            # 3. Try SAPHanaSR-showAttr (ANGI packages only)
-            sr_cmd = "SAPHanaSR-showAttr 2>/dev/null"
-            self._debug_print(f"Trying: {sr_cmd} on {node_name}")
-
-            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                sr_cmd, node_name, method, user
-            )
-
-            if success and output and output.strip() and "not found" not in output.lower():
-                self._hana_db_status["sr_source"] = "SAPHanaSR-showAttr (CIB attributes)"
-                self._hana_db_status["sr_info"] = output.strip()
-                print(f"  [OK] SR attributes retrieved from CIB via {node_name}")
-                return
-
-            # 4. Fallback for legacy Scale-Up (resource-agents-sap-hana):
-            #    crm_mon -A1 shows node attributes including SR state from CIB
-            sr_cmd = "crm_mon -A1 2>/dev/null | grep -iE 'hana|srmode|sync|site|sra|srah|lss|srr'"
-            self._debug_print(f"Legacy fallback: crm_mon -A1 on {node_name}")
-
-            success, output = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
-                sr_cmd, node_name, method, user
-            )
-
-            if success and output and output.strip():
-                self._hana_db_status["sr_source"] = "crm_mon -A1 (CIB node attributes)"
-                self._hana_db_status["sr_info"] = output.strip()
-                print(f"  [OK] SR attributes retrieved from CIB node attributes via {node_name}")
-                return
 
         self._debug_print("Could not retrieve SR configuration from any node")
 
