@@ -5,7 +5,7 @@
 > (tests/unit/test_docs_consistency.py) so this file cannot drift
 > silently. Full history: [CHANGELOG.md](CHANGELOG.md).
 
-**Current release:** v3.7.0 (2026-12-16)
+**Current release:** v3.8.0 (2026-12-16)
 
 ## What this is
 
@@ -65,6 +65,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 | Release | Date | Content |
 |---|---|---|
+| v3.8.0 | 2026-12-16 | Five-pillar follow-ups: one pcs_config parser (VIP drift), structured missing-command data, shared guide blocks, executor bypasses closed + ansible recorded, guide text as data files, cli parser extraction + action table, E1 residue closed, --describe shows the full acceptance contract |
 | v3.7.0 | 2026-12-16 | Five-pillar review: eleven blockers fixed (wrong verdicts B1/B2/B8-B11, crash/loss B3-B7), one shared 'failed' and YAML mapping, schema/input validation hardened, --all hardware attribution per cluster |
 | v3.6.2 | 2026-12-16 | CHK_HANA_LANDSCAPE v2.0: missing landscape status is CRITICAL (empty output passed before); offline landscape with HANA down stays WARNING |
 | v3.6.1 | 2026-12-16 | CHK_HANA_SR_DETAIL v2.0: missing or non-active replication status is CRITICAL (live primary status now read); phantom node 'with' from the pcs status nodes fallback fixed; manifest load errors name their reason; review follow-ups |

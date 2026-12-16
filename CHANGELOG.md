@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v3.8.0 (2026-12-16)
+
+Minor release: the one-truth consolidations, the executor/recording
+closure and the first M2 decompositions of the five-pillar review
+(2026-12-16). Exit codes are unchanged; --describe output, drift-report
+skip notices and the update-check placement changed.
 
 ### Changed
 

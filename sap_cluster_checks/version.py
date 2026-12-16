@@ -42,10 +42,11 @@ v3.6.1 makes CHK_HANA_SR_DETAIL fail on a missing or non-active
 replication status and stops the phantom cluster node 'with'.
 v3.6.2 makes CHK_HANA_LANDSCAPE fail CRITICAL on a missing landscape
 status.
-v3.7.0 fixes the eleven five-pillar-review blockers: wrong verdicts in
-discovery, install status and the end-of-run message; crash/loss paths
-around sosreports and --update; and consolidates the shared
-definitions.
+v3.7.0 fixes the eleven five-pillar-review blockers.
+v3.8.0 completes the review: one pcs_config parser and one
+missing-command definition, the shared install-guide blocks, no
+executor bypasses with a complete SAP_HC_RECORD corpus, guide text as
+data files, the cli action table, and the E1 residue closed.
 """
 
-__version__ = "3.7.0"
+__version__ = "3.8.0"
