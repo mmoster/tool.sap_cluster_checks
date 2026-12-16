@@ -796,3 +796,57 @@ class TestGetNodesJunkFree:
         parser = _make_parser(pcs_available=True)
         result = parser.get_nodes()
         assert result["nodes"] == []
+
+
+class TestF8SapHanaInfoMultiSid:
+    """F8 (external audit 2026-12-16): the flat fields describe the FIRST
+    controller - the loop used to let the LAST one win, silently replacing
+    a multi-SID cluster's primary (the sibling defect to ConfigExtractor's
+    flat fields). Every resource keeps its own values under
+    hana_resources."""
+
+    def test_multi_sid_flat_fields_first_wins(self):
+        from sap_cluster_checks.lib.cib_parser import sap_hana_info_from_resource_config
+
+        info = sap_hana_info_from_resource_config(
+            {
+                "sap_hana": {
+                    "rsc_con_ha1": {
+                        "_agent_type": "SAPHanaController",
+                        "SID": "HA1",
+                        "InstanceNumber": "00",
+                        "AUTOMATED_REGISTER": "true",
+                        "clone-max": "2",
+                    },
+                    "rsc_con_ha2": {
+                        "_agent_type": "SAPHanaController",
+                        "SID": "HA2",
+                        "InstanceNumber": "02",
+                        "AUTOMATED_REGISTER": "false",
+                        "clone-max": "4",
+                    },
+                }
+            }
+        )
+        assert info["sid"] == "HA1", "the FIRST controller owns the flat fields"
+        assert info["instance_number"] == "00"
+        assert info["automated_register"] is True
+        assert info["clone_max"] == 2
+        assert info["resource_name"] == "rsc_con_ha1"
+        assert set(info["hana_resources"]) == {"rsc_con_ha1", "rsc_con_ha2"}
+        assert info["hana_resources"]["rsc_con_ha2"]["sid"] == "HA2"
+        assert info["hana_resources"]["rsc_con_ha2"]["automated_register"] is False
+        assert info["hana_resources"]["rsc_con_ha2"]["clone_max"] == 4
+
+    def test_topology_first_wins(self):
+        from sap_cluster_checks.lib.cib_parser import sap_hana_info_from_resource_config
+
+        info = sap_hana_info_from_resource_config(
+            {
+                "sap_hana": {
+                    "rsc_top_ha1": {"_agent_type": "SAPHanaTopology", "SID": "HA1"},
+                    "rsc_top_ha2": {"_agent_type": "SAPHanaTopology", "SID": "HA2"},
+                }
+            }
+        )
+        assert info["topology_resource"] == "rsc_top_ha1"

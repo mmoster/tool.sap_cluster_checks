@@ -151,6 +151,9 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         if clusters:
             # Determine which sosreports to use
             sosreports = {}
+            # F11 (external audit 2026-12-16): set when 'Analyze all
+            # clusters' merged each cluster's own sosreport already
+            per_cluster_merged = False
 
             if len(clusters) > 1:
                 # Multiple clusters detected - prompt for selection
@@ -196,6 +199,21 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                                 "discovered_at": datetime.now().isoformat(),
                             },
                         )
+                    # F11 (external audit 2026-12-16): merge each
+                    # cluster's OWN first sosreport into its OWN entry.
+                    # The old code merged the globally-first sosreport
+                    # into the FIRST cluster key - after alias
+                    # resolution that key can name a different cluster,
+                    # so one cluster could receive another's
+                    # SID/VIP/stonith while clusters 2..N got no CIB
+                    # config at all.
+                    per_cluster_merged = True
+                    for cname, cinfo in clusters.items():
+                        c_nodes = cinfo.get("nodes", {})
+                        if c_nodes:
+                            self.merge_first_sosreport_cluster_config(
+                                cname, list(c_nodes.values())[0]
+                            )
                 else:
                     # Use only selected cluster's sosreports
                     cluster_name = selected_cluster
@@ -226,10 +244,14 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                 # available SOSreport and merge it into the target
                 # cluster entry - creating the entry when missing so
                 # 'Analyze all clusters' / '(unknown)' selections no
-                # longer discard it (review round 2, C23)
-                first_sosreport = list(sosreports.values())[0]
-                if cluster_name:
-                    self.merge_first_sosreport_cluster_config(cluster_name, first_sosreport)
+                # longer discard it (review round 2, C23).
+                # F11: skipped in --all mode - each cluster got its OWN
+                # merge above; the globally-first sosreport can belong
+                # to a different cluster than the first cluster key.
+                if not per_cluster_merged:
+                    first_sosreport = list(sosreports.values())[0]
+                    if cluster_name:
+                        self.merge_first_sosreport_cluster_config(cluster_name, first_sosreport)
 
                 # Check if cluster was running when SOSreports were captured
                 for hostname, sos_path in sosreports.items():

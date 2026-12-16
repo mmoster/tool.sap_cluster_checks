@@ -68,8 +68,31 @@ def sap_hana_info_from_resource_config(cib_config: Dict[str, Any]) -> Dict[str, 
             continue
         agent_type = res_attrs.get("_agent_type") or ""
         if agent_type == "SAPHanaTopology":
-            info["topology_resource"] = res_name
+            # F8 (external audit 2026-12-16): first topology wins the flat
+            # field - the loop used to let the last one win
+            info.setdefault("topology_resource", res_name)
         elif agent_type in ("SAPHana", "SAPHanaController"):
+            # F8: every resource keeps its own values; the FIRST
+            # controller wins the flat fields (the loop used to let the
+            # last one win, silently replacing a multi-SID cluster's
+            # primary)
+            try:
+                per_clone_max = int(res_attrs["clone-max"]) if res_attrs.get("clone-max") else None
+            except ValueError:
+                per_clone_max = None
+            info.setdefault("hana_resources", {})[res_name] = {
+                "resource_type": agent_type,
+                "sid": res_attrs.get("SID"),
+                "instance_number": res_attrs.get("InstanceNumber"),
+                "clone_max": per_clone_max,
+                "automated_register": (
+                    res_attrs["AUTOMATED_REGISTER"].lower() == "true"
+                    if res_attrs.get("AUTOMATED_REGISTER")
+                    else None
+                ),
+            }
+            if "sid" in info:
+                continue  # flat fields already owned by an earlier controller
             info["resource_name"] = res_name
             info["resource_type"] = agent_type
             info["sid"] = res_attrs.get("SID")

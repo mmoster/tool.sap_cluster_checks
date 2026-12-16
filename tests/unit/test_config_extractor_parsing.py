@@ -339,3 +339,72 @@ class TestVipNamePatterns:
         )
         assert config["sap_hana"].get("virtual_ip") == "192.168.5.231"
         assert config["sap_hana"].get("sid") == "S4D"
+
+
+# F8 (external audit 2026-12-16): a multi-SID cluster has one
+# SAPHanaController per SID. The old last-wins flat fields silently
+# replaced the primary (HA1/00) with the last resource (HA2/02), and
+# downstream checks validated HA1's cluster against HA2's values.
+MULTI_SID_CONFIG = """Cluster Name: multi_sid
+Corosync Nodes:
+ node1 node2
+Pacemaker Nodes:
+ node1 node2
+
+Resources:
+  Clone: cln_SAPHanaCon_HA1_HDB00
+    Meta Attributes: cln_SAPHanaCon_HA1_HDB00-meta_attributes
+      clone-max=2
+    Resource: rsc_SAPHanaCon_HA1_HDB00 (class=ocf provider=heartbeat type=SAPHanaController)
+      Attributes: rsc_SAPHanaCon_HA1_HDB00-instance_attributes
+        SID=HA1
+        InstanceNumber=00
+        AUTOMATED_REGISTER=true
+        PREFER_SITE_TAKEOVER=true
+        DUPLICATE_PRIMARY_TIMEOUT=7200
+  Clone: cln_SAPHanaCon_HA2_HDB02
+    Meta Attributes: cln_SAPHanaCon_HA2_HDB02-meta_attributes
+      clone-max=4
+    Resource: rsc_SAPHanaCon_HA2_HDB02 (class=ocf provider=heartbeat type=SAPHanaController)
+      Attributes: rsc_SAPHanaCon_HA2_HDB02-instance_attributes
+        SID=HA2
+        InstanceNumber=02
+        AUTOMATED_REGISTER=false
+"""
+
+
+class TestF8MultiSid:
+    def test_flat_fields_describe_the_first_controller(self):
+        config = _extract(MULTI_SID_CONFIG)
+        hana = config["sap_hana"]
+        assert hana["sid"] == "HA1", "the FIRST controller owns the flat fields"
+        assert hana["instance_number"] == "00"
+        assert hana["automated_register"] is True
+        assert hana["prefer_site_takeover"] is True
+        assert hana["duplicate_primary_timeout"] == 7200
+        assert hana["resource_name"] == "rsc_SAPHanaCon_HA1_HDB00"
+
+    def test_every_resource_is_kept_by_name(self):
+        config = _extract(MULTI_SID_CONFIG)
+        resources = config["sap_hana"]["resources"]
+        assert set(resources) == {
+            "rsc_SAPHanaCon_HA1_HDB00",
+            "rsc_SAPHanaCon_HA2_HDB02",
+        }
+        assert resources["rsc_SAPHanaCon_HA1_HDB00"]["attributes"]["SID"] == "HA1"
+        assert resources["rsc_SAPHanaCon_HA2_HDB02"]["attributes"]["SID"] == "HA2"
+        assert resources["rsc_SAPHanaCon_HA2_HDB02"]["attributes"]["AUTOMATED_REGISTER"] == "false"
+        assert resources["rsc_SAPHanaCon_HA2_HDB02"]["clone_name"] == "cln_SAPHanaCon_HA2_HDB02"
+
+    def test_owner_clone_wins_the_flat_clone_fields(self):
+        """clone-max=4 (HA2's clone) must not overwrite HA1's clone-max=2."""
+        config = _extract(MULTI_SID_CONFIG)
+        assert config["sap_hana"]["clone_max"] == 2
+
+    def test_single_sid_unchanged(self):
+        single = MULTI_SID_CONFIG.split("  Clone: cln_SAPHanaCon_HA2_HDB02")[0] + "\n"
+        config = _extract(single)
+        hana = config["sap_hana"]
+        assert hana["sid"] == "HA1"
+        assert hana["clone_max"] == 2
+        assert set(hana["resources"]) == {"rsc_SAPHanaCon_HA1_HDB00"}

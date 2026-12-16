@@ -218,6 +218,33 @@ class TestMultipleClusters:
         assert set(config.nodes) == {"a1", "b1"}
         assert {"clu-a", "clu-b"} <= set(config.clusters)
 
+    def test_analyze_all_merges_each_clusters_own_config(self, tmp_path, monkeypatch, two_clusters):
+        """F11 (external audit 2026-12-16): 'Analyze all clusters' used to
+        merge the globally-first sosreport into the FIRST cluster key -
+        after alias resolution that key can name a different cluster, so
+        one cluster could receive another's SID/VIP/stonith while clusters
+        2..N got no CIB config at all."""
+        disc = _discovery(tmp_path, monkeypatch, two_clusters)
+        monkeypatch.setattr(
+            disc, "prompt_cluster_selection", lambda c, default_cluster=None: "__all__"
+        )
+
+        def fake_extract(sos_path):
+            # Distinguishable per-cluster config: the archive directory
+            # name carries the node
+            return {"sid": "SIDA" if "sosreport-a1" in sos_path else "SIDB"}
+
+        monkeypatch.setattr(disc, "extract_cluster_config_from_cib", fake_extract)
+
+        config = disc.discover_all()
+
+        assert config.clusters["clu-a"]["sid"] == "SIDA", (
+            "clu-a must receive its OWN sosreport's config"
+        )
+        assert config.clusters["clu-b"]["sid"] == "SIDB", (
+            "every cluster gets its own merge - clusters 2..N used to get no CIB config at all"
+        )
+
     def test_hosts_file_preselects_the_matching_cluster(self, tmp_path, monkeypatch, two_clusters):
         hosts = tmp_path / "hosts.txt"
         hosts.write_text("# cli hosts\nb1\n")
@@ -361,3 +388,19 @@ class TestHostsPath:
 def test_module_exposes_the_discovery_class():
     # guards the import used by every test above
     assert da_mod.AccessDiscovery is AccessDiscovery
+
+
+class TestF11SingleClusterMergeUnchanged:
+    """F11 guard must not eat the single-cluster path's (correct)
+    first-sosreport merge."""
+
+    def test_single_cluster_merge_still_runs(self, tmp_path, monkeypatch, two_node_cluster):
+        disc = _discovery(tmp_path, monkeypatch, two_node_cluster)
+
+        def fake_extract(sos_path):
+            return {"sid": "S4D"}
+
+        monkeypatch.setattr(disc, "extract_cluster_config_from_cib", fake_extract)
+
+        config = disc.discover_all()
+        assert config.clusters["hana2"]["sid"] == "S4D"

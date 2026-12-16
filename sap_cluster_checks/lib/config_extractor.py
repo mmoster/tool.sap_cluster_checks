@@ -200,6 +200,9 @@ class ConfigExtractor:
 
         self._clone_type_map = {}  # Maps clone name -> resource type category
         self._clone_meta_map = {}  # Clone name -> parsed clone-level meta attributes
+        # F8 (external audit 2026-12-16): resource name owning the flat
+        # sap_hana fields - the FIRST controller/saphana resource wins
+        self._flat_resource_name = None
 
         self._parse_cluster_info()
         self._parse_resources()
@@ -342,20 +345,25 @@ class ConfigExtractor:
                     value = attr_match.group(2).strip()
                     current_resource["attributes"][key] = value
 
-                    # Extract key SAP HANA attributes
-                    if key == "SID":
-                        self.config["sap_hana"]["sid"] = value
-                    elif key == "InstanceNumber":
-                        self.config["sap_hana"]["instance_number"] = value
-                    elif key == "AUTOMATED_REGISTER":
-                        self.config["sap_hana"]["automated_register"] = value.lower() == "true"
-                    elif key == "PREFER_SITE_TAKEOVER":
-                        self.config["sap_hana"]["prefer_site_takeover"] = value.lower() == "true"
-                    elif key == "DUPLICATE_PRIMARY_TIMEOUT":
-                        try:
-                            self.config["sap_hana"]["duplicate_primary_timeout"] = int(value)
-                        except ValueError:
-                            pass
+                    # Extract key SAP HANA attributes (F8: the flat fields
+                    # describe the FIRST controller; a second SID's values
+                    # stay in sap_hana['resources'][resource name])
+                    if self._flat_resource_name == current_resource["name"]:
+                        if key == "SID":
+                            self.config["sap_hana"]["sid"] = value
+                        elif key == "InstanceNumber":
+                            self.config["sap_hana"]["instance_number"] = value
+                        elif key == "AUTOMATED_REGISTER":
+                            self.config["sap_hana"]["automated_register"] = value.lower() == "true"
+                        elif key == "PREFER_SITE_TAKEOVER":
+                            self.config["sap_hana"]["prefer_site_takeover"] = (
+                                value.lower() == "true"
+                            )
+                        elif key == "DUPLICATE_PRIMARY_TIMEOUT":
+                            try:
+                                self.config["sap_hana"]["duplicate_primary_timeout"] = int(value)
+                            except ValueError:
+                                pass
 
             # Parse resource-level meta attribute values
             elif current_section == "meta" and current_resource and "=" in stripped:
@@ -377,9 +385,20 @@ class ConfigExtractor:
         # enclosed Resource: line, so the clone type is only known after
         # the whole block has been seen. Applying it at parse time always
         # missed and clone_max was never extracted from real configs.
+        # F8 (external audit 2026-12-16): only the FLAT-OWNER's clone may
+        # write the flat clone fields - a multi-SID cluster has one
+        # saphana clone per SID and the old loop let the last one win.
+        owner_clone = (
+            self.config["sap_hana"]["resources"][self._flat_resource_name]["clone_name"]
+            if self._flat_resource_name
+            else None
+        )
+        topology_clone = self.config["sap_hana"].get("topology", {}).get("clone_name")
         for clone_name, clone_meta in self._clone_meta_map.items():
             clone_type = self._clone_type_map.get(clone_name)
             if clone_type == "saphana":
+                if clone_name != owner_clone:
+                    continue
                 if "clone-max" in clone_meta:
                     self.config["sap_hana"]["clone_max"] = int(clone_meta["clone-max"])
                 if "promotable" in clone_meta:
@@ -391,25 +410,50 @@ class ConfigExtractor:
                         clone_meta["interleave"].lower() == "true"
                     )
             elif clone_type == "topology":
+                if topology_clone and clone_name != topology_clone:
+                    continue
                 if "clone-max" in clone_meta:
                     self.config["sap_hana"]["topology_clone_max"] = int(clone_meta["clone-max"])
 
     def _store_saphana_resource(self, res_type: str, resource: dict, clone_name: str):
-        """Store SAP HANA resource configuration."""
-        self.config["sap_hana"][res_type] = {
-            "resource_name": resource["name"],
+        """Store SAP HANA resource configuration.
+
+        F8 (external audit 2026-12-16): every SAPHana resource is kept
+        under sap_hana['resources'] keyed by resource name, and the flat
+        fields describe the FIRST controller - the old last-wins behavior
+        silently replaced a multi-SID cluster's primary with the last
+        resource (HA1/00 values vanished under HA2/02), so downstream
+        checks validated HA1's cluster against HA2's values.
+        """
+        # Per-resource storage (references to the live dicts - the
+        # attributes fill in while parsing continues)
+        resources = self.config["sap_hana"].setdefault("resources", {})
+        resources[resource["name"]] = {
+            "resource_type": resource["type"],
             "clone_name": clone_name,
-            "type": resource["type"],
             "attributes": resource["attributes"],
             "meta_attributes": resource["meta_attributes"],
         }
 
-        # Set main resource info
+        # First resource of this type owns the per-type slot
+        if res_type not in self.config["sap_hana"]:
+            self.config["sap_hana"][res_type] = {
+                "resource_name": resource["name"],
+                "clone_name": clone_name,
+                "type": resource["type"],
+                "attributes": resource["attributes"],
+                "meta_attributes": resource["meta_attributes"],
+            }
+
+        # Set main resource info - the FIRST controller/saphana wins the
+        # flat fields
         if res_type in ("controller", "saphana"):
-            self.config["sap_hana"]["resource_type"] = (
-                "SAPHanaController" if res_type == "controller" else "SAPHana"
-            )
-            self.config["sap_hana"]["resource_name"] = resource["name"]
+            if not self._flat_resource_name:
+                self._flat_resource_name = resource["name"]
+                self.config["sap_hana"]["resource_type"] = (
+                    "SAPHanaController" if res_type == "controller" else "SAPHana"
+                )
+                self.config["sap_hana"]["resource_name"] = resource["name"]
 
     def _store_vip_resource(self, resource: dict):
         """Store VIP resource configuration."""

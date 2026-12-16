@@ -591,7 +591,13 @@ class SSHDiscoveryMixin:
             ssh_user = user or "root"
             # executor.run_ssh adds the remote 'sudo ' prefix for non-root
             # users (cluster commands need root)
-            cmd = "systemctl is-active pacemaker corosync 2>/dev/null"
+            # F6 (external audit 2026-12-16): '|| true' makes the command
+            # exit 0 whenever the transport works. systemctl is-active
+            # exits non-zero when NO unit is active, so the fully-stopped
+            # cluster looked like a transport failure and landed in the
+            # B1 'could not check' branch - 'Cluster is NOT running' was
+            # unreachable. Transport failures still exit 255/timeout.
+            cmd = "systemctl is-active pacemaker corosync 2>/dev/null || true"
             try:
                 success, output = executor.run_ssh(
                     host,
@@ -618,10 +624,11 @@ class SSHDiscoveryMixin:
                 logger.debug("service status probe failed on %s: %s", host, e)
                 return (False, False, f"Could not check service status on {host}: {e}")
         else:
-            # Local check (hardcoded trusted pipeline)
+            # Local check (hardcoded trusted pipeline) - F6: '|| true' as
+            # in the SSH branch above
             try:
                 success, output = executor.run_local_shell(
-                    "systemctl is-active pacemaker corosync 2>/dev/null",
+                    "systemctl is-active pacemaker corosync 2>/dev/null || true",
                     timeout=5,
                 )
                 if not success:

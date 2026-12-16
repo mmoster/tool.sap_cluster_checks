@@ -778,3 +778,47 @@ class TestAnsibleGroupTracking:
         assert set(filter_hosts_by_group(hosts, "web")) == {"web-1"}
         assert set(filter_hosts_by_group(hosts, "all")) == {"hana-a", "web-1"}
         assert filter_hosts_by_group(hosts, "nonexistent") == {}
+
+
+def test_check_cluster_services_running_remote_stopped_is_a_verdict(tmp_path, monkeypatch):
+    """F6 (external audit 2026-12-16): systemctl is-active exits
+    non-zero when NO unit is active, so the executor reported
+    success=False and the B1 branch answered 'could not check' - the
+    fully-stopped cluster landed in the undeterminable branch and
+    'Cluster is NOT running' was unreachable. The command exits 0 via
+    '|| true' now; only transport failures stay undeterminable."""
+    disc = _discovery(tmp_path)
+    captured = {}
+
+    def fake_ssh(host, cmd, **kwargs):
+        captured["cmd"] = cmd
+        return True, "inactive\ninactive"
+
+    monkeypatch.setattr(ssh_mod.executor, "run_ssh", fake_ssh)
+    assert disc.check_cluster_services_running("hana-03", "root") == (
+        False,
+        False,
+        "Cluster is NOT running (pacemaker and corosync are stopped)",
+    )
+    assert "|| true" in captured["cmd"], (
+        "without '|| true' the both-stopped case exits non-zero and is "
+        "indistinguishable from a transport failure"
+    )
+
+
+def test_check_cluster_services_running_local_stopped_is_a_verdict(tmp_path, monkeypatch):
+    """F6: the local branch carries the same '|| true' guarantee."""
+    disc = _discovery(tmp_path)
+    captured = {}
+
+    def fake_shell(cmd, timeout=None):
+        captured["cmd"] = cmd
+        return True, "inactive\ninactive"
+
+    monkeypatch.setattr(ssh_mod.executor, "run_local_shell", fake_shell)
+    assert disc.check_cluster_services_running() == (
+        False,
+        False,
+        "Cluster is NOT running (pacemaker and corosync are stopped)",
+    )
+    assert "|| true" in captured["cmd"]
