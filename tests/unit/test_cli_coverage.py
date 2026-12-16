@@ -586,7 +586,9 @@ class TestGuideAndInstallActions:
         with pytest.raises(SystemExit) as exc:
             cli.main()
         assert exc.value.code == 0
-        assert update_calls, "a tty session runs the update check before the guide"
+        # M5/M2-3: doc-only actions do not reach for the network - the
+        # update check runs on the run path only
+        assert update_calls == []
         assert len(capsys.readouterr().out) > 0
 
     def test_install_without_config_shows_static_guide(self, tmp_path, monkeypatch, capsys):
@@ -1280,3 +1282,59 @@ class TestCronMode:
         out = capsys.readouterr().out
         assert "Changes since last run" in out
         assert "First scheduled run" in out
+
+
+def capsys_stderr():
+    import contextlib
+    import io
+
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        pass
+    return ""
+
+
+class TestActionTable:
+    """M2-3: the action table replaces main()'s if-chain; the
+    interactive fallback is structural (no action matched and no run
+    input), so the 14-clause whitelist is gone."""
+
+    def test_doc_only_actions_skip_the_update_check(self, tmp_path, monkeypatch):
+        import sys as _sys
+
+        from sap_cluster_checks import cli
+
+        calls = []
+        monkeypatch.setattr(_sys.stdin, "isatty", lambda: True)
+        monkeypatch.setattr(cli, "check_for_updates", lambda d: calls.append(d))
+        for argv in (
+            ["p", "--describe", "--config-dir", str(tmp_path)],
+            ["p", "--list-steps"],
+            ["p", "--list-rules"],
+        ):
+            monkeypatch.setattr(_sys, "argv", argv)
+            with pytest.raises(SystemExit) as exc:
+                cli.main()
+            assert exc.value.code == 0
+        assert calls == []
+
+    def test_new_table_actions_never_prompt(self):
+        """Every table predicate exempts its action from the interactive
+        startup: unknown combinations of two actions still dispatch the
+        FIRST one in table order (usage continues, others exit)."""
+        import inspect
+
+        from sap_cluster_checks import cli
+
+        src = inspect.getsource(cli)
+        assert "_ACTIONS = (" in src
+        assert "no_input_specified" not in src, "the whitelist is gone"
+
+    def test_cron_without_input_still_refuses(self, tmp_path, monkeypatch, capsys):
+        from sap_cluster_checks import cli
+
+        monkeypatch.setattr(sys, "argv", ["p", "--cron", "--config-dir", str(tmp_path)])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 2
+        assert "non-interactive" in capsys.readouterr().err

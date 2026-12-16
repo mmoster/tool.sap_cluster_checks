@@ -1031,6 +1031,370 @@ Examples:
     return parser
 
 
+class _MainCtx:
+    """Lazy per-run context for the action handlers: config_dir is
+    created on first access (the read-only actions --update, --report,
+    --describe, --suggest, --list-steps must not leave an empty output
+    directory behind, so creation stays with the paths that need it)."""
+
+    def __init__(self, args):
+        self.args = args
+        self._config_dir = None
+
+    @property
+    def config_dir(self) -> Path:
+        if self._config_dir is None:
+            self._config_dir = (
+                Path(self.args.config_dir) if self.args.config_dir else DEFAULT_OUTPUT_DIR
+            )
+            self._config_dir.mkdir(parents=True, exist_ok=True)
+        return self._config_dir
+
+    @property
+    def config_path(self) -> Path:
+        return self.config_dir / AccessDiscovery.CONFIG_FILE
+
+
+def _action_update(args, ctx):
+    """The explicitly admin-invoked upgrade. This is the ONLY code path
+    that changes the deployment - it never runs implicitly, never during
+    a health check run."""
+    from .lib.update import run_update
+
+    sys.exit(run_update(args.update, assume_yes=args.yes))
+
+
+def _action_report(args, ctx):
+    """--report: render the PDF from a saved analysis YAML and exit
+    (offline transfer - no cluster needed)."""
+    from .report_generator import generate_report_from_yaml
+
+    try:
+        out = generate_report_from_yaml(args.report)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"PDF report: {out}")
+    sys.exit(0)
+
+
+def _action_usage(args, ctx):
+    """Usage scan (-u): prepares args for the run and CONTINUES (returns
+    without exiting) - the run follows with the chosen input source."""
+    result = run_usage_scan(base_dir=args.sosreport_dir, seed_hosts=args.hosts or None)
+    if result is None:
+        sys.exit(0)
+
+    # Process the result and run health check
+    if result["action"] == "local":
+        args.local = True
+    elif result["action"] == "hosts":
+        # Create temp hosts file (registered for cleanup, E4)
+        from .lib.utils import write_temp_hosts_file
+
+        args.hosts_file = write_temp_hosts_file(result["hosts"])
+    elif result["action"] == "hosts_file":
+        args.hosts_file = result["hosts_file"]
+    elif result["action"] == "sosreport":
+        args.sosreport_dir = result["sosreport_dir"]
+    elif result["action"] == "continue":
+        args.config_dir = result.get("config_dir")
+    elif result["action"] == "fetch_sosreports":
+        # Fetch SOSreports from cluster and then analyze them
+        seed_node = result["seed_node"]
+        output_dir = result.get("output_dir") or args.sosreport_dir
+        downloaded = create_and_fetch_sosreports(
+            seed_node=seed_node,
+            output_dir=output_dir,
+            interactive=sys.stdin.isatty(),
+        )
+        if downloaded:
+            # Set sosreport_dir to where we downloaded them
+            args.sosreport_dir = output_dir or str(Path.cwd() / "results" / "sosreports")
+        else:
+            print("  No SOSreports were collected.")
+            sys.exit(1)
+    # Continue to run the health check with the set arguments
+
+
+def _action_guide(args, ctx):
+    _cfg_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
+    print_guide(_rhel_major_from_config(_cfg_dir))
+    sys.exit(0)
+
+
+def _print_dynamic_install_guide_from_config(config_dir: Path, local_mode: bool) -> bool:
+    """Print the dynamic install guide if a saved access config has
+    nodes; returns whether it printed. Shared by -i and --suggest
+    install."""
+    config_path = config_dir / AccessDiscovery.CONFIG_FILE
+    if not config_path.exists():
+        return False
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            access_data = yaml.safe_load(f) or {}
+        if access_data.get("nodes"):
+            hc = ClusterHealthCheck(config_dir=str(config_dir), local_mode=local_mode)
+            hc.access_config = type("Config", (), {"nodes": access_data.get("nodes", {})})()
+            hc.print_dynamic_install_guide()
+            return True
+    except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+        logger.debug("dynamic install guide print failed: %s", e)
+    return False
+
+
+def _action_install(args, ctx):
+    config_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
+    if _print_dynamic_install_guide_from_config(config_dir, args.local):
+        sys.exit(0)
+    # Fall back to static guide
+    print_suggestions("install", _rhel_major_from_config(config_dir))
+    sys.exit(0)
+
+
+def _action_suggest(args, ctx):
+    step = args.suggest
+    skip_steps = args.suggest_skip or []
+    config_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
+
+    if step == "auto":
+        # Read last run status to find first failing step
+        status_file = config_dir / "last_run_status.yaml"
+
+        if not status_file.exists():
+            print("No previous run found. Run a health check first:")
+            print("  ./sap_cluster_checks.py hana01")
+            print("\nOr specify a step directly:")
+            print("  ./sap_cluster_checks.py --suggest config")
+            sys.exit(1)
+
+        try:
+            with open(status_file, "r", encoding="utf-8") as f:
+                status = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            print(
+                f"error: last run status file {status_file} is corrupt ({e})",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        # E3 (review round 2): safe_load returns None for an empty
+        # file - the old status.get() crashed with an AttributeError
+        if not isinstance(status, dict) or not status:
+            print(
+                f"error: last run status file {status_file} is empty or "
+                "unreadable - rerun a health check first",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        # Check for package/command issues in the last report
+        packages_missing = False
+        # Find most recent report - via the shared naming scheme
+        # (review round 2, C34: the old glob matched nothing the
+        # writer ever wrote)
+        from .report_generator import find_analysis_yamls
+
+        reports = find_analysis_yamls(config_dir)
+        if reports:
+            try:
+                with open(reports[0], "r", encoding="utf-8") as f:
+                    report = yaml.safe_load(f)
+                for result in report.get("results", []):
+                    # M1.4: shared definition, works on saved dicts
+                    if reports_missing_packages(result) or missing_essential_commands(result):
+                        packages_missing = True
+                        break
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("reading last report for packages-missing failed: %s", e)
+        if packages_missing and "install" not in skip_steps:
+            print("Cluster packages not installed!")
+            print("Showing installation guide...\n")
+            step = "install"
+        else:
+            failed_steps = status.get("failed_steps", [])
+
+            # Filter out skipped steps
+            if skip_steps:
+                failed_steps = [s for s in failed_steps if s not in skip_steps]
+                print(f"Skipping: {', '.join(skip_steps)}\n")
+
+            if not failed_steps:
+                print("No failing steps found!")
+                if skip_steps:
+                    print(f"(after skipping: {', '.join(skip_steps)})")
+                print("\nAll steps passed in the last run.")
+                sys.exit(0)
+
+            step = failed_steps[0]
+            print(f"First failing step: {step}")
+            if len(failed_steps) > 1:
+                others = ", ".join(failed_steps[1:])
+                print(f"Other failing steps: {others}")
+                print(f"\nTo skip this and see next: --suggest --suggest-skip {step}")
+            print()
+
+    # Use dynamic guide for install step
+    if step == "install":
+        if _print_dynamic_install_guide_from_config(config_dir, args.local):
+            sys.exit(0)
+    print_suggestions(step, _rhel_major_from_config(config_dir))
+    sys.exit(0)
+
+
+def _action_list_steps(args, ctx):
+    print_steps()
+    sys.exit(0)
+
+
+def _action_export_ansible(args, ctx):
+    cluster_name = args.export_ansible[0]
+    output_file = args.export_ansible[1] if len(args.export_ansible) > 1 else None
+    success = export_ansible_vars(ctx.config_path, cluster_name, output_file)
+    sys.exit(0 if success else 1)
+
+
+def _action_fetch_sosreports(args, ctx):
+    # Check what was provided: cluster name or node names
+    fetch_args = args.fetch_sosreports
+    auto_create = args.create_sosreports
+    config_path = ctx.config_path
+
+    if not fetch_args:
+        # No arguments - use cluster from -C if provided
+        if args.cluster:
+            downloaded = fetch_sosreports(
+                config_path, cluster_name=args.cluster, auto_create=auto_create
+            )
+        else:
+            print("[ERROR] Please specify a cluster name or node names.")
+            print("Usage: --fetch-sosreports CLUSTER")
+            print("       --fetch-sosreports node1 node2 ...")
+            print("       -C CLUSTER --fetch-sosreports")
+            sys.exit(1)
+    elif len(fetch_args) == 1:
+        # Single argument - check if it's a cluster name or a node
+        arg = fetch_args[0]
+        # Load config to check if it's a cluster name
+        if config_path.exists():
+            with open(config_path, "r", encoding="utf-8") as f:
+                config = yaml.safe_load(f)
+            clusters = config.get("clusters", {})
+            if arg in clusters:
+                downloaded = fetch_sosreports(
+                    config_path, cluster_name=arg, auto_create=auto_create
+                )
+            else:
+                # Treat as node name
+                downloaded = fetch_sosreports(config_path, nodes=[arg], auto_create=auto_create)
+        else:
+            # No config, treat as node name
+            downloaded = fetch_sosreports(config_path, nodes=[arg], auto_create=auto_create)
+    else:
+        # Multiple arguments - treat as node names
+        downloaded = fetch_sosreports(config_path, nodes=fetch_args, auto_create=auto_create)
+
+    sys.exit(0 if downloaded else 1)
+
+
+def _action_collect_sosreports(args, ctx):
+    seed_node = args.collect_sosreports
+
+    downloaded = create_and_fetch_sosreports(
+        seed_node=seed_node,
+        output_dir=args.sosreport_dir,
+        configure_extensions=args.configure_extensions,
+        interactive=sys.stdin.isatty(),
+    )
+    sys.exit(0 if downloaded else 1)
+
+
+def _action_show_config(args, ctx):
+    # args.show_config is True (no argument) or a string (cluster/node name)
+    cluster_or_node = None if args.show_config is True else args.show_config
+    show_config(ctx.config_path, cluster_or_node, config_only=True)
+    sys.exit(0)
+
+
+def _action_delete_reports(args, ctx):
+    delete_config(ctx.config_path)
+    print("  Restarting health check...\n")
+    # Single restart helper: temp-file cleanup (execv bypasses
+    # atexit, E4) and correct -m re-entry (E8)
+    from .lib.utils import restart_process_without_flags
+
+    restart_process_without_flags()
+
+
+def _action_try_rule(args, ctx):
+    from .lib.try_rule import run_try_rule
+
+    sys.exit(run_try_rule(args.try_rule, args.rule_input))
+
+
+def _action_list_rules(args, ctx):
+    rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
+    engine = RulesEngine(rules_path=rules_path)
+    engine.load_rules()
+    print("\n" + "=" * 63)
+    print(" Available Health Check Rules")
+    print("=" * 63)
+    print(f"\nRules path: {rules_path}\n")
+    print(f"{'Check ID':<30} {'Severity':<10} Description")
+    print("-" * 63)
+    for rule in engine.rules:
+        print(f"{rule.check_id:<30} {rule.severity:<10} {rule.description[:40]}")
+    print(f"\nTotal: {len(engine.rules)} rules")
+    sys.exit(0)
+
+
+def _action_describe(args, ctx):
+    # In-tool documentation, pacemaker-style. Renders from the installed
+    # rule YAMLs at runtime - the docs can never drift from the
+    # installed version, and no network is used.
+    from .lib.describe import run_describe
+
+    rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
+    sys.exit(run_describe(args.describe, rules_path, args.dispatch_path))
+
+
+# THE action table (M2-3, five-pillar review): first matching predicate
+# runs its handler, in this order. Handlers exit themselves; the only
+# continuing handler is the usage scan (it prepares the run). A new
+# action added here is automatically exempt from the interactive
+# startup - the fragile 14-clause whitelist is gone.
+_ACTIONS = (
+    (lambda a: a.update is not None, _action_update),
+    (lambda a: a.report, _action_report),
+    (lambda a: a.usage, _action_usage),
+    (lambda a: a.guide, _action_guide),
+    (lambda a: a.install, _action_install),
+    (lambda a: a.suggest, _action_suggest),
+    (lambda a: a.list_steps, _action_list_steps),
+    (lambda a: a.export_ansible, _action_export_ansible),
+    (lambda a: a.fetch_sosreports is not None, _action_fetch_sosreports),
+    (lambda a: a.collect_sosreports, _action_collect_sosreports),
+    (lambda a: a.show_config, _action_show_config),
+    (lambda a: a.delete_reports, _action_delete_reports),
+    (lambda a: a.try_rule, _action_try_rule),
+    (lambda a: a.list_rules, _action_list_rules),
+    (lambda a: a.describe is not None, _action_describe),
+)
+
+
+def _run_input(args) -> bool:
+    """Any run-source argument: the run path is entered directly and the
+    interactive startup is skipped."""
+    return bool(
+        args.hosts
+        or args.hosts_file
+        or args.sosreport_dir
+        or args.cluster
+        or args.local
+        or args.access_only
+        or args.force
+    )
+
+
 def main():
     parser = _build_parser()
     args = parser.parse_args()
@@ -1063,301 +1427,31 @@ def main():
         print("note: --describe documents - showing the update topic.")
         print("      To run the upgrade action: sap-hc --update\n")
 
-    # Handle update action: the explicitly admin-invoked upgrade. This is
-    # the ONLY code path that changes the deployment - it never runs
-    # implicitly, never during a health check run.
-    if args.update is not None:
-        from .lib.update import run_update
-
-        sys.exit(run_update(args.update, assume_yes=args.yes))
-
-    # --report: render the PDF from a saved analysis YAML and exit
-    # (offline transfer - no cluster needed)
-    if args.report:
-        from .report_generator import generate_report_from_yaml
-
-        try:
-            out = generate_report_from_yaml(args.report)
-        except (FileNotFoundError, ValueError) as e:
-            print(f"error: {e}", file=sys.stderr)
-            sys.exit(1)
-        print(f"PDF report: {out}")
-        sys.exit(0)
-
     # Host-key policy for every SSH/SCP the tool performs (strict by
     # default; --trust-new-hosts opts into first-contact acceptance)
     from . import executor
 
     executor.set_trust_new_hosts(args.trust_new_hosts)
 
-    # Check for updates (skip only if explicitly disabled with --no-update-check)
+    # Dispatch the actions (order = the table)
+    ctx = _MainCtx(args)
+    for matches, handler in _ACTIONS:
+        if matches(args):
+            handler(args, ctx)
+
+    # Passive update check - on the RUN path only (M5: doc-only actions
+    # like --describe used to reach for the network on a TTY). Scheduled
+    # mode never networks at all: deploying a version is a manual step.
     if args.cron:
-        # Scheduled mode never reaches for the network - not even the
-        # update check. Deploying a new version is a manual admin step.
         args.no_update_check = True
     if sys.stdin.isatty() and not args.no_update_check:
         check_for_updates(SCRIPT_DIR)
 
-    # Handle usage/scan action (-u)
-    if args.usage:
-        # Pass sosreport_dir and any CLI-provided hosts to avoid re-prompting
-        result = run_usage_scan(base_dir=args.sosreport_dir, seed_hosts=args.hosts or None)
-        if result is None:
-            sys.exit(0)
-
-        # Process the result and run health check
-        if result["action"] == "local":
-            args.local = True
-        elif result["action"] == "hosts":
-            # Create temp hosts file (registered for cleanup, E4)
-            from .lib.utils import write_temp_hosts_file
-
-            args.hosts_file = write_temp_hosts_file(result["hosts"])
-        elif result["action"] == "hosts_file":
-            args.hosts_file = result["hosts_file"]
-        elif result["action"] == "sosreport":
-            args.sosreport_dir = result["sosreport_dir"]
-        elif result["action"] == "continue":
-            args.config_dir = result.get("config_dir")
-        elif result["action"] == "fetch_sosreports":
-            # Fetch SOSreports from cluster and then analyze them
-            seed_node = result["seed_node"]
-            output_dir = result.get("output_dir") or args.sosreport_dir
-            downloaded = create_and_fetch_sosreports(
-                seed_node=seed_node,
-                output_dir=output_dir,
-                interactive=sys.stdin.isatty(),
-            )
-            if downloaded:
-                # Set sosreport_dir to where we downloaded them
-                args.sosreport_dir = output_dir or str(Path.cwd() / "results" / "sosreports")
-            else:
-                print("  No SOSreports were collected.")
-                sys.exit(1)
-        # Continue to run the health check with the set arguments
-
-    # Handle guide action
-    if args.guide:
-        _cfg_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
-        print_guide(_rhel_major_from_config(_cfg_dir))
-        sys.exit(0)
-
-    # Handle install guide shortcut (-i / --install)
-    if args.install:
-        # Try to use dynamic guide if we have access config
-        config_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
-        config_path = config_dir / AccessDiscovery.CONFIG_FILE
-        if config_path.exists():
-            try:
-                with open(config_path, "r", encoding="utf-8") as f:
-                    access_data = yaml.safe_load(f) or {}
-                if access_data.get("nodes"):
-                    # Create minimal health check instance for dynamic guide
-                    hc = ClusterHealthCheck(config_dir=str(config_dir), local_mode=args.local)
-                    hc.access_config = type("Config", (), {"nodes": access_data.get("nodes", {})})()
-                    hc.print_dynamic_install_guide()
-                    sys.exit(0)
-            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("dynamic install guide print failed: %s", e)
-        # Fall back to static guide
-        print_suggestions("install", _rhel_major_from_config(config_dir))
-        sys.exit(0)
-
-    # Handle suggest action
-    if args.suggest:
-        step = args.suggest
-        skip_steps = args.suggest_skip or []
-        config_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
-
-        if step == "auto":
-            # Read last run status to find first failing step
-            status_file = config_dir / "last_run_status.yaml"
-
-            if not status_file.exists():
-                print("No previous run found. Run a health check first:")
-                print("  ./sap_cluster_checks.py hana01")
-                print("\nOr specify a step directly:")
-                print("  ./sap_cluster_checks.py --suggest config")
-                sys.exit(1)
-
-            try:
-                with open(status_file, "r", encoding="utf-8") as f:
-                    status = yaml.safe_load(f)
-            except yaml.YAMLError as e:
-                print(
-                    f"error: last run status file {status_file} is corrupt ({e})",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            # E3 (review round 2): safe_load returns None for an empty
-            # file - the old status.get() crashed with an AttributeError
-            if not isinstance(status, dict) or not status:
-                print(
-                    f"error: last run status file {status_file} is empty or "
-                    "unreadable - rerun a health check first",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-
-            # Check for package/command issues in the last report
-            packages_missing = False
-            # Find most recent report - via the shared naming scheme
-            # (review round 2, C34: the old glob matched nothing the
-            # writer ever wrote)
-            from .report_generator import find_analysis_yamls
-
-            reports = find_analysis_yamls(config_dir)
-            if reports:
-                try:
-                    with open(reports[0], "r", encoding="utf-8") as f:
-                        report = yaml.safe_load(f)
-                    for result in report.get("results", []):
-                        # M1.4: shared definition, works on saved dicts
-                        if reports_missing_packages(result) or missing_essential_commands(result):
-                            packages_missing = True
-                            break
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("reading last report for packages-missing failed: %s", e)
-            if packages_missing and "install" not in skip_steps:
-                print("Cluster packages not installed!")
-                print("Showing installation guide...\n")
-                step = "install"
-            else:
-                failed_steps = status.get("failed_steps", [])
-
-                # Filter out skipped steps
-                if skip_steps:
-                    failed_steps = [s for s in failed_steps if s not in skip_steps]
-                    print(f"Skipping: {', '.join(skip_steps)}\n")
-
-                if not failed_steps:
-                    print("No failing steps found!")
-                    if skip_steps:
-                        print(f"(after skipping: {', '.join(skip_steps)})")
-                    print("\nAll steps passed in the last run.")
-                    sys.exit(0)
-
-                step = failed_steps[0]
-                print(f"First failing step: {step}")
-                if len(failed_steps) > 1:
-                    others = ", ".join(failed_steps[1:])
-                    print(f"Other failing steps: {others}")
-                    print(f"\nTo skip this and see next: --suggest --suggest-skip {step}")
-                print()
-
-        # Use dynamic guide for install step
-        if step == "install":
-            config_path = config_dir / AccessDiscovery.CONFIG_FILE
-            if config_path.exists():
-                try:
-                    with open(config_path, "r", encoding="utf-8") as f:
-                        access_data = yaml.safe_load(f) or {}
-                    if access_data.get("nodes"):
-                        hc = ClusterHealthCheck(config_dir=str(config_dir), local_mode=args.local)
-                        hc.access_config = type(
-                            "Config", (), {"nodes": access_data.get("nodes", {})}
-                        )()
-                        hc.print_dynamic_install_guide()
-                        sys.exit(0)
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("dynamic install guide print failed: %s", e)
-        print_suggestions(step, _rhel_major_from_config(config_dir))
-        sys.exit(0)
-
-    # Handle list-steps action
-    if args.list_steps:
-        print_steps()
-        sys.exit(0)
-
-    # Determine config directory
-    config_dir = Path(args.config_dir) if args.config_dir else DEFAULT_OUTPUT_DIR
-    config_dir.mkdir(parents=True, exist_ok=True)
-    config_path = config_dir / AccessDiscovery.CONFIG_FILE
-
-    # Handle export-ansible action (before interactive mode)
-    if args.export_ansible:
-        cluster_name = args.export_ansible[0]
-        output_file = args.export_ansible[1] if len(args.export_ansible) > 1 else None
-        success = export_ansible_vars(config_path, cluster_name, output_file)
-        sys.exit(0 if success else 1)
-
-    # Handle fetch-sosreports action
-    if args.fetch_sosreports is not None:
-        # Check what was provided: cluster name or node names
-        fetch_args = args.fetch_sosreports
-        auto_create = args.create_sosreports
-
-        if not fetch_args:
-            # No arguments - use cluster from -C if provided
-            if args.cluster:
-                downloaded = fetch_sosreports(
-                    config_path, cluster_name=args.cluster, auto_create=auto_create
-                )
-            else:
-                print("[ERROR] Please specify a cluster name or node names.")
-                print("Usage: --fetch-sosreports CLUSTER")
-                print("       --fetch-sosreports node1 node2 ...")
-                print("       -C CLUSTER --fetch-sosreports")
-                sys.exit(1)
-        elif len(fetch_args) == 1:
-            # Single argument - check if it's a cluster name or a node
-            arg = fetch_args[0]
-            # Load config to check if it's a cluster name
-            if config_path.exists():
-                with open(config_path, "r", encoding="utf-8") as f:
-                    config = yaml.safe_load(f)
-                clusters = config.get("clusters", {})
-                if arg in clusters:
-                    downloaded = fetch_sosreports(
-                        config_path, cluster_name=arg, auto_create=auto_create
-                    )
-                else:
-                    # Treat as node name
-                    downloaded = fetch_sosreports(config_path, nodes=[arg], auto_create=auto_create)
-            else:
-                # No config, treat as node name
-                downloaded = fetch_sosreports(config_path, nodes=[arg], auto_create=auto_create)
-        else:
-            # Multiple arguments - treat as node names
-            downloaded = fetch_sosreports(config_path, nodes=fetch_args, auto_create=auto_create)
-
-        sys.exit(0 if downloaded else 1)
-
-    # Handle collect-sosreports action (new comprehensive workflow)
-    if args.collect_sosreports:
-        seed_node = args.collect_sosreports
-        configure_ext = args.configure_extensions
-
-        downloaded = create_and_fetch_sosreports(
-            seed_node=seed_node,
-            output_dir=args.sosreport_dir,
-            configure_extensions=configure_ext,
-            interactive=sys.stdin.isatty(),
-        )
-        sys.exit(0 if downloaded else 1)
-
-    # Interactive mode: if no arguments provided, show intro and ask user
+    # Interactive mode: no action matched and no run input - ask the user
     local_mode = args.local
     interactive_hosts = None
 
-    no_input_specified = (
-        not args.hosts
-        and not args.hosts_file
-        and not args.sosreport_dir
-        and not args.cluster
-        and not args.local
-        and not args.access_only
-        and not args.show_config
-        and not args.delete_reports
-        and not args.list_rules
-        and not args.try_rule
-        and args.describe is None
-        and not args.force
-        and not args.export_ansible
-        and args.fetch_sosreports is None
-    )
-
-    if no_input_specified:
+    if not _run_input(args):
         if args.cron:
             # A cron job must never hang on a prompt - refuse instead.
             print(
@@ -1367,7 +1461,7 @@ def main():
             )
             sys.exit(2)
         # Run interactive startup
-        nodes, should_continue = interactive_startup(config_path)
+        nodes, should_continue = interactive_startup(ctx.config_path)
         if not should_continue:
             sys.exit(0)
 
@@ -1389,53 +1483,7 @@ def main():
         logger.debug("Created temp hosts file: %s", hosts_file)
         logger.debug("Hosts: %s", ", ".join(hosts_to_use))
 
-    # Handle show-config action
-    if args.show_config:
-        # args.show_config is True (no argument) or a string (cluster/node name)
-        cluster_or_node = None if args.show_config is True else args.show_config
-        show_config(config_path, cluster_or_node, config_only=True)
-        sys.exit(0)
-
-    # Handle delete-config action
-    if args.delete_reports:
-        delete_config(config_path)
-        print("  Restarting health check...\n")
-        # Single restart helper: temp-file cleanup (execv bypasses
-        # atexit, E4) and correct -m re-entry (E8)
-        from .lib.utils import restart_process_without_flags
-
-        restart_process_without_flags()
-
-    # Handle try-rule action (offline, one rule file)
-    if args.try_rule:
-        from .lib.try_rule import run_try_rule
-
-        sys.exit(run_try_rule(args.try_rule, args.rule_input))
-
-    # Handle list-rules action
-    if args.list_rules:
-        rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
-        engine = RulesEngine(rules_path=rules_path)
-        engine.load_rules()
-        print("\n" + "=" * 63)
-        print(" Available Health Check Rules")
-        print("=" * 63)
-        print(f"\nRules path: {rules_path}\n")
-        print(f"{'Check ID':<30} {'Severity':<10} Description")
-        print("-" * 63)
-        for rule in engine.rules:
-            print(f"{rule.check_id:<30} {rule.severity:<10} {rule.description[:40]}")
-        print(f"\nTotal: {len(engine.rules)} rules")
-        sys.exit(0)
-
-    # Handle describe action (in-tool documentation, pacemaker-style).
-    # Renders from the installed rule YAMLs at runtime - the docs can
-    # never drift from the installed version, and no network is used.
-    if args.describe is not None:
-        from .lib.describe import run_describe
-
-        rules_path = args.rules_path or ClusterHealthCheck.DEFAULT_RULES_PATH
-        sys.exit(run_describe(args.describe, rules_path, args.dispatch_path))
+    config_dir = ctx.config_dir
 
     # Create health check instance
     # PDF generation is enabled by default, can be disabled with --no-pdf
