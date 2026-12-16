@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v3.7.0 (2026-12-16)
+
+Minor release: the eleven blockers of the five-pillar review
+(2026-12-16), the one-truth consolidations, and schema/input hardening.
+Exit codes are unchanged; several messages and the cron drift report
+changed.
 
 ### Fixed
 
