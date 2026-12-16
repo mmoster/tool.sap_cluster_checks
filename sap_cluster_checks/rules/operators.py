@@ -33,6 +33,23 @@ import re
 from typing import Any, Optional, Tuple
 
 
+def _member(actual, expected) -> bool:
+    """Membership compare: list value means membership, anything else
+    equality (the 'in'/'not_in' semantics, M1.11: three inline copies
+    had to stay in sync by hand)."""
+    return actual in expected if isinstance(expected, list) else actual == expected
+
+
+def _num_cmp(actual, expected, op) -> bool:
+    """Numeric compare that fails closed: unparseable values fail the
+    expectation instead of raising (gt/lt/gt_if_exists semantics)."""
+    try:
+        a, e = float(actual), float(expected)
+    except (TypeError, ValueError):
+        return False
+    return a > e if op == ">" else a < e
+
+
 def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Optional[str]]:
     """Evaluate a single expectation against parsed data.
 
@@ -73,7 +90,7 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
     if operator == "in_if_exists":
         if actual is None:
             return True, message, None
-        passed = actual in expected if isinstance(expected, list) else actual == expected
+        passed = _member(actual, expected)
         return passed, message, pass_message if passed else None
 
     # gt_if_exists: like 'gt', but passes when the key could not be
@@ -83,10 +100,7 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
     if operator == "gt_if_exists":
         if actual is None:
             return True, message, None
-        try:
-            passed = float(actual) > float(expected)
-        except (TypeError, ValueError):
-            passed = False
+        passed = _num_cmp(actual, expected, ">")
         return passed, message, pass_message if passed else None
 
     if operator == "exists":
@@ -104,9 +118,9 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
     elif operator == "ne":
         passed = actual != expected
     elif operator == "in":
-        passed = actual in expected if isinstance(expected, list) else actual == expected
+        passed = _member(actual, expected)
     elif operator == "not_in":
-        passed = actual not in expected if isinstance(expected, list) else actual != expected
+        passed = not _member(actual, expected)
     elif operator == "contains":
         # M5: the schema permits a scalar value here; that must fail
         # the expectation visibly, not raise TypeError in the worker
@@ -120,15 +134,9 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
         else:
             passed = bool(re.search(expected, actual)) if actual is not None else False
     elif operator == "gt":
-        try:
-            passed = float(actual) > float(expected)
-        except (TypeError, ValueError):
-            passed = False
+        passed = _num_cmp(actual, expected, ">")
     elif operator == "lt":
-        try:
-            passed = float(actual) < float(expected)
-        except (TypeError, ValueError):
-            passed = False
+        passed = _num_cmp(actual, expected, "<")
     else:
         passed = False
         message = f"Unknown operator: {operator}"

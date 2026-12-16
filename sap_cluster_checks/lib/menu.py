@@ -170,164 +170,216 @@ def _default_pdf_path(ctx):
     return hc.config_dir / pdf_filename(first_cluster_name(hc))
 
 
+def _menu_install_guide(ctx):
+    """[1/i] installation status/guide (loops). Verbatim from
+    run_menu_loop (M2, five-pillar review)."""
+    ctx.health_check.print_dynamic_install_guide()
+    return "loop", None
+
+
+def _menu_rerun(ctx):
+    """[2/r] rerun the health check (loops with the new exit code)."""
+    print("\n" + "=" * 63)
+    print(" Rerunning health check...")
+    print("=" * 63)
+    code = ctx.health_check.run_all_checks(force_rediscover=False, skip_steps=ctx.skip_steps)
+    return "loop", code
+
+
+def _menu_new_hosts(ctx):
+    """[3/h] run on different hosts (loops)."""
+    try:
+        new_hosts = input("  Enter hostnames (space-separated): ").strip()
+        if new_hosts:
+            host_list = new_hosts.split()
+            print(f"\n  Running health check on: {', '.join(host_list)}")
+            print("=" * 63)
+
+            # Create temporary hosts file
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tmp:
+                tmp.write("\n".join(host_list))
+                tmp_hosts_path = tmp.name
+
+            try:
+                # Create new health check instance with new hosts
+                # (the factory forces rediscovery via cluster_name=None)
+                new_health_check = ctx.new_check(tmp_hosts_path)
+                # Run health check with force rediscovery
+                code = new_health_check.run_all_checks(
+                    force_rediscover=True, skip_steps=ctx.skip_steps
+                )
+                # Update reference for subsequent menu options
+                ctx.health_check = new_health_check
+                return "loop", code
+            finally:
+                # Clean up temp file
+                try:
+                    os.unlink(tmp_hosts_path)
+                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                    logger.debug("removing temp hosts file failed: %s", e)
+    except (EOFError, KeyboardInterrupt):
+        print("\n  Cancelled.")
+    return "loop", None
+
+
+def _menu_show_config(ctx):
+    """[4/c] show the saved configuration (loops)."""
+    from ..access.config_display import show_config
+
+    show_config(ctx.health_check.config_dir / "cluster_access_config.yaml")
+    return "loop", None
+
+
+def _menu_save_pdf(ctx):
+    """[5] save a PDF report with a custom filename (exits when saved).
+
+    The custom name is clamped to its file name (M5: '../../x.pdf'
+    used to escape config_dir)."""
+    if not ctx.generate_pdf:
+        print("\n  [INFO] PDF reports not available (fpdf2 not installed)")
+        return "loop", None
+    if not ctx.health_check.check_results:
+        print("\n  [WARN] No health check results available. Run a health check first.")
+        return "loop", None
+    try:
+        default_name = _default_pdf_path(ctx).name
+        print(f"\n  Default filename: {default_name}")
+        custom_name = input("  Enter filename (or press Enter for default): ").strip()
+
+        if custom_name:
+            # Ensure .pdf extension
+            if not custom_name.lower().endswith(".pdf"):
+                custom_name += ".pdf"
+            pdf_file = ctx.health_check.config_dir / Path(custom_name).name
+        else:
+            pdf_file = _default_pdf_path(ctx)
+
+        # Render from the saved report YAML - the single path
+        if _render_pdf_from_saved_yaml(ctx, pdf_file):
+            print(f"\n  PDF report saved: {pdf_file}")
+            print("  Goodbye!")
+            return "exit", None
+
+    except ImportError:
+        print("\n  [ERROR] PDF generation requires fpdf2")
+        print("         Install with: pip install fpdf2")
+        print("         Or run with --no-pdf to skip PDF generation")
+    except (EOFError, KeyboardInterrupt):
+        print("\n  Cancelled.")
+    except Exception as e:  # noqa: BLE001 - the boundary prints below
+        print(f"\n  [ERROR] PDF generation failed: {e}")
+    return "loop", None
+
+
+def _menu_suggestions(ctx):
+    """[6/s] show suggestion topics (loops)."""
+    print("\n  Available suggestion topics:")
+    print("    [1] install   - Full installation guide")
+    print("    [2] access    - Access discovery help")
+    print("    [3] config    - Cluster configuration")
+    print("    [4] pacemaker - Pacemaker/Corosync")
+    print("    [5] sap       - SAP HANA configuration")
+    print("    [a] all       - Show all suggestions")
+    print("    [q] back      - Return to main menu")
+    try:
+        topic = input("\n  Select topic: ").strip().lower()
+        from .installation import print_suggestions
+
+        rhel_major = ctx.health_check._get_rhel_major()  # pylint: disable=protected-access
+        topics = resolve_suggestion_topic(topic)
+        if topics is None:
+            print(f"  Unknown topic: {topic}")
+        else:
+            for t in topics:
+                print_suggestions(t, rhel_major)
+    except (EOFError, KeyboardInterrupt):
+        pass
+    return "loop", None
+
+
+def _menu_delete_config(ctx):
+    """[7/d] reset/delete the saved configuration (loops)."""
+    config_file = ctx.health_check.config_dir / "cluster_access_config.yaml"
+    if config_file.exists():
+        try:
+            confirm = (
+                input("  Delete saved configuration? This will force fresh discovery. [y/N]: ")
+                .strip()
+                .lower()
+            )
+            if confirm in ("y", "yes"):
+                config_file.unlink()
+                print("  Configuration deleted.")
+                print("\n  To rediscover, run:")
+                print("    ./sap_cluster_checks.py <hostname>")
+                print("    ./sap_cluster_checks.py -s sosreports/")
+            else:
+                print("  Cancelled.")
+        except (EOFError, KeyboardInterrupt):
+            print("\n  Cancelled.")
+    else:
+        print("  No configuration file found.")
+    return "loop", None
+
+
+def _menu_pdf_quit(ctx):
+    """[p/pdf] save the default PDF and quit (finding 29)."""
+    if ctx.generate_pdf and ctx.health_check.check_results:
+        try:
+            pdf_file = _default_pdf_path(ctx)
+            # Render from the saved report YAML - the single path
+            if _render_pdf_from_saved_yaml(ctx, pdf_file):
+                print(f"\n  PDF report saved: {pdf_file}")
+                ctx.open_pdf(pdf_file)
+        except Exception as e:  # noqa: BLE001 - the boundary prints below
+            print(f"\n  [WARN] Could not save PDF: {e}")
+    print("  Goodbye!")
+    return "exit", None
+
+
+def _menu_quit(ctx):
+    """[q/quit/exit] quit without saving the PDF (finding 29)."""
+    print("  Goodbye!")
+    return "exit", None
+
+
+# THE menu table (M2): each handler returns ("loop"|"exit", exit code
+# or None to keep the current one); a new entry is a table row, not
+# another elif in a 12-level nest.
+_MENU_HANDLERS = (
+    (("1", "i"), _menu_install_guide),
+    (("2", "r"), _menu_rerun),
+    (("3", "h"), _menu_new_hosts),
+    (("4", "c"), _menu_show_config),
+    (("5",), _menu_save_pdf),
+    (("6", "s"), _menu_suggestions),
+    (("7", "d"), _menu_delete_config),
+    (("p", "pdf"), _menu_pdf_quit),
+    (("q", "quit", "exit"), _menu_quit),
+)
+
+
 def run_menu_loop(ctx) -> int:
-    """Run the post-run interactive menu; returns the final exit code."""
+    """Run the post-run interactive menu; returns the final exit code.
+
+    M2 (five-pillar review): the choice dispatch is the _MENU_HANDLERS
+    table; the loop only routes actions and carries the exit code.
+    """
     exit_code = ctx.exit_code
 
     while True:
         choice = show_interactive_menu(ctx)
 
-        if choice in ("1", "i"):
-            # Show installation status
-            ctx.health_check.print_dynamic_install_guide()
-        elif choice in ("2", "r"):
-            # Rerun health check
-            print("\n" + "=" * 63)
-            print(" Rerunning health check...")
-            print("=" * 63)
-            exit_code = ctx.health_check.run_all_checks(
-                force_rediscover=False, skip_steps=ctx.skip_steps
-            )
-        elif choice in ("3", "h"):
-            # Run on different hosts
-            try:
-                new_hosts = input("  Enter hostnames (space-separated): ").strip()
-                if new_hosts:
-                    host_list = new_hosts.split()
-                    print(f"\n  Running health check on: {', '.join(host_list)}")
-                    print("=" * 63)
-
-                    # Create temporary hosts file
-                    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tmp:
-                        tmp.write("\n".join(host_list))
-                        tmp_hosts_path = tmp.name
-
-                    try:
-                        # Create new health check instance with new hosts
-                        # (the factory forces rediscovery via cluster_name=None)
-                        new_health_check = ctx.new_check(tmp_hosts_path)
-                        # Run health check with force rediscovery
-                        exit_code = new_health_check.run_all_checks(
-                            force_rediscover=True, skip_steps=ctx.skip_steps
-                        )
-                        # Update reference for subsequent menu options
-                        ctx.health_check = new_health_check
-                    finally:
-                        # Clean up temp file
-                        try:
-                            os.unlink(tmp_hosts_path)
-                        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                            logger.debug("removing temp hosts file failed: %s", e)
-            except (EOFError, KeyboardInterrupt):
-                print("\n  Cancelled.")
-        elif choice in ("4", "c"):
-            # Show configuration
-            from ..access.config_display import show_config
-
-            show_config(ctx.health_check.config_dir / "cluster_access_config.yaml")
-        elif choice == "5":
-            # Save PDF report with custom filename
-            if not ctx.generate_pdf:
-                print("\n  [INFO] PDF reports not available (fpdf2 not installed)")
-                continue
-            if not ctx.health_check.check_results:
-                print("\n  [WARN] No health check results available. Run a health check first.")
-                continue
-            try:
-                default_name = _default_pdf_path(ctx).name
-                print(f"\n  Default filename: {default_name}")
-                custom_name = input("  Enter filename (or press Enter for default): ").strip()
-
-                if custom_name:
-                    # Ensure .pdf extension
-                    if not custom_name.lower().endswith(".pdf"):
-                        custom_name += ".pdf"
-                    # M5: clamp to the file name - "../../x.pdf" used to
-                    # escape config_dir
-                    pdf_file = ctx.health_check.config_dir / Path(custom_name).name
-                else:
-                    pdf_file = _default_pdf_path(ctx)
-
-                # Render from the saved report YAML - the single path
-                if _render_pdf_from_saved_yaml(ctx, pdf_file):
-                    print(f"\n  PDF report saved: {pdf_file}")
-                    print("  Goodbye!")
-                    break
-
-            except ImportError:
-                print("\n  [ERROR] PDF generation requires fpdf2")
-                print("         Install with: pip install fpdf2")
-                print("         Or run with --no-pdf to skip PDF generation")
-            except (EOFError, KeyboardInterrupt):
-                print("\n  Cancelled.")
-            except Exception as e:
-                print(f"\n  [ERROR] PDF generation failed: {e}")
-        elif choice in ("6", "s"):
-            # Show suggestions
-            print("\n  Available suggestion topics:")
-            print("    [1] install   - Full installation guide")
-            print("    [2] access    - Access discovery help")
-            print("    [3] config    - Cluster configuration")
-            print("    [4] pacemaker - Pacemaker/Corosync")
-            print("    [5] sap       - SAP HANA configuration")
-            print("    [a] all       - Show all suggestions")
-            print("    [q] back      - Return to main menu")
-            try:
-                topic = input("\n  Select topic: ").strip().lower()
-                from .installation import print_suggestions
-
-                rhel_major = ctx.health_check._get_rhel_major()  # pylint: disable=protected-access
-                topics = resolve_suggestion_topic(topic)
-                if topics is None:
-                    print(f"  Unknown topic: {topic}")
-                else:
-                    for t in topics:
-                        print_suggestions(t, rhel_major)
-            except (EOFError, KeyboardInterrupt):
-                pass
-        elif choice in ("7", "d"):
-            # Reset/delete configuration
-            config_file = ctx.health_check.config_dir / "cluster_access_config.yaml"
-            if config_file.exists():
-                try:
-                    confirm = (
-                        input(
-                            "  Delete saved configuration? This will force fresh discovery. [y/N]: "
-                        )
-                        .strip()
-                        .lower()
-                    )
-                    if confirm in ("y", "yes"):
-                        config_file.unlink()
-                        print("  Configuration deleted.")
-                        print("\n  To rediscover, run:")
-                        print("    ./sap_cluster_checks.py <hostname>")
-                        print("    ./sap_cluster_checks.py -s sosreports/")
-                    else:
-                        print("  Cancelled.")
-                except (EOFError, KeyboardInterrupt):
-                    print("\n  Cancelled.")
-            else:
-                print("  No configuration file found.")
-        elif choice in ("p", "pdf"):
-            # Save PDF and quit (finding 29: separated from plain quit)
-            if ctx.generate_pdf and ctx.health_check.check_results:
-                try:
-                    pdf_file = _default_pdf_path(ctx)
-                    # Render from the saved report YAML - the single path
-                    if _render_pdf_from_saved_yaml(ctx, pdf_file):
-                        print(f"\n  PDF report saved: {pdf_file}")
-                        ctx.open_pdf(pdf_file)
-                except Exception as e:
-                    print(f"\n  [WARN] Could not save PDF: {e}")
-            print("  Goodbye!")
-            break
-        elif choice in ("q", "quit", "exit"):
-            # Plain quit without saving the PDF (finding 29)
-            print("  Goodbye!")
-            break
-        else:
+        handler = next((h for keys, h in _MENU_HANDLERS if choice in keys), None)
+        if handler is None:
             print(f"  Invalid choice: {choice}")
+            continue
+
+        action, code = handler(ctx)
+        if code is not None:
+            exit_code = code
+        if action == "exit":
+            break
 
     ctx.cleanup()
     return exit_code
