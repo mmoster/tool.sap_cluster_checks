@@ -103,3 +103,38 @@ def test_from_yaml_rerender_identical(tmp_path, monkeypatch):
         ).stdout
 
     assert render(1) == render(2)
+
+
+@pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
+@pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext not available")
+def test_from_yaml_pdf_layout_fits_the_page(tmp_path):
+    """F17 fallout (user report 2026-12-16): DejaVu renders wider than the
+    former Helvetica core font. Both layout bugs it caused are pinned here
+    against the real hana2 report YAML - rendered exactly like a
+    re-render from a saved analysis (the single YAML-to-PDF path):
+
+    - the 78mm title overlapped the cluster-name cell (fixed x=70); the
+      header is measured now and the name sits in the gap before the date
+    - 'Duplicate Primary Timeout:' exceeded the fixed 50mm label column
+      and collided with its value; the column adapts to the longest
+      label and values wrap instead of clipping at the margin
+    """
+    import subprocess
+
+    out = tmp_path / "layout.pdf"
+    generate_report_from_yaml(str(FIXTURE), output_path=str(out))
+    text = subprocess.run(
+        ["pdftotext", "-layout", str(out), "-"], capture_output=True, text=True, timeout=60
+    ).stdout
+
+    line = text.splitlines()[0]
+    assert "SAP HANA Cluster Health Check Report" in line
+    title_idx = line.find("Cluster:")
+    assert title_idx > 0 and line[:title_idx].rstrip().endswith("Report"), (
+        "the 78mm title must not run into the cluster name"
+    )
+    assert line[title_idx:].startswith("Cluster: hana2_cluster")
+
+    assert "Duplicate Primary Timeout: 7200" in text, (
+        "the longest label sits beside its value instead of colliding"
+    )
