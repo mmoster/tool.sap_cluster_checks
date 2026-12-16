@@ -1,0 +1,66 @@
+
+===============================================================================
+                           SAP HANA - Suggestions
+===============================================================================
+
+PURPOSE
+-------
+  Check SAP HANA System Replication and SAP-specific configurations
+
+CHECKS PERFORMED
+----------------
+  CHK_HANA_SR_STATUS     - HANA System Replication active
+  CHK_SITE_ROLES         - Primary/secondary sites correct
+  CHK_REPLICATION_MODE   - Sync mode (sync/syncmem recommended)
+  CHK_HADR_HOOKS         - HA/DR hooks configured
+  CHK_HANA_AUTOSTART     - Autostart disabled (Pacemaker manages)
+  CHK_SYSTEMD_SAP        - SAP systemd services correct
+
+COMMON ISSUES & SOLUTIONS
+-------------------------
+
+  1. System Replication Not Active
+     - Check: SAPHanaSR-showAttr
+     - Verify SR status: hdbnsutil -sr_state
+     - Check secondary registered: hdbnsutil -sr_register --help
+
+  2. Wrong Replication Mode (async)
+     - Risk: Data loss on failover
+     - Change to sync: hdbnsutil -sr_changemode --mode=sync
+
+  3. Multiple Primary Sites (Split-Brain)
+     - CRITICAL: Immediate attention required
+     - Check: SAPHanaSR-showAttr | grep -i prim
+     - May need manual intervention
+
+  4. HA/DR Hooks Not Configured
+     - Required for automatic failover
+     - Configure in global.ini: [ha_dr_provider_*]
+
+  5. Autostart Enabled
+     - Should be disabled when using Pacemaker
+     - Check: grep Autostart /usr/sap/<SID>/SYS/profile/*
+
+COMMANDS TO CHECK
+-----------------
+  # HANA SR status (run as <sid>adm)
+  SAPHanaSR-showAttr
+  hdbnsutil -sr_state
+
+  # Pacemaker HANA resources
+  pcs resource show SAPHana*
+  crm_mon -A1 | grep -i hana
+
+  # HANA processes
+  sapcontrol -nr <instance> -function GetProcessList
+
+DOCUMENTATION
+-------------
+  SAP HANA System Replication:
+    https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56
+
+  SAP HANA HA/DR Providers:
+    https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56/1367c8fdefaa4808a7485b09f7a62949.html
+
+  Red Hat SAP HANA HA:
+    https://docs.redhat.com/en/documentation/red_hat_enterprise_linux_for_sap_solutions/9/

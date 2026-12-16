@@ -41,7 +41,11 @@ where = ["."]
 include = ["sap_cluster_checks*"]
 
 [tool.setuptools.package-data]
-"sap_cluster_checks" = ["rules/health_checks/*.yaml", "rules/check_dispatch.yaml"]
+"sap_cluster_checks" = [
+    "rules/health_checks/*.yaml",
+    "rules/check_dispatch.yaml",
+    "guides/suggestions/*.txt",
+]
 
 # Single linter/formatter: ruff (replaces the former black + pylint configs).
 # Line length 100 keeps the historical black/pylint convention.

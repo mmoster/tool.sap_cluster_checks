@@ -319,3 +319,66 @@ class TestClusterSetupPcsSyntax:
             "every captured cluster colocation uses score 2000; the "
             "guide's 4000 was unsupported by any real configuration"
         )
+
+
+class TestSuggestionsAreData:
+    """M2 (five-pillar review): the suggestion text lives in
+    guides/suggestions/*.txt; print_suggestions renders from there."""
+
+    STEPS = ["access", "config", "pacemaker", "sap", "install"]
+
+    def test_every_step_file_exists_and_renders(self, capsys):
+        from sap_cluster_checks.lib.installation import print_suggestions
+
+        for step in self.STEPS:
+            print_suggestions(step, 9)
+            out = capsys.readouterr().out
+            assert len(out) > 500, f"{step} rendered suspiciously short"
+            assert "No suggestions available" not in out
+
+    def test_no_unreplaced_placeholders_survive(self, capsys):
+        from sap_cluster_checks.lib.installation import print_suggestions
+
+        for step in self.STEPS + ["all"]:
+            print_suggestions(step, 9)
+            out = capsys.readouterr().out
+            for token in (
+                "{STONITH_OPTION_B}",
+                "{SAPHANA_RESOURCES}",
+                "{url_scale_up}",
+                "{url_scale_out}",
+                "{rhel_major}",
+            ):
+                assert token not in out, f"{step}: placeholder {token} unreplaced"
+
+    def test_unknown_step_keeps_the_old_fallback(self, capsys):
+        from sap_cluster_checks.lib.installation import print_suggestions
+
+        print_suggestions("does-not-exist")
+        assert "No suggestions available for 'does-not-exist'" in capsys.readouterr().out
+
+    def test_rhel_version_changes_the_doc_urls(self, capsys):
+        from sap_cluster_checks.lib import installation
+        from sap_cluster_checks.lib.installation import print_suggestions
+
+        print_suggestions("install", 8)
+        out8 = capsys.readouterr().out
+        print_suggestions("install", 9)
+        out9 = capsys.readouterr().out
+        assert "(RHEL 8):" in out8 and "(RHEL 9):" in out9
+        assert installation.get_redhat_doc_urls(8)["sap_scale_up"] in out8
+        assert installation.get_redhat_doc_urls(9)["sap_scale_up"] in out9
+        assert (
+            installation.get_redhat_doc_urls(8)["sap_scale_up"]
+            != installation.get_redhat_doc_urls(9)["sap_scale_up"]
+        )
+
+    def test_canonical_blocks_are_in_the_rendered_install_guide(self, capsys):
+        from sap_cluster_checks.lib.installation import print_suggestions
+
+        print_suggestions("install", 9)
+        out = capsys.readouterr().out
+        assert "promoted-max=1" in out
+        assert "symmetrical=false" in out
+        assert "with Promoted SAPHana_<SID>_<INST>-clone 2000" in out
+        assert "OPTION B: Test/Dev cluster" in out

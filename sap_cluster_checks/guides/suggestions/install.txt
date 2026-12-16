@@ -1,0 +1,282 @@
+
+===============================================================================
+                    INSTALLATION GUIDE - SAP HANA HA Cluster
+===============================================================================
+
+This guide covers installation of SAP HANA Scale-Up System Replication with
+Pacemaker HA cluster on RHEL 9/10. Run these steps on BOTH nodes unless noted.
+
+===============================================================================
+STEP 1: PREREQUISITES & SUBSCRIPTIONS (both nodes)
+===============================================================================
+
+  # Check if system is already registered
+  subscription-manager status
+
+  # If NOT registered, register and attach SAP subscription:
+  # subscription-manager register
+  # subscription-manager attach --pool=<SAP_POOL_ID>
+
+  # Enable required repositories (RHEL 9) - skip if already enabled
+  subscription-manager repos --list-enabled | grep -E 'highavailability|sap'
+
+  # If HA/SAP repos are missing, enable them:
+  subscription-manager repos --enable=rhel-9-for-x86_64-baseos-e4s-rpms
+  subscription-manager repos --enable=rhel-9-for-x86_64-appstream-e4s-rpms
+  subscription-manager repos --enable=rhel-9-for-x86_64-sap-solutions-e4s-rpms
+  subscription-manager repos --enable=rhel-9-for-x86_64-sap-netweaver-e4s-rpms
+  subscription-manager repos --enable=rhel-9-for-x86_64-highavailability-e4s-rpms
+
+  # For RHEL 10, replace "9" with "10" in the above commands
+
+===============================================================================
+STEP 2: INSTALL CLUSTER PACKAGES (both nodes)
+===============================================================================
+
+  # Install Pacemaker, Corosync, and fence agents
+  dnf install -y pacemaker pcs fence-agents-all
+
+  # SAP HANA resource agent (install ONE):
+  dnf install -y sap-hana-ha  # RHEL 9/10, Scale-Up & Scale-Out (required for RHEL 10)
+
+  # Legacy alternatives (RHEL 8/9 only):
+  # dnf install -y resource-agents-sap-hana           # legacy Scale-Up
+  # dnf install -y resource-agents-sap-hana-scaleout  # legacy Scale-Out
+
+  # Additional useful packages
+  dnf install -y sap-cluster-connector
+
+  # Verify installation
+  rpm -q pacemaker corosync pcs sap-hana-ha
+
+===============================================================================
+STEP 3: CONFIGURE PCSD SERVICE (both nodes)
+===============================================================================
+
+  # Set password for hacluster user
+  passwd hacluster
+  # Or non-interactively:
+  echo 'YourSecurePassword' | passwd --stdin hacluster
+
+  # Enable and start pcsd service
+  systemctl enable --now pcsd.service
+
+  # Open firewall ports
+  firewall-cmd --permanent --add-service=high-availability
+  firewall-cmd --reload
+
+===============================================================================
+STEP 4: AUTHENTICATE CLUSTER NODES (one node only)
+===============================================================================
+
+  # Authenticate from first node to all cluster nodes
+  pcs host auth node1 node2 -u hacluster -p 'YourSecurePassword'
+
+  # Expected output: "node1: Authorized" and "node2: Authorized"
+
+===============================================================================
+STEP 5: CREATE CLUSTER (one node only)
+===============================================================================
+
+  # Create and start the cluster
+  pcs cluster setup <cluster_name> --start node1 node2
+
+  # Example:
+  pcs cluster setup hana_cluster --start hana01 hana02
+
+  # Enable cluster to start on boot
+  pcs cluster enable --all
+
+  # Verify cluster status
+  pcs cluster status
+  pcs status
+
+===============================================================================
+STEP 6: CONFIGURE STONITH/FENCING (one node only)
+===============================================================================
+
+  OPTION A: Production cluster - Configure real STONITH device
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  IMPORTANT: STONITH is REQUIRED for production SAP HANA clusters!
+
+  # Example: IPMI/iLO fencing
+  pcs stonith create fence_node1 fence_ipmilan \
+      ipaddr=<IPMI_IP_NODE1> login=<USER> passwd=<PASS> \
+      lanplus=1 pcmk_host_list=node1 power_timeout=240 pcmk_reboot_timeout=480
+
+  pcs stonith create fence_node2 fence_ipmilan \
+      ipaddr=<IPMI_IP_NODE2> login=<USER> passwd=<PASS> \
+      lanplus=1 pcmk_host_list=node2 power_timeout=240 pcmk_reboot_timeout=480
+
+  # Example: Cloud fencing (Azure)
+  pcs stonith create fence_azure fence_azure_arm \
+      subscriptionId=<SUB_ID> resourceGroup=<RG> tenantId=<TENANT> \
+      login=<APP_ID> passwd=<SECRET> pcmk_host_map="node1:node1-vm;node2:node2-vm"
+
+  # Example: SBD fencing (shared storage)
+  pcs stonith create sbd fence_sbd devices=/dev/disk/by-id/<SBD_DEVICE>
+
+  # Verify fencing
+  pcs stonith status
+  pcs property show stonith-enabled
+
+{STONITH_OPTION_B}
+
+===============================================================================
+STEP 7: CLUSTER PROPERTIES (one node only)
+===============================================================================
+
+  # Set cluster properties for SAP HANA
+  pcs property set stonith-enabled=true
+  pcs property set stonith-timeout=300s
+
+  # Resource defaults
+  pcs resource defaults update resource-stickiness=1000
+  pcs resource defaults update migration-threshold=3
+
+  # Operation defaults
+  pcs resource op defaults update timeout=600s
+
+===============================================================================
+STEP 8: INSTALL SAP HANA (both nodes)
+===============================================================================
+
+  # Run SAP HANA installation (as root)
+  # Primary node (SITE1):
+  ./hdblcm --action=install --sid=<SID> --number=<INST_NO>
+
+  # Secondary node (SITE2):
+  ./hdblcm --action=install --sid=<SID> --number=<INST_NO>
+
+  # Verify HANA is running (as <sid>adm)
+  HDB info
+  sapcontrol -nr <INST_NO> -function GetProcessList
+
+===============================================================================
+STEP 9: CONFIGURE HANA SYSTEM REPLICATION (both nodes)
+===============================================================================
+
+  # On PRIMARY node (as <sid>adm):
+  # 1. Create backup (required before enabling SR)
+  #    Backup SYSTEMDB and all tenant databases - SR needs a backup for each
+  hdbsql -i <INST_NO> -u SYSTEM -d SYSTEMDB "BACKUP DATA USING FILE ('/hana/shared/backup/')"
+  hdbsql -i <INST_NO> -u SYSTEM -d <TENANT_SID> "BACKUP DATA USING FILE ('/hana/shared/backup/')"
+  # Example:
+  #   hdbsql -i 10 -u system -d systemdb "Backup data using File ('/hana/shared/backup/')"
+  #   hdbsql -i 10 -u system -d RH1 "Backup data using File ('/hana/shared/backup/')"
+
+  # 2. Enable System Replication
+  hdbnsutil -sr_enable --name=<SITE1_NAME>
+  # Example: hdbnsutil -sr_enable --name=DC1
+
+  # On SECONDARY node:
+  # 1. Copy SSFS keys from primary (required after HANA reinstall)
+  #    The secondary must have the same PKI SSFS keys as the primary,
+  #    otherwise sr_register will fail to establish a trusted connection.
+  #    Run as root or <sid>adm from the PRIMARY node:
+  scp /usr/sap/<SID>/SYS/global/security/rsecssfs/data/SSFS_<SID>.DAT \
+      <SECONDARY_HOST>:/usr/sap/<SID>/SYS/global/security/rsecssfs/data/
+  scp /usr/sap/<SID>/SYS/global/security/rsecssfs/key/SSFS_<SID>.KEY \
+      <SECONDARY_HOST>:/usr/sap/<SID>/SYS/global/security/rsecssfs/key/
+  # Ensure correct ownership: chown <sid>adm:sapsys on both files
+
+  # 2. Register as secondary (--online will stop and restart HANA automatically)
+  hdbnsutil -sr_register --remoteHost=<PRIMARY_HOST> \
+      --remoteInstance=<INST_NO> --replicationMode=sync \
+      --operationMode=logreplay --name=<SITE2_NAME> --online
+
+  # Example:
+  hdbnsutil -sr_register --remoteHost=hana01 \
+      --remoteInstance=00 --replicationMode=sync \
+      --operationMode=logreplay --name=DC2 --online
+
+  # Verify replication (on primary)
+  hdbnsutil -sr_state
+  # Should show: "mode: sync", "status: active"
+
+===============================================================================
+STEP 10: CONFIGURE HA/DR PROVIDER HOOKS (both nodes)
+===============================================================================
+
+  # Edit global.ini (as <sid>adm or root)
+  # Path: /hana/shared/<SID>/global/hdb/custom/config/global.ini
+
+  # Add these sections:
+  [ha_dr_provider_SAPHanaSR]
+  provider = SAPHanaSR
+  path = /usr/share/SAPHanaSR
+  execution_order = 1
+
+  [ha_dr_provider_suschksrv]
+  provider = susChkSrv
+  path = /usr/share/SAPHanaSR
+  execution_order = 3
+  action_on_lost = stop
+
+  [trace]
+  ha_dr_saphanasr = info
+
+  # Create sudoers entry for <sid>adm (as root)
+  cat > /etc/sudoers.d/20-saphana <<EOF
+  <sid>adm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_<sid>_*
+  <sid>adm ALL=(ALL) NOPASSWD: /usr/sbin/SAPHanaSR-hookHelper *
+  EOF
+
+  # Restart HANA to load hooks (as <sid>adm)
+  HDB stop && HDB start
+
+===============================================================================
+STEP 11: DISABLE HANA AUTOSTART (both nodes)
+===============================================================================
+
+  # Cluster must control HANA startup, not systemd/sapinit
+
+  # Edit HANA profile (as <sid>adm)
+  # Path: /usr/sap/<SID>/SYS/profile/<SID>_HDB<INST>_<hostname>
+  # Set: Autostart = 0
+
+  # Or via command:
+  sed -i 's/Autostart = 1/Autostart = 0/' /usr/sap/<SID>/SYS/profile/<SID>_HDB*
+
+===============================================================================
+STEP 12: CREATE CLUSTER RESOURCES (one node only)
+===============================================================================
+
+{SAPHANA_RESOURCES}
+
+STEP 13: VERIFY CLUSTER (one node only)
+===============================================================================
+
+  # Check overall status
+  pcs status
+
+  # Check HANA resources
+  pcs resource status
+
+  # Check SR attributes
+  SAPHanaSR-showAttr
+
+  # Expected output:
+  # - Both nodes online
+  # - SAPHanaTopology running on both nodes
+  # - SAPHana Promoted on primary, Unpromoted on secondary
+  # - Virtual IP on primary node
+  # - sync_state = SOK (sync OK)
+
+===============================================================================
+DOCUMENTATION
+===============================================================================
+
+  Red Hat SAP HANA Scale-Up HA (RHEL {rhel_major}):
+    {url_scale_up}
+
+  Red Hat SAP HANA Scale-Out HA:
+    {url_scale_out}
+
+  SAP HANA System Replication:
+    https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56
+
+  Pacemaker Documentation:
+    https://clusterlabs.org/pacemaker/doc/
+
+===============================================================================

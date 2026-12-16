@@ -1,0 +1,45 @@
+
+===============================================================================
+                         ACCESS DISCOVERY - Suggestions
+===============================================================================
+
+PURPOSE
+-------
+  Discover how to connect to cluster nodes (SSH, Ansible, or SOSreports)
+
+COMMON ISSUES & SOLUTIONS
+-------------------------
+
+  1. SSH Connection Failed
+     - Check SSH keys: ssh-copy-id root@hana01
+     - Test manually: ssh -o BatchMode=yes root@hana01 hostname
+     - Check firewall: firewall-cmd --list-all
+
+  2. Permission Denied
+     - Ensure root access or sudo without password
+     - Check /etc/ssh/sshd_config for PermitRootLogin
+
+  3. Host Not Found
+     - Verify hostname in /etc/hosts or DNS
+     - Try IP address: ./sap_cluster_checks.py 192.168.1.100
+
+  4. Ansible Inventory Issues
+     - Check inventory: ansible-inventory --list
+     - Use specific group: ./sap_cluster_checks.py -g sap_cluster
+     - Skip Ansible: specify hosts directly
+
+COMMANDS TO TRY
+---------------
+  # Debug connection
+  ./sap_cluster_checks.py -d --access-only hana01
+
+  # Use SOSreports instead
+  ./sap_cluster_checks.py -s /path/to/sosreports/
+
+  # Specify hosts manually
+  ./sap_cluster_checks.py hana01 hana02
+
+DOCUMENTATION
+-------------
+  SSH: https://man.openbsd.org/ssh
+  Ansible: https://docs.ansible.com/ansible/latest/inventory_guide/

@@ -1,0 +1,75 @@
+
+===============================================================================
+                      CLUSTER CONFIGURATION - Suggestions
+===============================================================================
+
+PURPOSE
+-------
+  Verify cluster configuration (quorum, corosync, resources)
+
+CHECKS PERFORMED
+----------------
+  CHK_NODE_STATUS        - All nodes online
+  CHK_CLUSTER_QUORUM     - Quorum is established
+  CHK_QUORUM_CONFIG      - Quorum settings correct (expected_votes, two_node)
+  CHK_CLONE_CONFIG       - Clone resources properly configured
+  CHK_SETUP_VALIDATION   - Basic setup validation
+  CHK_CIB_TIME_SYNC      - CIB timestamps synchronized
+  CHK_PACKAGE_CONSISTENCY - Package versions match across nodes
+
+COMMON ISSUES & SOLUTIONS
+-------------------------
+
+  1. Expected Votes Not Configured
+     - Check: grep expected_votes /etc/corosync/corosync.conf
+     - Fix: Set expected_votes in quorum section
+     - For 2-node: also set two_node: 1 and wait_for_all: 0
+
+  2. Quorum Not Established
+     - Check: corosync-quorumtool -s
+     - Verify all nodes are online: crm_mon -1
+     - Check corosync: systemctl status corosync
+
+  3. No Designated Controller (DC)
+     - Cluster may not be running: pcs status
+     - Start cluster: pcs cluster start --all
+
+  4. Node in Standby
+     - A standby node is intentional (e.g., maintenance) or accidental
+     - Check:     pcs status nodes
+     - Remediate: pcs node unstandby <node>
+     - Re-check:  ./sap_cluster_checks.py
+     - Impact: Pacemaker stops managing resources on that node. HANA checks
+       (SR detail, process status, landscape) are skipped on standby nodes.
+       Promoted/site role checks report WARNING instead of CRITICAL since
+       the missing secondary is expected during standby.
+     - If standby was unintentional, unstandby the node and re-run checks.
+
+  5. Node Offline
+     - Check if node is reachable: ssh <node> hostname
+     - Check cluster communication: corosync-cfgtool -s
+     - Verify corosync on that node: systemctl status corosync
+     - Start cluster on node: pcs cluster start <node>
+     - If the node is permanently removed, update expected_votes in
+       /etc/corosync/corosync.conf and clean up the cluster:
+       pcs cluster node remove <node>
+
+COMMANDS TO CHECK
+-----------------
+  # Cluster status
+  pcs status
+  crm_mon -1
+
+  # Quorum status
+  corosync-quorumtool -s
+
+  # Configuration
+  pcs config show
+
+DOCUMENTATION
+-------------
+  Red Hat HA Quorum:
+    https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_and_managing_high_availability_clusters/assembly_configuring-cluster-quorum-configuring-and-managing-high-availability-clusters
+
+  Corosync Configuration:
+    https://clusterlabs.org/pacemaker/doc/2.1/Pacemaker_Explained/html/cluster-options.html

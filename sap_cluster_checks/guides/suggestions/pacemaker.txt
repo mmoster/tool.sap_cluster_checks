@@ -1,0 +1,72 @@
+
+===============================================================================
+                       PACEMAKER/COROSYNC - Suggestions
+===============================================================================
+
+PURPOSE
+-------
+  Check Pacemaker resources, STONITH/fencing, and cluster health
+
+CHECKS PERFORMED
+----------------
+  CHK_STONITH_CONFIG     - STONITH is enabled and configured
+  CHK_RESOURCE_STATUS    - All resources running
+  CHK_RESOURCE_FAILURES  - No resource failures
+  CHK_ALERT_FENCING      - Fencing alerts configured
+  CHK_PROMOTED_ROLES     - Promoted/unpromoted roles correct
+  CHK_MAJORITY_MAKER     - Majority maker for 2-node clusters
+
+COMMON ISSUES & SOLUTIONS
+-------------------------
+
+  1. STONITH Not Configured
+     - CRITICAL: Production clusters MUST have STONITH
+     - Check: pcs property show stonith-enabled
+     - Configure fencing agent for your hardware/cloud
+
+  2. Resource Failures
+     - Check: pcs resource failcount show
+     - Clear failures: pcs resource cleanup <resource>
+     - Check logs: journalctl -u pacemaker
+
+  3. Resources Not Running
+     - Check constraints: pcs constraint show
+     - Check resource config: pcs resource show <resource>
+     - Start resource: pcs resource enable <resource>
+
+  4. Missing Unpromoted/Secondary (Node in Standby)
+     - If a node is in standby, the secondary HANA instance is expected
+       to be missing. This is reported as WARNING, not CRITICAL.
+     - Check:     pcs status nodes
+     - Remediate: pcs node unstandby <node>
+     - Re-check:  ./sap_cluster_checks.py
+     - After unstandby, Pacemaker will re-manage the HANA resource and
+       System Replication should resume automatically.
+
+  5. Split-Brain Risk
+     - Ensure STONITH is working
+     - Test fencing: pcs stonith fence <node> --off
+
+COMMANDS TO CHECK
+-----------------
+  # Resource status
+  pcs status resources
+  crm_mon -1 -rf
+
+  # STONITH status
+  pcs stonith status
+  pcs property show stonith-enabled
+
+  # Resource failures
+  pcs resource failcount show
+
+  # Fencing history
+  pcs stonith history
+
+DOCUMENTATION
+-------------
+  Red Hat Fencing:
+    https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_and_managing_high_availability_clusters/assembly_configuring-fencing-configuring-and-managing-high-availability-clusters
+
+  Pacemaker Resources:
+    https://clusterlabs.org/pacemaker/doc/2.1/Pacemaker_Explained/html/resources.html
