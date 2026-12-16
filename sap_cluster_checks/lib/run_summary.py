@@ -167,14 +167,9 @@ def final_install_status(check) -> tuple:
     return install_complete, steps_done, missing_steps, unknown_steps, install_status
 
 
-def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
-    """End of run_all_checks: console summary, maintenance/healthy
-    banners, per-step listing, the installation prompt, and the exit
-    code (0 healthy, 1 failed checks, 2 installation needed or
-    incomplete) - or RERUN, when the prompt asks for a rerun and
-    run_all_checks loops (no recursion). Moved verbatim from
-    run_all_checks."""
-    # Final summary
+def _print_run_banner(check) -> None:
+    """The 'Health Check Complete' banner with cluster and node facts.
+    Verbatim from finish_run (M2, five-pillar review)."""
     print("\n" + "=" * 63)
     print(" Health Check Complete")
     print("=" * 63)
@@ -207,6 +202,165 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
                     if r.message and "configuration" in r.message:
                         print(f"  ({r.message})")
                     break
+
+
+def _print_steps_listing(check, results: dict, failed_steps: list) -> None:
+    """The per-step status listing with the failing-step labels
+    (shown when there are findings). Verbatim from finish_run."""
+    # Show all steps with status and results (only when there are issues)
+    print("\nSteps completed:")
+    step_names = {
+        "access": "Access Discovery",
+        "config": "Cluster Configuration",
+        "pacemaker": "Pacemaker/Corosync",
+        "sap": "SAP HANA",
+        "report": "Report Generation",
+    }
+
+    # Map check IDs to steps for counting (from dispatch manifest)
+    step_checks = {}
+    for sn in ["config", "pacemaker", "sap"]:
+        step_checks[sn] = check.dispatch.get_all_check_ids(sn)
+
+    for step, success in results.items():
+        name = step_names.get(step, step)
+
+        # Get detailed results for this step
+        if step == "access":
+            nodes = check.access_config.nodes if check.access_config else {}
+            accessible = sum(1 for n in nodes.values() if n.get("preferred_method"))
+            total = len(nodes)
+            if accessible == total and total > 0:
+                print(f"  [{accessible}/{total}] {name}: PASSED")
+            else:
+                print(f"  [{accessible}/{total}] {name}: {accessible} node(s) accessible")
+        elif step in step_checks and check.check_results:
+            check_ids = step_checks[step]
+            step_results = [r for r in check.check_results if r.check_id in check_ids]
+            passed = sum(1 for r in step_results if r.status == CheckStatus.PASSED)
+            failed = sum(1 for r in step_results if r.status == CheckStatus.FAILED)
+            skipped = sum(1 for r in step_results if r.status == CheckStatus.SKIPPED)
+            errors = sum(1 for r in step_results if r.status == CheckStatus.ERROR)
+            total = len(step_results)
+
+            logger.debug(
+                "%s: %s",
+                step,
+                [(r.check_id, str(r.status), r.node) for r in step_results],
+            )
+
+            # Show ratio and details
+            if passed == total and total > 0:
+                print(f"  [{passed}/{total}] {name}: PASSED")
+            else:
+                details = []
+                if failed:
+                    details.append(f"{failed} failed")
+                if skipped:
+                    details.append(f"{skipped} skipped")
+                if errors:
+                    details.append(f"{errors} errors")
+                detail_str = f" ({', '.join(details)})" if details else ""
+                print(f"  [{passed}/{total}] {name}{detail_str}")
+
+                # List failed checks so the user doesn't have to scroll up
+                failed_results = [r for r in step_results if r.status == CheckStatus.FAILED]
+                for r in failed_results:
+                    sev = "CRIT" if r.severity == Severity.CRITICAL else "WARN"
+                    print(f"           [{sev}] {r.check_id}: {r.message}")
+        elif step == "report":
+            print(f"  [OK] {name}")
+        else:
+            status_icon = "[OK]" if success else "[FAIL]"
+            print(f"  {status_icon} {name}")
+
+    if failed_steps:
+        failed_labels = [step_names.get(s, s) for s in failed_steps]
+        print(f"\n[WARNING] Steps with failures: {', '.join(failed_labels)}")
+
+
+def _install_prompt_loop(check):
+    """The ACTION REQUIRED installation prompt with its option loop
+    ([Enter] rerun, [i] guide, [d] delete reports, [q] quit).
+
+    Returns exit code 2 - or RERUN, which run_all_checks loops on.
+    Verbatim from finish_run."""
+    # needs_install was checked by the caller
+    if True:
+        print("\n" + "=" * 63)
+        print(" [ACTION REQUIRED] Cluster packages not installed.")
+        print("=" * 63)
+
+        # Show first suggested commands
+        print("\n  Quick start (run on cluster nodes):")
+        print(
+            "    dnf install -y pacemaker pcs sap-hana-ha  # or resource-agents-sap-hana-scaleout"
+        )
+        print("    systemctl enable --now pcsd")
+        print("    ... (more steps required)")
+        print("\n  For full guide: ./sap_cluster_checks.py -i")
+
+        print("\nOptions:")
+        print("  [Enter]  Rerun health check (monitor installation progress)")
+        print("  [i]      Show installation guide")
+        print("  [d]      Delete report files")
+        print("  [q]      Quit")
+
+        try:
+            response = input("\nYour choice: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            response = "q"
+            print()
+
+        while True:
+            if response == "":
+                # Rerun health check: run_all_checks loops on RERUN (this
+                # used to recurse; see RERUN above)
+                print("\n" + "=" * 63)
+                print(" Rerunning health check...")
+                print("=" * 63)
+                return RERUN
+            if response == "i":
+                print()
+                check.print_dynamic_install_guide()
+            elif response == "d":
+                delete_config(check.config_dir / AccessDiscovery.CONFIG_FILE)
+                print("  Restarting health check...\n")
+                # Single restart helper: temp-file cleanup (execv
+                # bypasses atexit, E4) and correct -m re-entry (E8)
+                from .utils import restart_process_without_flags
+
+                restart_process_without_flags()
+            elif response == "q":
+                break
+            else:
+                print("Invalid option.")
+
+            # Show options again
+            print("\n" + "-" * 63)
+            print("Options:")
+            print("  [Enter]  Rerun health check")
+            print("  [i]      Show installation guide")
+            print("  [d]      Delete report files")
+            print("  [q]      Quit")
+
+            try:
+                response = input("\nYour choice: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                break
+
+        return 2
+
+
+def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
+    """End of run_all_checks: console summary, maintenance/healthy
+    banners, per-step listing, the installation prompt, and the exit
+    code (0 healthy, 1 failed checks, 2 installation needed or
+    incomplete) - or RERUN, when the prompt asks for a rerun and
+    run_all_checks loops (no recursion). Moved verbatim from
+    run_all_checks."""
+    # Final summary
+    _print_run_banner(check)
 
     # Show health check results summary - the SAME count definition as
     # the summary section and the report (M7, review round 2)
@@ -372,76 +526,7 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
             # filename collisions); auto-open uses last_pdf_file.
             return 0
 
-    # Show all steps with status and results (only when there are issues)
-    print("\nSteps completed:")
-    step_names = {
-        "access": "Access Discovery",
-        "config": "Cluster Configuration",
-        "pacemaker": "Pacemaker/Corosync",
-        "sap": "SAP HANA",
-        "report": "Report Generation",
-    }
-
-    # Map check IDs to steps for counting (from dispatch manifest)
-    step_checks = {}
-    for sn in ["config", "pacemaker", "sap"]:
-        step_checks[sn] = check.dispatch.get_all_check_ids(sn)
-
-    for step, success in results.items():
-        name = step_names.get(step, step)
-
-        # Get detailed results for this step
-        if step == "access":
-            nodes = check.access_config.nodes if check.access_config else {}
-            accessible = sum(1 for n in nodes.values() if n.get("preferred_method"))
-            total = len(nodes)
-            if accessible == total and total > 0:
-                print(f"  [{accessible}/{total}] {name}: PASSED")
-            else:
-                print(f"  [{accessible}/{total}] {name}: {accessible} node(s) accessible")
-        elif step in step_checks and check.check_results:
-            check_ids = step_checks[step]
-            step_results = [r for r in check.check_results if r.check_id in check_ids]
-            passed = sum(1 for r in step_results if r.status == CheckStatus.PASSED)
-            failed = sum(1 for r in step_results if r.status == CheckStatus.FAILED)
-            skipped = sum(1 for r in step_results if r.status == CheckStatus.SKIPPED)
-            errors = sum(1 for r in step_results if r.status == CheckStatus.ERROR)
-            total = len(step_results)
-
-            logger.debug(
-                "%s: %s",
-                step,
-                [(r.check_id, str(r.status), r.node) for r in step_results],
-            )
-
-            # Show ratio and details
-            if passed == total and total > 0:
-                print(f"  [{passed}/{total}] {name}: PASSED")
-            else:
-                details = []
-                if failed:
-                    details.append(f"{failed} failed")
-                if skipped:
-                    details.append(f"{skipped} skipped")
-                if errors:
-                    details.append(f"{errors} errors")
-                detail_str = f" ({', '.join(details)})" if details else ""
-                print(f"  [{passed}/{total}] {name}{detail_str}")
-
-                # List failed checks so the user doesn't have to scroll up
-                failed_results = [r for r in step_results if r.status == CheckStatus.FAILED]
-                for r in failed_results:
-                    sev = "CRIT" if r.severity == Severity.CRITICAL else "WARN"
-                    print(f"           [{sev}] {r.check_id}: {r.message}")
-        elif step == "report":
-            print(f"  [OK] {name}")
-        else:
-            status_icon = "[OK]" if success else "[FAIL]"
-            print(f"  {status_icon} {name}")
-
-    if failed_steps:
-        failed_labels = [step_names.get(s, s) for s in failed_steps]
-        print(f"\n[WARNING] Steps with failures: {', '.join(failed_labels)}")
+    _print_steps_listing(check, results, failed_steps)
 
     # Check actual health check results - the SHARED count definition
     # (review B11): warning findings (FAILED + WARNING/INFO severity)
@@ -466,71 +551,8 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
     # Show next steps
     check._print_next_steps(results, skip_steps)
 
-    # Final status and prompt
     if needs_install:
-        print("\n" + "=" * 63)
-        print(" [ACTION REQUIRED] Cluster packages not installed.")
-        print("=" * 63)
-
-        # Show first suggested commands
-        print("\n  Quick start (run on cluster nodes):")
-        print(
-            "    dnf install -y pacemaker pcs sap-hana-ha  # or resource-agents-sap-hana-scaleout"
-        )
-        print("    systemctl enable --now pcsd")
-        print("    ... (more steps required)")
-        print("\n  For full guide: ./sap_cluster_checks.py -i")
-
-        print("\nOptions:")
-        print("  [Enter]  Rerun health check (monitor installation progress)")
-        print("  [i]      Show installation guide")
-        print("  [d]      Delete report files")
-        print("  [q]      Quit")
-
-        try:
-            response = input("\nYour choice: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            response = "q"
-            print()
-
-        while True:
-            if response == "":
-                # Rerun health check: run_all_checks loops on RERUN (this
-                # used to recurse; see RERUN above)
-                print("\n" + "=" * 63)
-                print(" Rerunning health check...")
-                print("=" * 63)
-                return RERUN
-            if response == "i":
-                print()
-                check.print_dynamic_install_guide()
-            elif response == "d":
-                delete_config(check.config_dir / AccessDiscovery.CONFIG_FILE)
-                print("  Restarting health check...\n")
-                # Single restart helper: temp-file cleanup (execv
-                # bypasses atexit, E4) and correct -m re-entry (E8)
-                from .utils import restart_process_without_flags
-
-                restart_process_without_flags()
-            elif response == "q":
-                break
-            else:
-                print("Invalid option.")
-
-            # Show options again
-            print("\n" + "-" * 63)
-            print("Options:")
-            print("  [Enter]  Rerun health check")
-            print("  [i]      Show installation guide")
-            print("  [d]      Delete report files")
-            print("  [q]      Quit")
-
-            try:
-                response = input("\nYour choice: ").strip().lower()
-            except (EOFError, KeyboardInterrupt):
-                break
-
-        return 2
+        return _install_prompt_loop(check)
 
     # Check installation progress
     install_complete = True
