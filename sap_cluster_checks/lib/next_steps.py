@@ -10,6 +10,75 @@ from .run_summary import missing_essential_commands, reports_missing_packages
 logger = logging.getLogger(__name__)
 
 
+def classify_run_state(check, all_results: list) -> dict:
+    """Classify what the run's results mean for the next-step advice.
+
+    Pure classification (the installation-status probe is the only
+    I/O): counts critical/warning/skipped findings, applies the shared
+    missing-package/command definitions (M1.4) and determines the
+    cluster state from the probe when many errors suggest it. Verbatim
+    logic from print_next_steps (M2, five-pillar review) - the print
+    ladder consumes the state instead of interleaving.
+    """
+    state = {
+        "critical": [
+            r
+            for r in all_results
+            if hasattr(r, "status")
+            and r.status == CheckStatus.FAILED
+            and hasattr(r, "severity")
+            and r.severity == Severity.CRITICAL
+        ],
+        "warnings": [
+            r
+            for r in all_results
+            if hasattr(r, "status")
+            and r.status == CheckStatus.FAILED
+            and hasattr(r, "severity")
+            and r.severity == Severity.WARNING
+        ],
+        "skipped": [
+            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
+        ],
+        "packages_missing": False,
+        "essential_cmd_missing": False,
+        "cluster_not_created": False,
+        "cluster_not_running": False,
+        "cluster_state_undetermined": False,
+        "install_status": None,
+    }
+
+    # Check for essential package/command not found issues
+    # (M1.4: the shared definition in run_summary - this was one of
+    # four drifted copies, and its "command '" sniff was dead)
+    state["packages_missing"] = any(reports_missing_packages(r) for r in all_results)
+    state["essential_cmd_missing"] = any(missing_essential_commands(r) for r in all_results)
+
+    # Check for "cluster not running" scenario - many errors, packages installed
+    errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]
+    if len(errors) >= 3 and not state["packages_missing"] and not state["essential_cmd_missing"]:
+        # Many errors with packages installed - check if cluster exists
+        try:
+            state["install_status"] = check.check_install_status()
+            install_status = state["install_status"]
+            if not install_status.get("corosync_conf_exists") and not install_status.get(
+                "cib_exists"
+            ):
+                # Neither corosync.conf nor cib.xml exist - cluster not created
+                state["cluster_not_created"] = True
+            elif not install_status.get("pacemaker_running"):
+                # Cluster config exists (corosync.conf or cib.xml) but not running
+                state["cluster_not_running"] = True
+        except Exception as e:  # noqa: BLE001 - the boundary is logged
+            # E7 (review round 2): a crashed probe does not KNOW the
+            # cluster is down - the old fallback claimed
+            # 'cluster not running' from an exception
+            logger.warning("Next steps: install status probe failed: %s", e)
+            state["cluster_state_undetermined"] = True
+
+    return state
+
+
 def print_next_steps(check, results: dict, skip_steps: list = None):
     """Print suggested next steps based on results."""
     print()
@@ -34,59 +103,19 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
     # Get results from rules engine if available
     all_results = check.check_results
 
+    all_results = check.check_results
+
+    state = classify_run_state(check, all_results) if all_results else {}
+    critical = state.get("critical", [])
+    warnings = state.get("warnings", [])
+    skipped = state.get("skipped", [])
+    packages_missing = state.get("packages_missing", False)
+    essential_cmd_missing = state.get("essential_cmd_missing", False)
+    cluster_not_created = state.get("cluster_not_created", False)
+    cluster_not_running = state.get("cluster_not_running", False)
+    cluster_state_undetermined = state.get("cluster_state_undetermined", False)
+
     if all_results:
-        # Analyze results
-        critical = [
-            r
-            for r in all_results
-            if hasattr(r, "status")
-            and r.status == CheckStatus.FAILED
-            and hasattr(r, "severity")
-            and r.severity == Severity.CRITICAL
-        ]
-        warnings = [
-            r
-            for r in all_results
-            if hasattr(r, "status")
-            and r.status == CheckStatus.FAILED
-            and hasattr(r, "severity")
-            and r.severity == Severity.WARNING
-        ]
-        skipped = [
-            r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.SKIPPED
-        ]
-
-        # Check for essential package/command not found issues
-        # (M1.4: the shared definition in run_summary - this was one of
-        # four drifted copies, and its "command '" sniff was dead)
-        packages_missing = any(reports_missing_packages(r) for r in all_results)
-        essential_cmd_missing = any(missing_essential_commands(r) for r in all_results)
-
-        # Check for "cluster not running" scenario - many errors, packages installed
-        errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]
-        cluster_not_running = False
-        cluster_not_created = False
-        cluster_state_undetermined = False
-        install_status = None
-        if len(errors) >= 3 and not packages_missing and not essential_cmd_missing:
-            # Many errors with packages installed - check if cluster exists
-            try:
-                install_status = check.check_install_status()
-                if not install_status.get("corosync_conf_exists") and not install_status.get(
-                    "cib_exists"
-                ):
-                    # Neither corosync.conf nor cib.xml exist - cluster not created
-                    cluster_not_created = True
-                elif not install_status.get("pacemaker_running"):
-                    # Cluster config exists (corosync.conf or cib.xml) but not running
-                    cluster_not_running = True
-            except Exception as e:  # noqa: BLE001 - the boundary is logged
-                # E7 (review round 2): a crashed probe does not KNOW the
-                # cluster is down - the old fallback claimed
-                # 'cluster not running' from an exception
-                logger.warning("Next steps: install status probe failed: %s", e)
-                cluster_state_undetermined = True
-
         if packages_missing or essential_cmd_missing:
             print("""
   INSTALLATION REQUIRED: Cluster packages not installed!
@@ -100,12 +129,12 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
         elif cluster_not_created:
             # Build list of missing steps only
             missing_steps = []
-            if install_status:
-                if not install_status.get("hacluster_password"):
+            if state["install_status"]:
+                if not state["install_status"].get("hacluster_password"):
                     missing_steps.append("passwd hacluster")
-                if not install_status.get("pcsd_running"):
+                if not state["install_status"].get("pcsd_running"):
                     missing_steps.append("systemctl enable --now pcsd")
-                if not install_status.get("nodes_authenticated"):
+                if not state["install_status"].get("nodes_authenticated"):
                     missing_steps.append("pcs host auth <node1> <node2>")
             # These are always needed if cluster not created
             missing_steps.append("pcs cluster setup <name> <node1> <node2>")
