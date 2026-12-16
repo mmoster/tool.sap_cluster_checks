@@ -487,7 +487,10 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
 
         while True:
             if response == "":
-                # Rerun health check
+                # Rerun health check. NOTE (five-pillar review, open
+                # nit): this recurses (run_all_checks -> finish_run ->
+                # run_all_checks) - converting to a loop needs the rerun
+                # test reworked to loop semantics; deferred.
                 print("\n" + "=" * 63)
                 print(" Rerunning health check...")
                 print("=" * 63)
@@ -526,7 +529,7 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
     # Check installation progress
     install_complete = True
     steps_done = 0
-    steps_total = 7
+    steps_total = len(INSTALL_STEP_KEYS)
     missing_steps = []
     unknown_steps = 0
     install_status = {}

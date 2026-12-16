@@ -193,7 +193,7 @@ def run_rules_parallel(check, rules: list, nodes: dict) -> list:
                         description="Check failed with exception",
                         status=CheckStatus.ERROR,
                         severity=Severity.WARNING,
-                        message=str(e),
+                        message=f"{type(e).__name__}: {e}",
                         node=None,
                     )
                 )
@@ -233,10 +233,9 @@ def run_step(check, step_name: str) -> bool:
     nodes = check.access_config.nodes if check.access_config else {}
     check._debug_print(f"Target nodes: {list(nodes.keys())}")
 
-    # For the SAP step, use filtered hana_nodes if available
+    # For the SAP step, use filtered hana_nodes if available; the loop
+    # below re-evaluates this per phase (SAP phase 1 fills _hana_nodes)
     effective_nodes = nodes
-    if step_name == "sap" and check._hana_nodes:
-        effective_nodes = check._hana_nodes
 
     # Get phases with topology filtering (if topology is known)
     phases = check.dispatch.get_phases(step_name, check._detected_topology)
