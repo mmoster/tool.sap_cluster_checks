@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+- M3: the four direct subprocess calls in access discovery
+  (ansible-inventory, hostname, ansible machine-id, ansible ping) go
+  through the executor now: config-sourced hosts and inventory paths
+  are validated like SSH targets, failures keep the stderr reason, and
+  every call is recorded. run_ansible gained module= (ping) and
+  inventory= parameters; run_local keeps stderr on failure. ansible
+  calls now land in the SAP_HC_RECORD corpus (they were never recorded;
+  the replay harness gained make_ansible_replayer/make_local_replayer).
+  pcs's stderr is kept when it rejects a malformed CIB; sosreport
+  creation errors keep the tail of the output (the reason comes last).
+
 ### Fixed
 
 - M1.3: the SOSreport cluster-config path kept its own pcs_config text

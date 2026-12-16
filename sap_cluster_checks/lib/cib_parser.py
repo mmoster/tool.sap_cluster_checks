@@ -220,6 +220,12 @@ class CIBParser:
             )
             output = result.stdout.strip()
 
+            # M3 (five-pillar review): pcs rejects malformed CIBs with
+            # the reason on stderr - the consumers used to store an
+            # empty/generic error instead ('Error parsing CIB')
+            if result.returncode != 0 and not output:
+                output = (result.stderr or "").strip() or "pcs failed (no stderr)"
+
             # C17 (review round 2): cache SUCCESSFUL outputs only. The
             # cache hit above returns True unconditionally, so caching a
             # failed call replayed its error output as a success on

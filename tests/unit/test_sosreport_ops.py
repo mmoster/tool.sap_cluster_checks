@@ -236,7 +236,8 @@ def test_create_sosreports_success_without_path_and_failure(tmp_path, monkeypatc
 
     _fake_run_ssh(monkeypatch, [("sos report", (False, "sos report crashed"))])
     result = create_sosreports(["hana-03"], cluster_name="cl")
-    assert result["hana-03"] == (False, "Failed: sos report crashed")
+    # M3: the message keeps the TAIL of sos output (the reason comes last)
+    assert result["hana-03"] == (False, "Failed: ...sos report crashed")
 
     def boom(host, cmd, **kwargs):
         raise TimeoutError("10 minutes exceeded")

@@ -217,10 +217,13 @@ def _record(record: dict) -> None:
                 f.write(json.dumps(record) + "\n")
     except Exception as e:  # noqa: BLE001 - error boundary: recording must never break the call
         # ...but a broken recording must not go unnoticed until the
-        # replay (review X1): warn once, the run itself continues
-        if not _recording_failed_warned:
-            _recording_failed_warned = True
-            logger.warning("Recording to %s failed, the recording is incomplete: %s", path, e)
+        # replay (review X1): warn once, the run itself continues. Under
+        # the lock too (M3): concurrent writers raced the flag and could
+        # emit the warning twice.
+        with _recording_lock:
+            if not _recording_failed_warned:
+                _recording_failed_warned = True
+                logger.warning("Recording to %s failed, the recording is incomplete: %s", path, e)
 
 
 def _validate_target(host: str, user: str) -> None:
@@ -243,6 +246,21 @@ def _validate_target(host: str, user: str) -> None:
             raise ValueError(f"Invalid {label}: {value!r} (must not start with '-')")
         if any(ch.isspace() or ord(ch) < 32 for ch in value):
             raise ValueError(f"Invalid {label}: {value!r} (whitespace/control characters)")
+
+
+def _validate_path(value: str, label: str = "path") -> None:
+    """Reject path arguments that could smuggle options into an argv
+    list (M3, five-pillar review: inventory paths come from saved config
+    YAML). Relative paths are fine; empty or dash-leading values are
+    not."""
+    if not value:
+        return  # no path given -> the flag is omitted
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid {label}: {value!r} (must be a string)")
+    if value != value.strip():
+        raise ValueError(f"Invalid {label}: {value!r} (leading/trailing whitespace)")
+    if value.startswith("-"):
+        raise ValueError(f"Invalid {label}: {value!r} (must not start with '-')")
 
 
 def build_ssh_argv(
@@ -305,20 +323,40 @@ def build_scp_argv(
     ]
 
 
-def build_ansible_argv(host: str, remote_cmd: str) -> List[str]:
+def build_ansible_argv(
+    host: str, remote_cmd: str = None, module: str = "shell", inventory: str = None
+) -> List[str]:
     """Build the ansible invocation as an argv list (pure, testable).
 
     The host is validated like SSH targets: it comes from saved config
     and cluster/sosreport data, so injection-shaped values (leading
     dashes, embedded whitespace/semicolons) are rejected before they
-    ever reach an argv list.
+    ever reach an argv list. The inventory path is validated the same
+    way (M3): it also comes from config, and a leading dash would make
+    ansible parse it as an option.
     """
     _validate_target(host, None)
-    return ["ansible", host, "-m", "shell", "-a", remote_cmd, "-o"]
+    argv = ["ansible", host]
+    if inventory:
+        _validate_path(inventory, "inventory")
+        argv += ["-i", inventory]
+    argv += ["-m", module]
+    if remote_cmd is not None:
+        argv += ["-a", remote_cmd]
+    argv += ["-o"]
+    return argv
 
 
 def run_local(argv: List[str], timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
-    """Run a simple local command from an argv list, no shell involved."""
+    """Run a local command from an argv list, no shell involved.
+
+    E2 (M3): failures carry stderr through _failed_output - this used
+    to drop it, so a failing local probe returned an empty string with
+    no reason. Recorded like the remote paths so SAP_HC_RECORD corpora
+    are complete.
+    """
+    if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
+        raise ValueError(f"Invalid local argv: {argv!r} (must be a list of strings)")
     try:
         result = subprocess.run(
             argv,
@@ -328,11 +366,37 @@ def run_local(argv: List[str], timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, st
             universal_newlines=True,
             timeout=timeout,
         )
-        return result.returncode == 0, result.stdout
+        if result.returncode == 0:
+            success, output = True, result.stdout
+        else:
+            success, output = False, _failed_output(result.stdout, result.stderr)
     except subprocess.TimeoutExpired:
-        return False, f"Command timed out after {timeout}s"
+        success, output = False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
-        return False, str(exc)
+        success, output = False, str(exc)
+    _record(
+        {
+            "kind": "local",
+            "cmd": " ".join(argv),
+            "success": success,
+            "output": output,
+        }
+    )
+    return success, output
+
+
+def run_ansible_inventory(inventory_path: str = None, timeout: int = 60) -> Tuple[bool, str]:
+    """List the ansible inventory as YAML (local, argv list, no shell).
+
+    M3 (five-pillar review): ssh_discovery used to run ansible-inventory
+    via a direct subprocess call, bypassing validation, E2 stderr
+    diagnostics and the recording.
+    """
+    argv = ["ansible-inventory", "--list", "--yaml"]
+    if inventory_path:
+        _validate_path(inventory_path, "inventory")
+        argv += ["-i", inventory_path]
+    return run_local(argv, timeout=timeout)
 
 
 def _failed_output(stdout: str, stderr: str) -> str:
@@ -498,9 +562,22 @@ def run_scp(
     return success, output
 
 
-def run_ansible(host: str, remote_cmd: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
-    """Run a command on a remote host via ansible (no local shell)."""
-    argv = build_ansible_argv(host, remote_cmd)
+def run_ansible(
+    host: str,
+    remote_cmd: str = None,
+    timeout: int = DEFAULT_TIMEOUT,
+    module: str = "shell",
+    inventory: str = None,
+) -> Tuple[bool, str]:
+    """Run a command on a remote host via ansible (no local shell).
+
+    M3 (five-pillar review): module= supports -m ping (the access
+    probe), inventory= attaches the configured inventory, and every
+    ansible call is recorded like run_ssh/run_scp - the SAP_HC_RECORD
+    corpus used to miss ansible entirely (the replay harness patched
+    only run_ssh).
+    """
+    argv = build_ansible_argv(host, remote_cmd, module=module, inventory=inventory)
     try:
         result = subprocess.run(
             argv,
@@ -516,10 +593,23 @@ def run_ansible(host: str, remote_cmd: str, timeout: int = DEFAULT_TIMEOUT) -> T
         if output and "|" in output and ">>" in output:
             output = output.split(">>", 1)[-1].strip()
         if result.returncode == 0:
-            return True, output
-        # E2: ansible failures ('UNREACHABLE!') diagnose on stderr
-        return False, _failed_output(output, result.stderr)
+            success, output = True, output
+        else:
+            # E2: ansible failures ('UNREACHABLE!') diagnose on stderr
+            success, output = False, _failed_output(output, result.stderr)
     except subprocess.TimeoutExpired:
-        return False, f"Command timed out after {timeout}s"
+        success, output = False, f"Command timed out after {timeout}s"
     except Exception as exc:  # noqa: BLE001 - error boundary, mirrors old contract
-        return False, str(exc)
+        success, output = False, str(exc)
+    _record(
+        {
+            "kind": "ansible",
+            "host": host,
+            "cmd": remote_cmd or f"-m {module}",
+            "module": module,
+            "inventory": inventory,
+            "success": success,
+            "output": output,
+        }
+    )
+    return success, output

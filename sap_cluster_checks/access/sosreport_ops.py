@@ -154,8 +154,10 @@ def create_sosreports(
                         if match:
                             return (hostname, True, f"Created: {match.group(1)}")
                 return (hostname, True, "SOSreport created successfully")
+            # M3: sos prints progress noise first and the actual error
+            # LAST - the head cut hid exactly the reason
             error_msg = output.strip() or "Unknown error"
-            return (hostname, False, f"Failed: {error_msg[:100]}")
+            return (hostname, False, f"Failed: ...{error_msg[-200:]}")
 
         except Exception as e:
             return (hostname, False, f"Error: {str(e)}")
@@ -709,8 +711,10 @@ def create_and_fetch_sosreports(
                         if match:
                             return (hostname, True, match.group(1))
                 return (hostname, True, "Created successfully (path unknown)")
+            # M3: sos prints progress noise first and the actual error
+            # LAST - the head cut hid exactly the reason
             error_msg = output.strip() or "Unknown error"
-            return (hostname, False, f"Failed: {error_msg[:100]}")
+            return (hostname, False, f"Failed: ...{error_msg[-200:]}")
 
         except Exception as e:
             return (hostname, False, f"Error: {str(e)}")

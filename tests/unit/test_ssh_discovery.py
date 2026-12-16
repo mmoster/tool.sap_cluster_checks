@@ -110,9 +110,7 @@ all:
         node2:
 """
     monkeypatch.setattr(
-        ssh_mod.subprocess,
-        "run",
-        lambda *a, **kw: _fake_run_result(returncode=0, stdout=inv_yaml, stderr=""),
+        ssh_mod.executor, "run_ansible_inventory", lambda inv=None, timeout=60: (True, inv_yaml)
     )
     disc = _discovery(tmp_path)
 
@@ -125,9 +123,9 @@ all:
 def test_get_ansible_hosts_malformed_yaml(tmp_path, monkeypatch):
     """yamllint-breaking inventory content resolves to no hosts, not a crash."""
     monkeypatch.setattr(
-        ssh_mod.subprocess,
-        "run",
-        lambda *a, **kw: _fake_run_result(returncode=1, stdout="", stderr="ERROR! unparseable"),
+        ssh_mod.executor,
+        "run_ansible_inventory",
+        lambda inv=None, timeout=60: (False, "ERROR! unparseable"),
     )
     disc = _discovery(tmp_path)
     assert disc.get_ansible_hosts() == {}
@@ -139,13 +137,13 @@ def test_get_ansible_hosts_timeout_and_missing_binary(tmp_path, monkeypatch):
     def raise_timeout(*a, **kw):
         raise subprocess.TimeoutExpired(cmd="ansible-inventory", timeout=30)
 
-    monkeypatch.setattr(ssh_mod.subprocess, "run", raise_timeout)
+    monkeypatch.setattr(ssh_mod.executor, "run_ansible_inventory", raise_timeout)
     assert disc.get_ansible_hosts() == {}
 
     def raise_not_found(*a, **kw):
         raise FileNotFoundError("ansible-inventory")
 
-    monkeypatch.setattr(ssh_mod.subprocess, "run", raise_not_found)
+    monkeypatch.setattr(ssh_mod.executor, "run_ansible_inventory", raise_not_found)
     assert disc.get_ansible_hosts() == {}
 
 
@@ -182,16 +180,14 @@ def test_get_hosts_from_file_missing_file(tmp_path):
 def test_get_local_hostname_subprocess_and_socket_fallback(tmp_path, monkeypatch):
     disc = _discovery(tmp_path)
     monkeypatch.setattr(
-        ssh_mod.subprocess,
-        "run",
-        lambda *a, **kw: _fake_run_result(returncode=0, stdout="hana-03\n", stderr=""),
+        ssh_mod.executor, "run_local", lambda argv, timeout=None: (True, "hana-03\n")
     )
     assert disc.get_local_hostname() == "hana-03"
 
     def boom(*a, **kw):
         raise OSError("no hostname binary")
 
-    monkeypatch.setattr(ssh_mod.subprocess, "run", boom)
+    monkeypatch.setattr(ssh_mod.executor, "run_local", boom)
     monkeypatch.setattr(ssh_mod.socket, "gethostname", lambda: "host.example.com")
     assert disc.get_local_hostname() == "host"
 
@@ -339,16 +335,19 @@ def test_check_ssh_access_debug_log_not_truncated(tmp_path, monkeypatch, caplog)
 def test_check_ansible_access(tmp_path, monkeypatch):
     disc = _discovery(tmp_path)
     monkeypatch.setattr(
-        ssh_mod.subprocess,
-        "run",
-        lambda *a, **kw: _fake_run_result(returncode=0, stdout="hana-03 | SUCCESS =>", stderr=""),
+        ssh_mod.executor,
+        "run_ansible",
+        lambda host, cmd=None, timeout=15, module="shell", inventory=None: (
+            True,
+            "hana-03 | SUCCESS =>",
+        ),
     )
     assert disc.check_ansible_access("hana-03") is True
 
     def boom(*a, **kw):
         raise FileNotFoundError("ansible")
 
-    monkeypatch.setattr(ssh_mod.subprocess, "run", boom)
+    monkeypatch.setattr(ssh_mod.executor, "run_ansible", boom)
     assert disc.check_ansible_access("hana-03") is False
 
 
@@ -674,9 +673,9 @@ def test_discovery_failures_log_instead_of_printing(tmp_path, monkeypatch, caplo
     disc = _discovery(tmp_path)
 
     monkeypatch.setattr(
-        ssh_mod.subprocess,
-        "run",
-        lambda *a, **kw: _fake_run_result(returncode=1, stdout="", stderr="ERROR! yaml"),
+        ssh_mod.executor,
+        "run_ansible_inventory",
+        lambda inv=None, timeout=60: (False, "ERROR! yaml"),
     )
     with caplog.at_level("WARNING", logger=ssh_mod.logger.name):
         assert disc.get_ansible_hosts() == {}

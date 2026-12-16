@@ -31,6 +31,74 @@ def load_corpus(path) -> dict:
     return corpus
 
 
+def load_ansible_corpus(path) -> dict:
+    """Load the ansible records of a corpus (M3: run_ansible is
+    recorded too): {(host, cmd): (success, output)}. The cmd for a
+    module call without a command is "-m <module>"."""
+    corpus = {}
+    with open(path) as f:
+        for line in f:
+            record = json.loads(line)
+            if record.get("kind") != "ansible":
+                continue
+            corpus[(record["host"], record["cmd"])] = (
+                record["success"],
+                record["output"],
+            )
+    return corpus
+
+
+def load_local_corpus(path) -> dict:
+    """Load the local records of a corpus: {cmd: (success, output)}."""
+    corpus = {}
+    with open(path) as f:
+        for line in f:
+            record = json.loads(line)
+            if record.get("kind") != "local":
+                continue
+            corpus[record["cmd"]] = (record["success"], record["output"])
+    return corpus
+
+
+def make_ansible_replayer(corpus: dict, any_host_fallback: bool = False):
+    """Drop-in replacement for executor.run_ansible, matching on
+    (host, cmd); unknown pairs fail loudly like the ssh replayer."""
+    by_cmd = {}
+    if any_host_fallback:
+        for (h, c), value in corpus.items():
+            by_cmd.setdefault(c, value)
+
+    def replay_run_ansible(host, remote_cmd=None, timeout=None, module="shell", inventory=None):
+        cmd = remote_cmd if remote_cmd is not None else f"-m {module}"
+        key = (host, cmd)
+        if key not in corpus:
+            if any_host_fallback and cmd in by_cmd:
+                return by_cmd[cmd]
+            raise AssertionError(
+                f"Ansible replay: no recorded output for ({host!r}, {cmd!r}). "
+                f"Re-record the corpus with SAP_HC_RECORD=<corpus>."
+            )
+        return corpus[key]
+
+    return replay_run_ansible
+
+
+def make_local_replayer(corpus: dict):
+    """Drop-in replacement for executor.run_local, matching on the
+    joined argv string."""
+
+    def replay_run_local(argv, timeout=None):
+        cmd = " ".join(argv)
+        if cmd not in corpus:
+            raise AssertionError(
+                f"Local replay: no recorded output for {cmd!r}. "
+                f"Re-record the corpus with SAP_HC_RECORD=<corpus>."
+            )
+        return corpus[cmd]
+
+    return replay_run_local
+
+
 def make_replayer(corpus: dict, any_host_fallback: bool = False):
     """Build a drop-in replacement for executor.run_ssh.
 

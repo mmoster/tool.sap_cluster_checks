@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import socket
-import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Any
@@ -127,32 +126,25 @@ class SSHDiscoveryMixin:
         print("\n=== Retrieving Ansible Hosts ===")
         hosts = {}
 
+        # M3 (five-pillar review): through the executor - argv list,
+        # validated inventory path, E2 stderr on failure, and recorded
+        # for the SAP_HC_RECORD corpus (this bypassed everything)
         try:
-            cmd = ["ansible-inventory", "--list", "--yaml"]
-            if self.config.ansible_inventory_path:
-                cmd.extend(["-i", self.config.ansible_inventory_path])
-
-            result = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                timeout=30,
-                check=False,
+            success, output = executor.run_ansible_inventory(
+                self.config.ansible_inventory_path, timeout=30
             )
-
-            if result.returncode == 0:
-                inventory = yaml.safe_load(result.stdout)
+            if success:
+                inventory = yaml.safe_load(output)
                 hosts = self._parse_ansible_inventory(inventory)
                 print(f"Found {len(hosts)} hosts in Ansible inventory")
             else:
-                logger.warning("ansible-inventory failed: %s", result.stderr.strip())
-        except subprocess.TimeoutExpired:
-            logger.warning("ansible-inventory timed out")
+                logger.warning("ansible-inventory failed: %s", output.strip())
         except FileNotFoundError:
             logger.info("ansible-inventory command not found")
-        except Exception as e:
+        except ValueError as e:
+            # rejected inventory path from the config
+            logger.warning("ansible-inventory not run: %s", e)
+        except Exception as e:  # noqa: BLE001 - E1-Rest: visible above
             logger.warning("Error getting Ansible hosts: %s", e)
 
         return hosts
@@ -576,18 +568,13 @@ class SSHDiscoveryMixin:
 
     def get_local_hostname(self) -> str:
         """Get the local hostname (short form)."""
+        # M3: through the executor (argv list, stderr on failure,
+        # recorded); fixed trusted argv, so no shell is involved anyway
         try:
-            result = subprocess.run(
-                ["hostname", "-s"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                timeout=5,
-                check=False,
-            )
-            if result.returncode == 0:
-                return result.stdout.strip()
+            success, output = executor.run_local(["hostname", "-s"], timeout=5)
+            if success and output.strip():
+                return output.strip()
+            logger.debug("local hostname probe failed: %s", output.strip())
         except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
             logger.debug("local hostname fallback probe failed: %s", e)
         # Fallback to socket
@@ -1139,32 +1126,21 @@ class SSHDiscoveryMixin:
 
     def get_machine_id_ansible(self, hostname: str) -> Optional[str]:
         """Get the machine ID from a remote host via Ansible."""
+        # M3: through the executor - the host is config-controlled and
+        # is validated now (a leading dash used to become an ansible
+        # option); banner stripping, E2 stderr and recording included
         try:
-            cmd = [
-                "ansible",
+            success, output = executor.run_ansible(
                 hostname,
-                "-m",
-                "shell",
-                "-a",
                 "cat /etc/machine-id 2>/dev/null || hostid",
-                "--one-line",
-            ]
-            result = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
                 timeout=30,
-                check=False,
+                inventory=self.config.ansible_inventory_path,
             )
-            if result.returncode == 0 and result.stdout.strip():
-                # Ansible output format: "hostname | SUCCESS | rc=0 >> <output>"
-                output = result.stdout.strip()
-                if ">>" in output:
-                    machine_id = output.split(">>")[-1].strip()
-                    return machine_id[:32]
-        except Exception as e:
+            if success and output.strip():
+                return output.strip()[:32]
+        except ValueError as e:
+            logger.debug("machine-id ansible probe rejected: %s", e)
+        except Exception as e:  # noqa: BLE001 - E1-Rest: visible above
             logger.debug("Failed to get machine-id via Ansible from %s: %s", hostname, e)
         return None
 
@@ -1181,22 +1157,22 @@ class SSHDiscoveryMixin:
 
     def check_ansible_access(self, hostname: str) -> bool:
         """Check Ansible access to a host using ansible ping."""
+        # M3: through the executor - validated host and inventory,
+        # E2 stderr, and the recording the corpus was missing
         try:
-            cmd = ["ansible", hostname, "-m", "ping", "-o"]
-            if self.config.ansible_inventory_path:
-                cmd.extend(["-i", self.config.ansible_inventory_path])
-
-            result = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
+            success, output = executor.run_ansible(
+                hostname,
+                None,
+                module="ping",
                 timeout=15,
-                check=False,
+                inventory=self.config.ansible_inventory_path,
             )
-            return "SUCCESS" in result.stdout
-        except Exception:
+            return bool(success and "SUCCESS" in output)
+        except ValueError:
+            # rejected host/inventory from the config: no ansible access
+            return False
+        except Exception as e:  # noqa: BLE001 - E1-Rest: visible above
+            logger.debug("ansible ping to %s failed: %s", hostname, e)
             return False
 
     def check_node_access(
