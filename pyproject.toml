@@ -45,6 +45,8 @@ include = ["sap_cluster_checks*"]
     "rules/health_checks/*.yaml",
     "rules/check_dispatch.yaml",
     "guides/suggestions/*.txt",
+    "report/fonts/*.ttf",
+    "report/fonts/*.txt",
 ]
 
 # Single linter/formatter: ruff (replaces the former black + pylint configs).

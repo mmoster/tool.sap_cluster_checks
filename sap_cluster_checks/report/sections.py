@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 from ..lib.installation import get_redhat_doc_urls
-from .theme import PdfColors
+from .theme import FONT_MONO, FONT_SANS, PdfColors
 
 
 def parse_pcmk_host_map(host_map):
@@ -211,7 +211,7 @@ def _render_version_table(pdf, check):
 
     # Table header
     pdf.set_fill_color(240, 240, 240)
-    pdf.set_font("Helvetica", "B", 7)
+    pdf.set_font(FONT_SANS, "B", 7)
     pdf.set_text_color(*PdfColors.BLACK)
     pdf.cell(pkg_col_width, row_height, "Package", border=1, fill=True)
     for node in all_nodes:
@@ -223,7 +223,7 @@ def _render_version_table(pdf, check):
     for pkg_key, node_versions in version_table.items():
         pdf.set_x(14)
         display_name = pkg_display_names.get(pkg_key, pkg_key)
-        pdf.set_font("Helvetica", "B", 7)
+        pdf.set_font(FONT_SANS, "B", 7)
         pdf.set_text_color(*PdfColors.BLACK)
         pdf.cell(pkg_col_width, row_height, display_name, border=1)
 
@@ -232,7 +232,7 @@ def _render_version_table(pdf, check):
         has_diff = len(set(str(v) for v in values)) > 1
 
         ref_value = node_versions.get(all_nodes[0], "N/A")
-        pdf.set_font("Courier", "", version_font_size)
+        pdf.set_font(FONT_MONO, "", version_font_size)
         for node in all_nodes:
             version = node_versions.get(node, "N/A")
             version_str = str(version) if version else "not installed"
@@ -264,6 +264,7 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
     # the terminal (review round 2, C29/M4): the inlined naive count
     # treated undetermined steps as incomplete while the terminal
     # explained them as 'could not be determined'
+    install_probed = bool(install_status)
     if install_status:
         install_complete, _steps_done, _missing, _unknown = install_completion(install_status)
     else:
@@ -278,11 +279,18 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
         "maintenance",
     )
 
+    # F18 (external audit 2026-12-16): when the installation was never
+    # probed (install_status is None), claiming 'installation complete'
+    # is false - the wording stays neutral instead.
     status_descriptions = {
         "CRITICAL - INCOMPLETE": "Critical issues found and installation incomplete",
         "FAILED - INCOMPLETE": "Failed checks and installation incomplete",
-        "CRITICAL": "Critical issues found, installation complete",
-        "NEEDS ATTENTION": "Failed checks found, installation complete",
+        "CRITICAL": "Critical issues found, installation complete"
+        if install_probed
+        else "Critical issues found",
+        "NEEDS ATTENTION": "Failed checks found, installation complete"
+        if install_probed
+        else "Failed checks found",
         "WARNING": "Warnings only, no critical issues",
         "HEALTHY": "All checks passed, cluster fully configured",
     }
@@ -305,11 +313,11 @@ def _render_executive_summary(pdf, summary, cluster_info, install_status, cluste
     else:
         overall_status = "HEALTHY"
 
-    pdf.set_font("Helvetica", "B", 12)
+    pdf.set_font(FONT_SANS, "B", 12)
     pdf.cell(40, 8, "Overall Status: ")
     pdf.status_badge(overall_status)
     pdf.ln(6)
-    pdf.set_font("Helvetica", "I", 9)
+    pdf.set_font(FONT_SANS, "I", 9)
     pdf.set_text_color(*PdfColors.GRAY)
     pdf.cell(
         0,
@@ -370,7 +378,7 @@ def _render_data_source_info(pdf, cluster_info):
         )
 
     pdf.set_line_width(0.5)
-    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_font(FONT_SANS, "B", 11)
 
     y_start = pdf.get_y()
     pdf.rect(10, y_start, 190, 24, "DF")
@@ -378,7 +386,7 @@ def _render_data_source_info(pdf, cluster_info):
     pdf.cell(0, 6, box_title, new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_xy(15, y_start + 10)
-    pdf.set_font("Helvetica", "", 9)
+    pdf.set_font(FONT_SANS, "", 9)
     pdf.multi_cell(180, 4, box_text)
 
     pdf.set_text_color(*PdfColors.BLACK)
@@ -425,7 +433,7 @@ def _render_cluster_not_running_warning(pdf, cluster_info, cluster_running):
     pdf.set_fill_color(255, 243, 205)
     pdf.set_draw_color(255, 193, 7)
     pdf.set_line_width(0.5)
-    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_font(FONT_SANS, "B", 11)
     pdf.set_text_color(133, 100, 4)
 
     y_start = pdf.get_y()
@@ -434,13 +442,13 @@ def _render_cluster_not_running_warning(pdf, cluster_info, cluster_running):
     pdf.cell(0, 6, warning_title, new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_xy(15, y_start + 10)
-    pdf.set_font("Helvetica", "", 9)
+    pdf.set_font(FONT_SANS, "", 9)
     pdf.multi_cell(180, 4, warning_text)
     pdf.set_xy(15, y_start + 22)
-    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_font(FONT_SANS, "B", 9)
     pdf.cell(0, 4, "To start the cluster and rerun the health check:")
     pdf.set_xy(15, y_start + 28)
-    pdf.set_font("Courier", "", 9)
+    pdf.set_font(FONT_MONO, "", 9)
     pdf.set_fill_color(245, 245, 245)
     pdf.cell(180, 5, "  pcs cluster start --all", fill=True)
 
@@ -499,7 +507,7 @@ def _render_hana_not_managed_warning(pdf, cluster_info):
     pdf.set_fill_color(255, 243, 205)
     pdf.set_draw_color(255, 193, 7)
     pdf.set_line_width(0.5)
-    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_font(FONT_SANS, "B", 11)
     pdf.set_text_color(133, 100, 4)
 
     y_start = pdf.get_y()
@@ -508,7 +516,7 @@ def _render_hana_not_managed_warning(pdf, cluster_info):
     pdf.set_xy(15, y_start + 3)
     pdf.cell(0, 5, warning_title, new_x="LMARGIN", new_y="NEXT")
     pdf.set_xy(15, y_start + 10)
-    pdf.set_font("Helvetica", "", 9)
+    pdf.set_font(FONT_SANS, "", 9)
     pdf.multi_cell(180, 4, warning_text)
 
     pdf.set_text_color(*PdfColors.BLACK)
@@ -555,10 +563,10 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
         return f" ({', '.join(parts)})" if parts else ""
 
     for node in nodes:
-        pdf.set_font("Helvetica", "", 10)
+        pdf.set_font(FONT_SANS, "", 10)
         pdf.cell(5, 6, "-")
         if node in majority_makers:
-            pdf.set_font("Helvetica", "I", 10)
+            pdf.set_font(FONT_SANS, "I", 10)
             pdf.cell(
                 0,
                 6,
@@ -567,7 +575,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
                 new_y="NEXT",
             )
         elif node in excluded_nodes:
-            pdf.set_font("Helvetica", "I", 10)
+            pdf.set_font(FONT_SANS, "I", 10)
             pdf.cell(
                 0,
                 6,
@@ -586,7 +594,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
 
     if excluded_nodes:
         pdf.ln(2)
-        pdf.set_font("Helvetica", "I", 8)
+        pdf.set_font(FONT_SANS, "I", 8)
         pdf.set_text_color(100, 100, 100)
         if majority_makers:
             pdf.multi_cell(
@@ -770,7 +778,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
             pdf.info_table(stonith_config)
             if stonith_params and stonith_params.get("pcmk_host_map"):
                 pdf.ln(3)
-                pdf.set_font("Helvetica", "B", 9)
+                pdf.set_font(FONT_SANS, "B", 9)
                 pdf.cell(
                     0,
                     5,
@@ -780,7 +788,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
                 )
                 pdf.ln(1)
                 pdf.set_fill_color(240, 240, 240)
-                pdf.set_font("Helvetica", "B", 8)
+                pdf.set_font(FONT_SANS, "B", 8)
                 pdf.cell(60, 5, "Cluster Node", border=1, fill=True)
                 pdf.cell(
                     80,
@@ -791,7 +799,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
                     new_x="LMARGIN",
                     new_y="NEXT",
                 )
-                pdf.set_font("Helvetica", "", 8)
+                pdf.set_font(FONT_SANS, "", 8)
                 for node, target in parse_pcmk_host_map(stonith_params.get("pcmk_host_map", "")):
                     pdf.cell(60, 5, node, border=1)
                     pdf.cell(80, 5, target, border=1, new_x="LMARGIN", new_y="NEXT")
@@ -850,17 +858,17 @@ def _render_hana_db_status(pdf, cluster_info):
         pdf.sub_section("System Replication")
 
         mapping = sr_topology.get("mapping", "")
-        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_font(FONT_SANS, "B", 10)
         pdf.set_text_color(*PdfColors.BLACK)
         pdf.cell(0, 6, mapping if mapping else "Unknown", new_x="LMARGIN", new_y="NEXT")
 
         if sr_source:
-            pdf.set_font("Helvetica", "I", 8)
+            pdf.set_font(FONT_SANS, "I", 8)
             pdf.set_text_color(100, 100, 100)
             pdf.cell(0, 4, f"Source: {sr_source}", new_x="LMARGIN", new_y="NEXT")
 
         if not hana_managed:
-            pdf.set_font("Helvetica", "B", 8)
+            pdf.set_font(FONT_SANS, "B", 8)
             pdf.set_text_color(133, 100, 4)
             pdf.cell(
                 0,
@@ -875,16 +883,16 @@ def _render_hana_db_status(pdf, cluster_info):
 
         row_h = 5
         pdf.set_fill_color(240, 240, 240)
-        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_font(FONT_SANS, "B", 8)
         pdf.cell(30, row_h, "Site", border=1, fill=True)
         pdf.cell(25, row_h, "Role", border=1, fill=True)
         pdf.cell(30, row_h, "Mode", border=1, fill=True, align="C")
         pdf.cell(105, row_h, "HANA Instances", border=1, fill=True)
         pdf.ln()
 
-        pdf.set_font("Helvetica", "", 8)
+        pdf.set_font(FONT_SANS, "", 8)
         for site in sr_topology["sites"]:
-            pdf.set_font("Helvetica", "B", 8)
+            pdf.set_font(FONT_SANS, "B", 8)
             pdf.cell(30, row_h, site.get("name", ""), border=1)
 
             role = site.get("role", "")
@@ -892,26 +900,26 @@ def _render_hana_db_status(pdf, cluster_info):
                 pdf.set_text_color(*PdfColors.GREEN)
             else:
                 pdf.set_text_color(0, 100, 180)
-            pdf.set_font("Helvetica", "B", 8)
+            pdf.set_font(FONT_SANS, "B", 8)
             pdf.cell(25, row_h, role, border=1)
             pdf.set_text_color(*PdfColors.BLACK)
 
-            pdf.set_font("Helvetica", "", 8)
+            pdf.set_font(FONT_SANS, "", 8)
             op_mode_str = site.get("op_mode", "") or ""
             pdf.cell(30, row_h, op_mode_str, border=1, align="C")
 
             hosts = site.get("hosts", [])
             hosts_str = ", ".join(hosts) if hosts else "N/A"
-            pdf.set_font("Courier", "", 8)
+            pdf.set_font(FONT_MONO, "", 8)
             pdf.cell(105, row_h, hosts_str, border=1)
             pdf.ln()
 
-        pdf.set_font("Helvetica", "", 10)
+        pdf.set_font(FONT_SANS, "", 10)
         pdf.ln(3)
 
     elif sr_source:
         pdf.sub_section("System Replication")
-        pdf.set_font("Helvetica", "I", 9)
+        pdf.set_font(FONT_SANS, "I", 9)
         pdf.cell(0, 5, f"Source: {sr_source}", new_x="LMARGIN", new_y="NEXT")
         pdf.ln(3)
 
@@ -930,12 +938,12 @@ def _render_configured_resources(pdf, cluster_info):
     resources = resource_config.get("resources", {})
     if resources.get("list"):
         pdf.sub_section("Cluster Resources")
-        pdf.set_font("Courier", "", 8)
+        pdf.set_font(FONT_MONO, "", 8)
         for resource in resources.get("list", [])[:20]:
             pdf.set_x(10)
             pdf.multi_cell(0, 4, f"- {resource[:90]}")
         if len(resources.get("list", [])) > 20:
-            pdf.set_font("Helvetica", "I", 8)
+            pdf.set_font(FONT_SANS, "I", 8)
             pdf.set_x(10)
             pdf.cell(
                 0,
@@ -950,9 +958,9 @@ def _render_configured_resources(pdf, cluster_info):
     if sap_hana:
         pdf.sub_section("SAP HANA Resource Configuration")
         for resource_name, attrs in sap_hana.items():
-            pdf.set_font("Helvetica", "B", 9)
+            pdf.set_font(FONT_SANS, "B", 9)
             pdf.cell(0, 5, resource_name[:60], new_x="LMARGIN", new_y="NEXT")
-            pdf.set_font("Courier", "", 8)
+            pdf.set_font(FONT_MONO, "", 8)
             for key, value in attrs.items():
                 val_str = str(value)[:80]
                 pdf.cell(0, 4, f"  {key}={val_str}", new_x="LMARGIN", new_y="NEXT")
@@ -963,12 +971,12 @@ def _render_configured_resources(pdf, cluster_info):
     resource_discovery = constraints.get("resource_discovery", [])
     if resource_discovery:
         pdf.sub_section("Resource Discovery Settings")
-        pdf.set_font("Courier", "", 8)
+        pdf.set_font(FONT_MONO, "", 8)
         for rd in resource_discovery[:15]:
             pdf.set_x(10)
             pdf.multi_cell(0, 4, rd)
         if len(resource_discovery) > 15:
-            pdf.set_font("Helvetica", "I", 8)
+            pdf.set_font(FONT_SANS, "I", 8)
             pdf.set_x(10)
             pdf.cell(
                 0,
@@ -982,7 +990,7 @@ def _render_configured_resources(pdf, cluster_info):
     location = constraints.get("location", [])
     if location:
         pdf.sub_section("Location Constraints")
-        pdf.set_font("Courier", "", 7)
+        pdf.set_font(FONT_MONO, "", 7)
         shown = 0
         for loc in location:
             if shown >= 20:
@@ -995,7 +1003,7 @@ def _render_configured_resources(pdf, cluster_info):
             len([ln for ln in location if ln.startswith("resource") or ln.startswith("Resource")])
             > 20
         ):
-            pdf.set_font("Helvetica", "I", 8)
+            pdf.set_font(FONT_SANS, "I", 8)
             pdf.set_x(10)
             pdf.cell(
                 0,
@@ -1009,7 +1017,7 @@ def _render_configured_resources(pdf, cluster_info):
     colocation = constraints.get("colocation", [])
     if colocation:
         pdf.sub_section("Colocation Constraints")
-        pdf.set_font("Courier", "", 8)
+        pdf.set_font(FONT_MONO, "", 8)
         for col in colocation[:10]:
             pdf.set_x(10)
             pdf.multi_cell(0, 4, col)
@@ -1018,7 +1026,7 @@ def _render_configured_resources(pdf, cluster_info):
     order = constraints.get("order", [])
     if order:
         pdf.sub_section("Order Constraints")
-        pdf.set_font("Courier", "", 8)
+        pdf.set_font(FONT_MONO, "", 8)
         for ord_c in order[:10]:
             pdf.set_x(10)
             pdf.multi_cell(0, 4, ord_c)
@@ -1027,7 +1035,7 @@ def _render_configured_resources(pdf, cluster_info):
     stonith = resource_config.get("stonith", {})
     if stonith.get("devices"):
         pdf.sub_section("STONITH Devices (from cib.xml)")
-        pdf.set_font("Courier", "", 8)
+        pdf.set_font(FONT_MONO, "", 8)
         for device in stonith.get("devices", [])[:10]:
             pdf.set_x(10)
             pdf.multi_cell(0, 4, device)
@@ -1064,7 +1072,7 @@ def _render_check_results(pdf, results, cluster_running, verbose):
             y_note = pdf.get_y()
             pdf.rect(10, y_note, 190, 16, "DF")
             pdf.set_xy(15, y_note + 2)
-            pdf.set_font("Helvetica", "B", 9)
+            pdf.set_font(FONT_SANS, "B", 9)
             pdf.set_text_color(133, 100, 4)
             pdf.cell(
                 0,
@@ -1074,7 +1082,7 @@ def _render_check_results(pdf, results, cluster_running, verbose):
                 new_y="NEXT",
             )
             pdf.set_xy(15, y_note + 8)
-            pdf.set_font("Helvetica", "", 8)
+            pdf.set_font(FONT_SANS, "", 8)
             pdf.multi_cell(
                 180,
                 4,
@@ -1097,7 +1105,7 @@ def _render_check_results(pdf, results, cluster_running, verbose):
 
         if error_checks and cluster_running:
             pdf.ln(3)
-            pdf.set_font("Helvetica", "I", 9)
+            pdf.set_font(FONT_SANS, "I", 9)
             pdf.set_text_color(*PdfColors.GRAY)
             pdf.multi_cell(
                 0,
@@ -1134,7 +1142,7 @@ def _render_check_results(pdf, results, cluster_running, verbose):
                 )
                 _render_version_table(pdf, check)
         else:
-            pdf.set_font("Helvetica", "", 9)
+            pdf.set_font(FONT_SANS, "", 9)
             pdf.set_text_color(*PdfColors.GREEN)
             for i, check in enumerate(passed_checks):
                 if i > 0 and i % 3 == 0:
@@ -1161,7 +1169,7 @@ def _render_check_results(pdf, results, cluster_running, verbose):
                     check.get("node", ""),
                 )
         else:
-            pdf.set_font("Helvetica", "I", 9)
+            pdf.set_font(FONT_SANS, "I", 9)
             pdf.set_text_color(*PdfColors.GRAY)
             skip_reasons = set()
             for c in skipped_checks:
@@ -1366,11 +1374,11 @@ def _render_best_practices(pdf):
     ]
 
     for practice, description in best_practices:
-        pdf.set_font("Helvetica", "", 10)
+        pdf.set_font(FONT_SANS, "", 10)
         pdf.cell(8, 6, "[ ]")
-        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_font(FONT_SANS, "B", 10)
         pdf.cell(70, 6, practice)
-        pdf.set_font("Helvetica", "I", 9)
+        pdf.set_font(FONT_SANS, "I", 9)
         pdf.set_text_color(*PdfColors.GRAY)
         pdf.cell(0, 6, description, new_x="LMARGIN", new_y="NEXT")
         pdf.set_text_color(*PdfColors.BLACK)
@@ -1406,9 +1414,9 @@ def _render_documentation_references(pdf, cluster_info):
     ]
 
     for title, url in references:
-        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_font(FONT_SANS, "B", 10)
         pdf.cell(60, 6, title)
-        pdf.set_font("Helvetica", "", 9)
+        pdf.set_font(FONT_SANS, "", 9)
         pdf.set_text_color(*PdfColors.BLUE)
         pdf.cell(0, 6, url, new_x="LMARGIN", new_y="NEXT", link=url)
         pdf.set_text_color(*PdfColors.BLACK)

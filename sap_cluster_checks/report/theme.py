@@ -7,8 +7,12 @@ how a report looks, independent of what it contains.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List
+
+logger = logging.getLogger(__name__)
 
 # fpdf2 is optional - PDF generation will be skipped if not available
 FPDF_AVAILABLE = False
@@ -31,6 +35,52 @@ except ImportError:
 def is_pdf_available() -> bool:
     """Check if PDF generation is available (fpdf2 installed)."""
     return FPDF_AVAILABLE
+
+
+# F17 (external audit 2026-12-16): fpdf2's core fonts ("helvetica",
+# "courier") encode Latin-1 only - one em-dash, typographic quote or
+# localized pcs message in an evidence field raised
+# FPDFUnicodeEncodingException at the end of the run and threw away
+# the whole report (user decision 2026-12-16: embed a Unicode font).
+# The report uses the free Unicode faces below (DejaVu Sans, SIL-style
+# permissive licenses shipped next to them in report/fonts/). fpdf2
+# refuses to override core font names, so the call sites use the new
+# family names; fpdf2 embeds only the used glyphs, keeping the PDFs
+# small while the wheel carries the full faces (~2.4 MB).
+FONT_SANS = "DejaVu"
+FONT_MONO = "LiberationMono"
+FONT_DIR = Path(__file__).parent / "fonts"
+
+_UNICODE_FACES = [
+    (FONT_SANS, "", "DejaVuSans.ttf"),
+    (FONT_SANS, "B", "DejaVuSans-Bold.ttf"),
+    (FONT_SANS, "I", "DejaVuSans-Oblique.ttf"),
+    (FONT_MONO, "", "LiberationMono-Regular.ttf"),
+]
+
+
+def register_unicode_fonts(pdf) -> bool:
+    """Register the embedded Unicode faces on an FPDF instance.
+
+    Returns True when every face loaded. A packaging gap (font files
+    missing from the installation) logs a warning and leaves the core
+    Latin-1 fonts in place - report generation then fails loudly on
+    the first set_font call instead of silently losing Unicode text.
+    """
+    ok = True
+    for family, style, fname in _UNICODE_FACES:
+        path = FONT_DIR / fname
+        try:
+            pdf.add_font(family, style, str(path))
+        except Exception as e:  # noqa: BLE001 - degrade with a visible reason
+            logger.warning(
+                "Unicode font %s could not be registered (%s) - falling "
+                "back to the Latin-1 core font for that face",
+                fname,
+                e,
+            )
+            ok = False
+    return ok
 
 
 class PdfColors:
@@ -56,6 +106,9 @@ class HealthCheckPDF(FPDF):
         self.cluster_name = cluster_name
         self.report_date = report_date or datetime.now().strftime("%Y-%m-%d %H:%M")
         self.set_auto_page_break(auto=True, margin=20)
+        # F17 (external audit 2026-12-16): every text run renders in the
+        # embedded Unicode faces (see register_unicode_fonts)
+        register_unicode_fonts(self)
 
     def header(self):
         """Page header with Red Hat styling"""
@@ -73,7 +126,7 @@ class HealthCheckPDF(FPDF):
         self.rect(0, 0, 210, header_height, "F")
 
         # Header text - first line
-        self.set_font("Helvetica", "B", 10)
+        self.set_font(FONT_SANS, "B", 10)
         self.set_text_color(*PdfColors.WHITE)
         self.set_xy(10, 3)
         self.cell(0, 6, "SAP HANA Cluster Health Check Report", align="L")
@@ -81,18 +134,18 @@ class HealthCheckPDF(FPDF):
         # Cluster name in the middle (if short enough for one line)
         if show_cluster and not cluster_name_long:
             self.set_xy(70, 3)
-            self.set_font("Helvetica", "B", 9)
+            self.set_font(FONT_SANS, "B", 9)
             self.cell(70, 6, f"Cluster: {self.cluster_name}", align="C")
 
         # Date on the right
         self.set_xy(-60, 3)
-        self.set_font("Helvetica", "", 8)
+        self.set_font(FONT_SANS, "", 8)
         self.cell(50, 6, self.report_date, align="R")
 
         # Second line for long cluster name
         if cluster_name_long:
             self.set_xy(10, 10)
-            self.set_font("Helvetica", "B", 9)
+            self.set_font(FONT_SANS, "B", 9)
             self.cell(0, 6, f"Cluster: {self.cluster_name}", align="C")
 
         self.ln(header_height + 3)
@@ -100,13 +153,13 @@ class HealthCheckPDF(FPDF):
     def footer(self):
         """Page footer"""
         self.set_y(-15)
-        self.set_font("Helvetica", "I", 8)
+        self.set_font(FONT_SANS, "I", 8)
         self.set_text_color(*PdfColors.GRAY)
         self.cell(0, 10, f"Page {self.page_no()}/{{nb}}", align="C")
 
     def chapter_title(self, title: str):
         """Section header with Red Hat styling"""
-        self.set_font("Helvetica", "B", 14)
+        self.set_font(FONT_SANS, "B", 14)
         self.set_text_color(*PdfColors.DARK_RED)
         self.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
         # Underline
@@ -119,13 +172,13 @@ class HealthCheckPDF(FPDF):
 
     def sub_section(self, title: str):
         """Subsection header"""
-        self.set_font("Helvetica", "B", 11)
+        self.set_font(FONT_SANS, "B", 11)
         self.set_text_color(*PdfColors.BLACK)
         self.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
 
     def body_text(self, text: str):
         """Regular body text"""
-        self.set_font("Helvetica", "", 10)
+        self.set_font(FONT_SANS, "", 10)
         self.set_text_color(*PdfColors.BLACK)
         self.multi_cell(0, 5, text)
         self.ln(2)
@@ -154,7 +207,7 @@ class HealthCheckPDF(FPDF):
 
         self.set_fill_color(*color)
         self.set_text_color(*PdfColors.WHITE)
-        self.set_font("Helvetica", "B", 8)
+        self.set_font(FONT_SANS, "B", 8)
 
         width = self.get_string_width(status) + 6
         self.cell(width, 6, status, fill=True, align="C")
@@ -162,15 +215,15 @@ class HealthCheckPDF(FPDF):
 
     def info_table(self, data: Dict[str, str]):
         """Draw an info table with key-value pairs"""
-        self.set_font("Helvetica", "", 10)
+        self.set_font(FONT_SANS, "", 10)
         col_width = 50
 
         for key, value in data.items():
-            self.set_font("Helvetica", "B", 10)
+            self.set_font(FONT_SANS, "B", 10)
             self.set_text_color(*PdfColors.GRAY)
             self.cell(col_width, 7, f"{key}:", align="L")
 
-            self.set_font("Helvetica", "", 10)
+            self.set_font(FONT_SANS, "", 10)
             self.set_text_color(*PdfColors.BLACK)
             self.cell(0, 7, str(value), new_x="LMARGIN", new_y="NEXT")
 
@@ -200,20 +253,20 @@ class HealthCheckPDF(FPDF):
         self.set_xy(30, y_start)
 
         # Check ID
-        self.set_font("Helvetica", "B", 9)
+        self.set_font(FONT_SANS, "B", 9)
         self.set_text_color(*PdfColors.BLACK)
         self.cell(0, 6, check_id, new_x="LMARGIN", new_y="NEXT")
 
         # Description (on separate line, indented)
         self.set_x(30)
-        self.set_font("Helvetica", "", 8)
+        self.set_font(FONT_SANS, "", 8)
         self.set_text_color(*PdfColors.GRAY)
         self.multi_cell(170, 4, description)
 
         # Message and node if present
         if message or node:
             self.set_x(30)
-            self.set_font("Helvetica", "I", 8)
+            self.set_font(FONT_SANS, "I", 8)
             self.set_text_color(*PdfColors.GRAY)
             prefix = f"Node: {node} | " if node else ""
             if message:
@@ -228,13 +281,13 @@ class HealthCheckPDF(FPDF):
     def command_block(self, command: str, description: str = ""):
         """Draw a command block (code style)"""
         if description:
-            self.set_font("Helvetica", "I", 9)
+            self.set_font(FONT_SANS, "I", 9)
             self.set_text_color(*PdfColors.GRAY)
             self.cell(0, 5, f"# {description}", new_x="LMARGIN", new_y="NEXT")
 
         # Command background
         self.set_fill_color(*PdfColors.LIGHT_GRAY)
-        self.set_font("Courier", "", 9)
+        self.set_font(FONT_MONO, "", 9)
         self.set_text_color(*PdfColors.BLACK)
 
         # Handle multi-line commands
@@ -264,13 +317,13 @@ class HealthCheckPDF(FPDF):
 
         # Title
         self.set_x(15)
-        self.set_font("Helvetica", "B", 10)
+        self.set_font(FONT_SANS, "B", 10)
         self.set_text_color(*PdfColors.BLACK)
         self.cell(0, 6, f"Priority {priority}: {title}", new_x="LMARGIN", new_y="NEXT")
 
         # Description
         self.set_x(15)
-        self.set_font("Helvetica", "", 9)
+        self.set_font(FONT_SANS, "", 9)
         self.set_text_color(*PdfColors.GRAY)
         self.multi_cell(180, 5, description)
 

@@ -317,9 +317,14 @@ Examples:
         summary = {
             "total": 3,
             "passed": 1,
-            "failed": 2,
+            # F18 (external audit 2026-12-16): both demo findings are
+            # warning findings (FAILED + WARNING/INFO severity) - the
+            # shared partition puts them into warnings. The old
+            # 'failed: 2' printed 'Failed: 2' over an empty Failed
+            # Checks section next to 'No critical issues found'.
+            "failed": 0,
             "critical_count": 0,
-            "warning_count": 1,
+            "warning_count": 2,
         }
         cluster_info = {
             "cluster_name": args.cluster,

@@ -123,3 +123,48 @@ def test_recommendation_box_priorities_and_commands(tmp_path):
     assert "Priority 1: Fix fencing" in text
     assert "Priority 9: Later" in text, "unknown priorities fall back to gray, not an error"
     assert "pcs stonith create" in text
+
+
+class TestF17UnicodeFonts:
+    """F17 (external audit 2026-12-16): fpdf2 core fonts encode Latin-1
+    only - one em-dash, typographic quote or CJK character in an
+    evidence field raised FPDFUnicodeEncodingException at the very end
+    of the run and threw away the whole report. User decision
+    2026-12-16: embed Unicode faces (DejaVu Sans + Liberation Mono,
+    licenses shipped in report/fonts/)."""
+
+    def test_unicode_font_files_ship_with_the_package(self):
+        from sap_cluster_checks.report import theme
+
+        for _family, _style, fname in theme._UNICODE_FACES:
+            path = theme.FONT_DIR / fname
+            assert path.exists(), f"{fname} missing from the package"
+
+    @pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
+    def test_unicode_text_renders_without_exception(self):
+        from sap_cluster_checks.report.theme import FONT_MONO, FONT_SANS, HealthCheckPDF
+
+        pdf = HealthCheckPDF(cluster_name="uni-test")
+        pdf.add_page()
+        pdf.set_font(FONT_SANS, "", 10)
+        pdf.cell(
+            0,
+            6,
+            "Unicode: \u2713 \u2014 \u201cquoted\u201d \u2026 \u00e9 \u00fc \u2192 \u65e5\u672c\u8a9e",
+        )
+        pdf.ln(10)
+        pdf.set_font(FONT_SANS, "B", 10)
+        pdf.cell(0, 6, "bold: \u2713 \u2014")
+        pdf.ln(10)
+        pdf.set_font(FONT_SANS, "I", 9)
+        pdf.cell(0, 6, "italic: \u2713 \u2014")
+        pdf.ln(10)
+        pdf.set_font(FONT_MONO, "", 8)
+        pdf.cell(
+            0,
+            6,
+            "mono evidence: \u2713 \u00e9 \u2014 node-01 (\u0441\u0442\u0430\u043d\u0446\u0438\u044f)",
+        )
+        out = bytes(pdf.output())
+        assert out[:5] == b"%PDF-"
+        assert len(out) > 1000

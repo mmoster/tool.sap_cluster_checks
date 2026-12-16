@@ -493,3 +493,72 @@ class TestBestPracticesAndDocs:
         S._render_documentation_references(pdf, {"rhel_version": "RHEL 8.10"})
         text = str(pdf.cell.call_args_list) + str(pdf.multi_cell.call_args_list)
         assert "8" in text
+
+
+class TestF18NeutralWording:
+    """F18 (external audit 2026-12-16): install_status=None means the
+    installation was NEVER probed - claiming 'installation complete' is
+    false. The wording stays neutral."""
+
+    def _render_description(self, pdf, summary):
+        S._render_executive_summary(pdf, summary, {}, None, "clu1", ["n1"])
+        descriptions = [str(c.args[2]) for c in pdf.cell.call_args_list if len(c.args) > 2]
+        return [d for d in descriptions if "issues found" in d or "checks found" in d]
+
+    def test_critical_with_unprobed_install_is_neutral(self, pdf):
+        S._render_executive_summary(
+            pdf,
+            {"total": 5, "passed": 3, "failed": 1, "critical_count": 1, "warning_count": 0},
+            {},
+            None,
+            "clu1",
+            ["n1"],
+        )
+        verdict = pdf.status_badge.call_args[0][0]
+        descriptions = [str(c.args[2]) for c in pdf.cell.call_args_list if len(c.args) > 2]
+        assert verdict == "CRITICAL"
+        assert any("Critical issues found" in d for d in descriptions)
+        assert not any("installation complete" in d for d in descriptions), (
+            "the installation was never probed - the wording must not claim it"
+        )
+
+    def test_failed_with_unprobed_install_is_neutral(self, pdf):
+        S._render_executive_summary(
+            pdf,
+            {"total": 5, "passed": 4, "failed": 1, "critical_count": 0, "warning_count": 0},
+            {},
+            None,
+            "clu1",
+            ["n1"],
+        )
+        verdict = pdf.status_badge.call_args[0][0]
+        descriptions = [str(c.args[2]) for c in pdf.cell.call_args_list if len(c.args) > 2]
+        assert verdict == "NEEDS ATTENTION"
+        assert any("Failed checks found" in d for d in descriptions)
+        assert not any("installation complete" in d for d in descriptions)
+
+    def test_probed_install_keeps_the_complete_wording(self, pdf):
+        ok7 = {
+            k: True
+            for k in (
+                "subscription_registered",
+                "repos_enabled",
+                "packages_installed",
+                "pcsd_running",
+                "cluster_configured",
+                "stonith_configured",
+                "hana_resources",
+            )
+        }
+        S._render_executive_summary(
+            pdf,
+            {"total": 5, "passed": 3, "failed": 1, "critical_count": 1, "warning_count": 0},
+            {},
+            ok7,
+            "clu1",
+            ["n1"],
+        )
+        descriptions = [str(c.args[2]) for c in pdf.cell.call_args_list if len(c.args) > 2]
+        assert any("installation complete" in d for d in descriptions), (
+            "a probed, complete installation keeps the explicit wording"
+        )

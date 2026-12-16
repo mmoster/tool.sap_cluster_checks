@@ -9,6 +9,7 @@ working, including the -m invocation the epilog documents (running
 the FILE directly breaks relative imports, the E8 rule).
 """
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -141,6 +142,27 @@ class TestStandaloneReportCli:
         console = capsys.readouterr().out
         assert "Generating demo PDF report" in console
         assert f"PDF report generated: {out}" in console
+
+    @pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
+    @pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext not available")
+    def test_demo_pdf_is_self_consistent(self, tmp_path):
+        """F18 (external audit 2026-12-16): the demo summary claimed
+        failed: 2 while both demo findings are warning findings - the
+        PDF printed 'Failed: 2' over an empty Failed Checks section
+        next to 'No critical issues found', with a NEEDS ATTENTION
+        verdict claiming 'installation complete' although the
+        installation was never probed."""
+        out = tmp_path / "demo.pdf"
+        report_generator.main(["--demo", "-o", str(out)])
+        text = subprocess.run(
+            ["pdftotext", str(out), "-"], capture_output=True, text=True, timeout=60
+        ).stdout
+
+        assert "Failed:\n\n0" in text, "both demo findings are warnings, not failures"
+        assert "Warnings only, no critical issues" in text, (
+            "the verdict must match the counts (it used to be NEEDS ATTENTION over Failed: 0)"
+        )
+        assert "installation complete" not in text, "the demo never probes the installation"
 
     @pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
     def test_module_invocation_demo_smoke(self, tmp_path):
