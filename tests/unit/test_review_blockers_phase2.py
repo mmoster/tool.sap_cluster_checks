@@ -362,6 +362,7 @@ class TestOpenQuestion1MultiClusterAttribution:
         # same statements through the function that owns them.
         import inspect
 
-        src = inspect.getsource(da.AccessDiscovery.discover_all)
+        # M2: the block moved verbatim into _discover_sosreport_mode
+        src = inspect.getsource(da.AccessDiscovery._discover_sosreport_mode)
         assert "for cname, cinfo in self.config.clusters.items()" in src
         assert 'self.config.clusters[cluster_name]["node_hardware"] = live_hw' not in src
