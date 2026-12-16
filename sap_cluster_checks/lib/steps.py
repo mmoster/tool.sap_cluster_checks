@@ -56,6 +56,7 @@ from .phase_hooks import (  # noqa: F401,E402
 )
 from .run_summary import (  # noqa: F401,E402
     ESSENTIAL_COMMANDS,
+    RERUN,
     INSTALL_STEP_KEYS,
     final_install_status,
     finish_run,
@@ -365,87 +366,98 @@ def run_all_checks(check, force_rediscover: bool = False, skip_steps: list = Non
     """
     Run all health checks in sequence.
     Returns exit code (0 = success, non-zero = failure).
+
+    The install prompt's rerun LOOPS here (five-pillar M2 nit): the old
+    run_all_checks -> finish_run -> run_all_checks recursion burned a
+    stack frame per monitor-loop rerun. A RERUN return from finish_run
+    restarts the body with force_rediscover=False and skip_steps=[] -
+    exactly the arguments the recursion used.
     """
-    # Clear all state from any previous run (review round 2, C14):
-    # results, detections, engine run state - see the method docstring
-    check.reset_run_state()
+    while True:
+        # Clear all state from any previous run (review round 2, C14):
+        # results, detections, engine run state - also per rerun
+        check.reset_run_state()
 
-    check.print_banner()
-    print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"Config directory: {check.config_dir}")
+        check.print_banner()
+        print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print(f"Config directory: {check.config_dir}")
 
-    # Show what source is being used
-    config_file = check.config_dir / AccessDiscovery.CONFIG_FILE
-    if check.local_mode:
-        print("Mode: LOCAL (running on cluster node)")
-    elif check.sosreport_dir:
-        print(f"Source: SOSreports from {check.sosreport_dir}")
-    elif check.hosts_file:
-        print(f"Source: Hosts file {check.hosts_file}")
-    elif check.cluster_name:
-        print(f"Source: Saved cluster '{check.cluster_name}'")
-    elif config_file.exists() and os.environ.get("SAP_HA_CHECK_REUSE_CONFIG", "").strip() in (
-        "1",
-        "true",
-        "yes",
-    ):
-        print("Source: Existing config (SAP_HA_CHECK_REUSE_CONFIG is set)")
-    elif config_file.exists():
-        print("Source: Fresh discovery (set SAP_HA_CHECK_REUSE_CONFIG=1 to reuse config)")
-    else:
-        print("Source: Ansible inventory (auto-discovery)")
+        # Show what source is being used
+        config_file = check.config_dir / AccessDiscovery.CONFIG_FILE
+        if check.local_mode:
+            print("Mode: LOCAL (running on cluster node)")
+        elif check.sosreport_dir:
+            print(f"Source: SOSreports from {check.sosreport_dir}")
+        elif check.hosts_file:
+            print(f"Source: Hosts file {check.hosts_file}")
+        elif check.cluster_name:
+            print(f"Source: Saved cluster '{check.cluster_name}'")
+        elif config_file.exists() and os.environ.get("SAP_HA_CHECK_REUSE_CONFIG", "").strip() in (
+            "1",
+            "true",
+            "yes",
+        ):
+            print("Source: Existing config (SAP_HA_CHECK_REUSE_CONFIG is set)")
+        elif config_file.exists():
+            print("Source: Fresh discovery (set SAP_HA_CHECK_REUSE_CONFIG=1 to reuse config)")
+        else:
+            print("Source: Ansible inventory (auto-discovery)")
 
-    print("-" * 63)
-    print("To use different nodes:  ./sap_cluster_checks.py <node1> <node2>")
-    print("To reset local tool config: ./sap_cluster_checks.py -D")
-    print("-" * 63)
+        print("-" * 63)
+        print("To use different nodes:  ./sap_cluster_checks.py <node1> <node2>")
+        print("To reset local tool config: ./sap_cluster_checks.py -D")
+        print("-" * 63)
 
-    skip_steps = skip_steps or []
-    results = {}
+        skip_steps = skip_steps or []
+        results = {}
 
-    # Step 1: Access Discovery (required)
-    if "access" not in skip_steps:
-        results["access"] = check.step_access_discovery(force=force_rediscover)
-        if not results["access"]:
-            print("\n[ABORT] Cannot proceed without accessible nodes.")
-            return 1
+        # Step 1: Access Discovery (required)
+        if "access" not in skip_steps:
+            results["access"] = check.step_access_discovery(force=force_rediscover)
+            if not results["access"]:
+                print("\n[ABORT] Cannot proceed without accessible nodes.")
+                return 1
 
-    # Step 2: Cluster Config Check
-    if "config" not in skip_steps:
-        results["config"] = check.step_cluster_config_check()
+        # Step 2: Cluster Config Check
+        if "config" not in skip_steps:
+            results["config"] = check.step_cluster_config_check()
 
-    # Step 3: Pacemaker Check
-    if "pacemaker" not in skip_steps:
-        results["pacemaker"] = check.step_pacemaker_check()
+        # Step 3: Pacemaker Check
+        if "pacemaker" not in skip_steps:
+            results["pacemaker"] = check.step_pacemaker_check()
 
-    # Step 4: SAP Check
-    if "sap" not in skip_steps:
-        results["sap"] = check.step_sap_check()
+        # Step 4: SAP Check
+        if "sap" not in skip_steps:
+            results["sap"] = check.step_sap_check()
 
-    # Adjust severity for checks whose failures are explained by standby nodes
-    check.adjust_severity_for_standby()
+        # Adjust severity for checks whose failures are explained by standby nodes
+        check.adjust_severity_for_standby()
 
-    # Step 5: Generate Report
-    if "report" not in skip_steps:
-        results["report"] = check.step_generate_report()
+        # Step 5: Generate Report
+        if "report" not in skip_steps:
+            results["report"] = check.step_generate_report()
 
-    failed_steps = [step for step, success in results.items() if not success]
+        failed_steps = [step for step, success in results.items() if not success]
 
-    # Save step results for --suggest to use. This must happen BEFORE the
-    # healthy early-exit below: a healthy run also completed, and --suggest
-    # auto (plus cron/CI readers) expect a status record after every run -
-    # previously the write lived in the issues-only tail, so a healthy run
-    # left no status file and --suggest auto claimed "No previous run
-    # found".
-    status_file = check.config_dir / "last_run_status.yaml"
-    status_data = {
-        "timestamp": datetime.now().isoformat(),
-        "steps": {step: "passed" if success else "failed" for step, success in results.items()},
-        "failed_steps": failed_steps,
-    }
-    write_protected(
-        status_file,
-        yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False),
-    )
+        # Save step results for --suggest to use. This must happen BEFORE the
+        # healthy early-exit below: a healthy run also completed, and --suggest
+        # auto (plus cron/CI readers) expect a status record after every run -
+        # previously the write lived in the issues-only tail, so a healthy run
+        # left no status file and --suggest auto claimed "No previous run
+        # found".
+        status_file = check.config_dir / "last_run_status.yaml"
+        status_data = {
+            "timestamp": datetime.now().isoformat(),
+            "steps": {step: "passed" if success else "failed" for step, success in results.items()},
+            "failed_steps": failed_steps,
+        }
+        write_protected(
+            status_file,
+            yaml.dump(executor.redact_secrets_deep(status_data), default_flow_style=False),
+        )
 
-    return finish_run(check, results, failed_steps, skip_steps)
+        code = finish_run(check, results, failed_steps, skip_steps)
+        if code is not RERUN:
+            return code
+        # the prompt's rerun: the arguments the recursion used
+        force_rediscover, skip_steps = False, []

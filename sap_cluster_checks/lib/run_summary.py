@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
 
 
+# Sentinel the install prompt returns to request a rerun; run_all_checks
+# loops on it instead of recursing (five-pillar M2 nit: run_all_checks ->
+# finish_run -> run_all_checks burned a stack frame per monitor rerun).
+RERUN = object()
+
+
 INSTALL_STEP_KEYS = [
     ("subscription", "subscription_registered"),
     ("repos", "repos_enabled"),
@@ -161,11 +167,13 @@ def final_install_status(check) -> tuple:
     return install_complete, steps_done, missing_steps, unknown_steps, install_status
 
 
-def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> int:
+def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
     """End of run_all_checks: console summary, maintenance/healthy
     banners, per-step listing, the installation prompt, and the exit
     code (0 healthy, 1 failed checks, 2 installation needed or
-    incomplete). Moved verbatim from run_all_checks."""
+    incomplete) - or RERUN, when the prompt asks for a rerun and
+    run_all_checks loops (no recursion). Moved verbatim from
+    run_all_checks."""
     # Final summary
     print("\n" + "=" * 63)
     print(" Health Check Complete")
@@ -487,14 +495,12 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
 
         while True:
             if response == "":
-                # Rerun health check. NOTE (five-pillar review, open
-                # nit): this recurses (run_all_checks -> finish_run ->
-                # run_all_checks) - converting to a loop needs the rerun
-                # test reworked to loop semantics; deferred.
+                # Rerun health check: run_all_checks loops on RERUN (this
+                # used to recurse; see RERUN above)
                 print("\n" + "=" * 63)
                 print(" Rerunning health check...")
                 print("=" * 63)
-                return check.run_all_checks(force_rediscover=False, skip_steps=[])
+                return RERUN
             if response == "i":
                 print()
                 check.print_dynamic_install_guide()

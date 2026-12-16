@@ -918,35 +918,28 @@ class TestRunAllChecksFlows:
         assert code == 2
         assert "Rerunning" not in capsys.readouterr().out
 
-    def test_needs_install_flow_rerun_restarts_check(self, tmp_path, monkeypatch, capsys):
+    def test_needs_install_flow_rerun_loops_in_place(self, tmp_path, monkeypatch, capsys):
+        """M2 nit: the rerun loops inside run_all_checks (the recursion is
+        gone); each iteration is a full run (state reset, banner, steps)."""
         delivered = [
             _result("CHK_X", status=CheckStatus.FAILED, message="corosync package not found")
         ]
         check = self._harness(tmp_path, monkeypatch)
+        deliveries = {"n": 0}
 
         def sap_deliver(*args, **kwargs):
+            deliveries["n"] += 1
             check.check_results.extend(delivered)
             return True
 
         monkeypatch.setattr(check, "step_sap_check", sap_deliver, raising=True)
-
-        # Only the RECURSIVE run_all_checks call (from the rerun choice)
-        # is stubbed; the first call must run the real flow.
-        original = type(check).run_all_checks
-        calls = {"n": 0}
-
-        def counted(self, force_rediscover=False, skip_steps=None):
-            calls["n"] += 1
-            if calls["n"] == 1:
-                return original(self, force_rediscover, skip_steps)
-            return 2
-
-        monkeypatch.setattr(type(check), "run_all_checks", counted, raising=True)
-        monkeypatch.setattr("builtins.input", lambda *a: "")
+        answers = iter(["", "q"])
+        monkeypatch.setattr("builtins.input", lambda *a: next(answers))
         code = check.run_all_checks()
         out = capsys.readouterr().out
         assert "Rerunning health check..." in out, "[Enter] reruns the health check"
-        assert calls["n"] == 2
+        assert deliveries["n"] == 2, "the rerun runs the steps again"
+        assert out.count("Started:") == 2, "each loop iteration is a full run"
         assert code == 2
 
     def test_needs_install_flow_invalid_option_then_quit(self, tmp_path, monkeypatch, capsys):
