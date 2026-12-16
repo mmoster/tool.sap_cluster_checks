@@ -11,15 +11,20 @@
 #   - SOSreport: sos_commands/saphana/{SID}_{NR}_landscapeConfig
 #   - Live: landscapeHostConfiguration.py as sidadm
 #
+# Verdict (v2.0): empty output - no 'overall host status' line and
+# not NOT_HANA_NODE (HANA down, landscapeHostConfiguration.py failed,
+# undeterminable) - is CRITICAL (maintainer decision 2026-12-16,
+# review finding A6; v1.0 passed it). A status other than ok stays a
+# WARNING. optional was removed: it downgraded every CRITICAL.
+#
 # Prerequisite (sosreport): requires the 'saphana' sos plugin.
 # The plugin runs automatically when HANA is installed on the node.
 # If sos_commands/saphana/ is missing, this check is silently skipped.
 # To include it explicitly: sos report -o saphana
 #
 check_id: CHK_HANA_LANDSCAPE
-version: "1.0"
-severity: WARNING
-optional: true
+version: "2.0"
+severity: CRITICAL
 skip_standby: true
 description: SAP HANA landscape topology (Scale-Up vs Scale-Out)
 remediation: >-
@@ -94,10 +99,19 @@ parser:
       regex: "(NOT_HANA_NODE)"
       group: 1
 
+    # Anything that lets the landscape be judged; absent -> CRITICAL
+    - name: landscape_evidence
+      regex: "(overall host status:|NOT_HANA_NODE)"
+      group: 1
+
 validation_logic:
   scope: node
   match_mode: all
   expectations:
+    - key: landscape_evidence
+      operator: exists
+      severity: CRITICAL
+      message: "No HANA landscape status (landscapeHostConfiguration.py returned no 'overall host status' - HANA down or the state is undeterminable)"
     - key: overall_status
       operator: in_if_exists
       value: ["ok"]
@@ -135,3 +149,25 @@ acceptance:
       status: FAILED
       severity: WARNING
       message_contains: ["HANA landscape overall status: error"]
+  # Review finding A6: empty output used to pass
+  - case: empty_output_is_critical
+    input: ""
+    expect:
+      status: FAILED
+      severity: CRITICAL
+      message_contains: ["No HANA landscape status"]
+  - case: summary_without_status_is_critical
+    input: |
+      HANA_HOST_COUNT=0
+      HANA_TOPOLOGY=Scale-Up
+    expect:
+      status: FAILED
+      severity: CRITICAL
+  # Real captured output (corpus: ndc_scaleout_cluster.jsonl,
+  # ndc1hana01): HANA down - the script still reports the offline
+  # landscape with a status, so this stays a WARNING, not CRITICAL
+  - case: hana_down_offline_landscape_warns
+    input_file: ndc_hana_down_offline.txt
+    expect:
+      status: FAILED
+      severity: WARNING

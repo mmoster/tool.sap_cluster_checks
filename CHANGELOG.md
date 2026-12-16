@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- CHK_HANA_LANDSCAPE passed on empty output (review finding A6). The
+  rule (v2.0, now CRITICAL) treats a missing landscape status - no
+  'overall host status' line and not a non-HANA node - as CRITICAL
+  (maintainer decision). A status other than ok stays a WARNING; with
+  HANA down the script still reports the offline landscape, so that
+  case stays a WARNING too. optional removed (it downgraded every
+  CRITICAL).
+
 ## v3.6.1 (2026-12-16)
 
 Patch release: review follow-ups - CHK_HANA_SR_DETAIL can fail again,

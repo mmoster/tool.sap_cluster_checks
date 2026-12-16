@@ -26,7 +26,7 @@ Currently **31 checks** are defined:
 | `CHK_HADR_HOOKS` | CRITICAL | Validate SAP HANA HA/DR provider hooks configuration (architecture-aware) |
 | `CHK_HANA_AUTOSTART` | WARNING | Validate HANA autostart is disabled (cluster manages startup) |
 | `CHK_HANA_INSTALLED` | INFO | Detect SAP HANA database installation and status |
-| `CHK_HANA_LANDSCAPE` | WARNING | SAP HANA landscape topology (Scale-Up vs Scale-Out) |
+| `CHK_HANA_LANDSCAPE` | CRITICAL | SAP HANA landscape topology (Scale-Up vs Scale-Out) |
 | `CHK_HANA_PROCESS_STATUS` | CRITICAL | SAP HANA process health status |
 | `CHK_HANA_SR_DETAIL` | CRITICAL | SAP HANA System Replication status (active on the primary) and details |
 | `CHK_HANA_SR_STATUS` | CRITICAL | Verify HANA System Replication status is healthy |

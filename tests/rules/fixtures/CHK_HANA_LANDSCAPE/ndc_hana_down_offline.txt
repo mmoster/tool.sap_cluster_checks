@@ -1,0 +1,12 @@
+Nameserver cannot be reached, using offline landscape configuration
+| Host       | Host   | Host   | Failover | Remove | Storage   | Storage   | Failover | Failover | NameServer | NameServer | IndexServer | IndexServer | Host   | Host   | Worker  | Worker | 
+|            | Active | Status | Status   | Status | Config    | Actual    | Config   | Actual   | Config     | Actual     | Config      | Actual      | Config | Actual | Config  | Actual | 
+|            |        |        |          |        | Partition | Partition | Group    | Group    | Role       | Role       | Role        | Role        | Roles  | Roles  | Groups  | Groups | 
+| ---------- | ------ | ------ | -------- | ------ | --------- | --------- | -------- | -------- | ---------- | ---------- | ----------- | ----------- | ------ | ------ | ------- | ------ | 
+| ndc1hana01 | no     | error  | ?        | ?      | ?         | ?         | ?        | ?        | master 1   | ?          | worker      | ?           | worker | ?      | default | ?      | 
+| ndc1hana02 | no     | error  | ?        | ?      | ?         | ?         | ?        | ?        | master 2   | ?          | worker      | ?           | worker | ?      | default | ?      | 
+
+overall host status: error
+HANA_HOST_COUNT=2
+HANA_TOPOLOGY=Scale-Out
+overall host status: error
