@@ -117,9 +117,13 @@ class InstallStatusMixin:
                 lines = pkg_content.splitlines()
 
                 def _pkg_installed(pkg):
-                    """Match 'pkg-version' (installed-rpms) or 'pkg version' (sysinfo.txt)."""
+                    """Match 'pkg-version' (installed-rpms) or 'pkg version'
+                    (sysinfo.txt). A digit must follow the dash (B10:
+                    'pacemaker-libs-*' used to count as 'pacemaker'; the
+                    live rpm -q path has always been exact)."""
                     return any(
-                        line.startswith(f"{pkg}-") or line.startswith(f"{pkg} ") for line in lines
+                        re.match(rf"^{re.escape(pkg)}-\d", line) or line.startswith(f"{pkg} ")
+                        for line in lines
                     )
 
                 missing = []
@@ -310,10 +314,13 @@ class InstallStatusMixin:
                 success, output = executor.run_local_shell(cmd, timeout=30)
                 logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
                 return success, output.strip()
-            return False, "Unsupported method"
+            # B8: an empty output, never a message - callers treat any
+            # truthy output as command output and would parse it
+            logger.debug("unsupported probe method %r on %s", method, node)
+            return False, ""
         except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-            logger.debug("Exception: %s", e)
-            return False, str(e)
+            logger.debug("probe via %s on %s failed: %s", method, node, e)
+            return False, ""
 
     def check_install_status(self, node: str = None, method: str = "ssh", user: str = None) -> dict:
         """Check installation status on a node (cached per run).
@@ -368,6 +375,13 @@ class InstallStatusMixin:
             sosreport_path = node_info.get("sosreport_path")
             if sosreport_path:
                 return self.check_install_status_sosreport(node, sosreport_path)
+            # B8: no sosreport for this node (saved-config round trip,
+            # mixed cluster). The live probe chain cannot answer for
+            # method 'sosreport'; the tri-state status stays
+            # undeterminable instead of reporting every package missing
+            # (which advised reinstalling a healthy cluster).
+            logger.debug("install status: method 'sosreport' without a sosreport for %s", node)
+            return status
 
         # Check packages FIRST (if installed, subscription/repos don't matter)
         # Note: rpm -q returns exit code 1 if ANY package is missing, but still outputs info
@@ -455,8 +469,11 @@ class InstallStatusMixin:
 
             # Check required repos
             success, output = self._execute_check_cmd(
+                # B9: no bare 'ha' alternative - it matched "Red Hat" in
+                # every repo name and enabled this branch exactly on
+                # unregistered systems
                 "subscription-manager repos --list-enabled 2>/dev/null | grep -E 'highavailability|sap' || "
-                "dnf repolist 2>/dev/null | grep -iE 'highavailability|ha|sap'",
+                "dnf repolist 2>/dev/null | grep -iE 'highavailability|sap'",
                 node,
                 method,
                 user,

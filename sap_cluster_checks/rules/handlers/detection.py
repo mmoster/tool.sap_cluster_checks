@@ -13,6 +13,30 @@ from ..models import CheckResult, CheckStatus, RuleDefinition, Severity
 
 logger = logging.getLogger(__name__)
 
+# THE canonical Scale-Out threshold (review B2/M1.2): the report
+# fallback in cli.py used to keep its own copy with > 2, so clone_max
+# 3 was Scale-Up in the check and Scale-Out in the report.
+IS_SCALE_OUT_MIN_CLONE_MAX = 4
+
+
+def parse_clone_max(raw, default: int = 2) -> int:
+    """clone-max as int; unreadable values default visibly (review R2)."""
+    try:
+        return int(raw) if raw else default
+    except (ValueError, TypeError):
+        logger.debug(
+            "CHK_CLUSTER_TYPE: unreadable clone-max %r, assuming %d (Scale-Up)", raw, default
+        )
+        return default
+
+
+def cluster_type_from_clone_max(raw) -> str:
+    """THE cluster-type rule from a raw clone-max value: Scale-Out from
+    IS_SCALE_OUT_MIN_CLONE_MAX, otherwise Scale-Up (cli.py fallback and
+    the detection handler share it - review B2)."""
+    clone_max = parse_clone_max(raw)
+    return "Scale-Out" if clone_max >= IS_SCALE_OUT_MIN_CLONE_MAX else "Scale-Up"
+
 
 def handle_detection(engine, rule, parsed, node, output):
     """Registry adapter: detection ignores the raw output."""
@@ -75,15 +99,8 @@ class DetectionMixin:
             logger.debug("CHK_CLUSTER_TYPE: unreadable node count %r, assuming 0", node_count_str)
             node_count = 0
 
-        # Get clone-max value (number of HANA nodes)
-        try:
-            clone_max = int(clone_max_str) if clone_max_str else 2
-        except (ValueError, TypeError):
-            # Default to the Scale-Up assumption - visibly (review R2)
-            logger.debug(
-                "CHK_CLUSTER_TYPE: unreadable clone-max %r, assuming 2 (Scale-Up)", clone_max_str
-            )
-            clone_max = 2
+        # Get clone-max value (number of HANA nodes) - THE shared parse
+        clone_max = parse_clone_max(clone_max_str)
 
         # Detect based on resource presence
         has_saphana = saphana_resource is not None
@@ -121,7 +138,7 @@ class DetectionMixin:
         #
         # Key rule: Majority maker ONLY exists in Scale-Out (clone-max >= 4)
         # Quorum device can exist in ANY topology (Scale-Up or Scale-Out)
-        is_scale_out = clone_max >= 4
+        is_scale_out = clone_max >= IS_SCALE_OUT_MIN_CLONE_MAX
         has_majority_maker = is_scale_out and has_constraint_excluded_node
 
         cluster_type = "Unknown"

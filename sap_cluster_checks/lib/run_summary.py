@@ -393,24 +393,24 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
         failed_labels = [step_names.get(s, s) for s in failed_steps]
         print(f"\n[WARNING] Steps with failures: {', '.join(failed_labels)}")
 
-    # Check actual health check results
-    has_failures = False
+    # Check actual health check results - the SHARED count definition
+    # (review B11): warning findings (FAILED + WARNING/INFO severity)
+    # are warnings, not failures. The exit code agrees with the printed
+    # summary; it used to count every FAILED status, so a warnings-only
+    # run printed "FAILED: 0" and still exited 1.
+    counts = summarize_check_results(check.check_results) if check.check_results else None
+    has_failures = bool(counts and counts["failed"] > 0)
+    has_warning_findings = bool(counts and counts["warning_count"] > 0)
     needs_install = False
     essential_commands = ESSENTIAL_COMMANDS
     if check.check_results:
         for r in check.check_results:
-            status = str(getattr(r, "status", ""))
-            msg = getattr(r, "message", "") or ""
-            if status == "CheckStatus.FAILED":
-                has_failures = True
+            msg = (getattr(r, "message", "") or "").lower()
             # Only trigger needs_install for essential package/command issues
-            if (
-                "pacemaker package not found" in msg.lower()
-                or "corosync package not found" in msg.lower()
-            ):
+            if "pacemaker package not found" in msg or "corosync package not found" in msg:
                 needs_install = True
-            elif "command '" in msg.lower() and "not found" in msg.lower():
-                match = re.search(r"command '(\w+)'", msg.lower())
+            elif "command '" in msg and "not found" in msg:
+                match = re.search(r"command '(\w+)'", msg)
                 if match and match.group(1) in essential_commands:
                     needs_install = True
 
@@ -501,7 +501,7 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
         )
 
     # Determine overall status
-    if failed_steps or has_failures:
+    if failed_steps or has_failures or has_warning_findings:
         if not install_complete:
             print(
                 f"\n[WARNING] Installation incomplete ({steps_done}/{steps_total} steps) and health checks FAILED."
@@ -511,8 +511,16 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
             if unknown_steps:
                 print(f"          ({unknown_steps} step(s) could not be determined)")
             print("          Run ./sap_cluster_checks.py -i to see remaining steps.")
-        else:
+        elif has_failures or failed_steps:
             print("\n[WARNING] Some health checks FAILED. Review report for details.")
+        else:
+            # B11: exit policy is "any finding -> 1" (pinned: maintenance
+            # mode must fail scripting), but the message must not claim
+            # FAILED when the summary just printed "FAILED: 0"
+            print(
+                f"\n[WARNING] No failed checks, but {counts['warning_count']} warning "
+                "finding(s) - review the report."
+            )
         return 1
     if not install_complete:
         print(

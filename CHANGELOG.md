@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- B1: a transport failure (SSH timeout, auth error) during cluster
+  service discovery is reported as "could not check", no longer as
+  "Cluster is NOT running" with start advice for a healthy cluster.
+- B2: the report's cluster-type fallback used its own clone-max rule
+  (> 2 instead of >= 4), so clone_max 3 was Scale-Up in the check and
+  Scale-Out in the report. One shared rule now (detection.py).
+- B8: in install-status, method "sosreport" without a sosreport for
+  that node no longer falls through to the live probe chain - which
+  parsed an error message as rpm output and advised reinstalling a
+  healthy cluster. The status stays undeterminable; unknown probe
+  methods return empty output.
+- B9: the repository fallback probe matched "Red Ha t" in every repo
+  name (bare 'ha' grep alternative) - repos falsely enabled on any
+  RHEL, exactly on unregistered systems.
+- B10: package detection from installed-rpms counted
+  pacemaker-libs-* as pacemaker installed; a digit must follow the
+  dash now (the live rpm -q path was always exact).
+- B11: the end-of-run message no longer contradicts the printed
+  summary: a warnings-only run prints "No failed checks, but N warning
+  finding(s)" instead of "Some health checks FAILED" next to
+  "FAILED: 0". The exit policy stays "any finding -> 1" (pinned:
+  maintenance mode must fail scripting). The cron drift report splits
+  NEW WARNINGS from NEW FAILURES (shared 'failed' definition).
+
 ## v3.6.2 (2026-12-16)
 
 Patch release: CHK_HANA_LANDSCAPE no longer passes on empty output.

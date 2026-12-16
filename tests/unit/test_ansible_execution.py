@@ -130,6 +130,8 @@ class TestInstallStatusRoutesThroughExecutor:
         assert captured["ssh"][0] == "hana-03"
 
     def test_unsupported_method(self, monkeypatch):
+        # B8: the output slot stays EMPTY - callers treat any truthy
+        # output as command output and would parse a message as data
         result, captured = self._host(monkeypatch, "carrier-pigeon", "hana-03")
-        assert result == (False, "Unsupported method")
+        assert result == (False, "")
         assert captured == {}

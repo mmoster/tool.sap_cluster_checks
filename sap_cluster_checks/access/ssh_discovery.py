@@ -25,6 +25,11 @@ logger = logging.getLogger(__name__)
 # label. Splitting every line into words let 'Standby with resource(s)
 # running:' contribute the phantom node 'with' (valid hostname shape)
 # whenever crm_node -l failed and this fallback ran.
+# B1: messages starting like this mean "could not determine" (probe or
+# transport failure) - callers must not report the cluster as stopped
+UNDETERMINABLE_SERVICES_PREFIX = "Could not check service status"
+
+
 PCS_STATUS_NODES_FILTER = (
     "sed -nE 's/^[[:space:]]*(Online|Standby|Standby with resource\\(s\\) running|"
     "Maintenance|Offline):[[:space:]]*//p' | tr ' ' '\\n' | grep -v '^$'"
@@ -591,30 +596,50 @@ class SSHDiscoveryMixin:
             # users (cluster commands need root)
             cmd = "systemctl is-active pacemaker corosync 2>/dev/null"
             try:
-                _success, output = executor.run_ssh(
+                success, output = executor.run_ssh(
                     host,
                     cmd,
                     user=ssh_user,
                     connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
                 )
+                if not success:
+                    # B1: a transport failure (timeout, auth) must not
+                    # become "Cluster is NOT running" - the executor's
+                    # error text would be parsed as systemctl output and
+                    # a healthy cluster would get start advice.
+                    logger.debug("service status probe failed on %s: %s", host, output.strip())
+                    return (
+                        False,
+                        False,
+                        f"Could not check service status on {host}: {output.strip()}",
+                    )
                 lines = output.strip().split("\n")
                 pacemaker_active = len(lines) > 0 and lines[0].strip() == "active"
                 corosync_active = len(lines) > 1 and lines[1].strip() == "active"
-            except Exception:
-                return (False, False, "Could not check service status")
+            except Exception as e:  # noqa: BLE001 - undeterminable, reason kept
+                logger.debug("service status probe failed on %s: %s", host, e)
+                return (False, False, f"Could not check service status on {host}: {e}")
         else:
             # Local check (hardcoded trusted pipeline)
             try:
-                _success, output = executor.run_local_shell(
+                success, output = executor.run_local_shell(
                     "systemctl is-active pacemaker corosync 2>/dev/null",
                     timeout=5,
                 )
+                if not success:
+                    logger.debug("local service status probe failed: %s", output.strip())
+                    return (
+                        False,
+                        False,
+                        f"Could not check service status locally: {output.strip()}",
+                    )
                 lines = output.strip().split("\n")
                 pacemaker_active = len(lines) > 0 and lines[0].strip() == "active"
                 corosync_active = len(lines) > 1 and lines[1].strip() == "active"
-            except Exception:
-                return (False, False, "Could not check service status")
+            except Exception as e:  # noqa: BLE001 - undeterminable, reason kept
+                logger.debug("local service status probe failed: %s", e)
+                return (False, False, f"Could not check service status locally: {e}")
 
         if pacemaker_active and corosync_active:
             return (True, True, "Cluster services running")
@@ -702,7 +727,13 @@ class SSHDiscoveryMixin:
 
         # Check if cluster services are running
         pacemaker_up, corosync_up, status_msg = self.check_cluster_services_running()
-        if not pacemaker_up or not corosync_up:
+        if status_msg.startswith(UNDETERMINABLE_SERVICES_PREFIX):
+            # B1: probe/transport failure - no verdict about the cluster
+            cluster_running = False
+            print(f"\n  \u26a0\ufe0f  WARNING: {status_msg}")
+            print("     Falling back to static configuration (no verdict about the cluster state)")
+            print("     Check SSH access to the node, then rerun.\n")
+        elif not pacemaker_up or not corosync_up:
             cluster_running = False
             print(f"\n  \u26a0\ufe0f  WARNING: {status_msg}")
             print("     Cluster commands will fail - falling back to static configuration")
@@ -846,7 +877,13 @@ class SSHDiscoveryMixin:
         pacemaker_up, corosync_up, status_msg = self.check_cluster_services_running(
             seed_host, ssh_user
         )
-        if not pacemaker_up or not corosync_up:
+        if status_msg.startswith(UNDETERMINABLE_SERVICES_PREFIX):
+            # B1: probe/transport failure - no verdict about the cluster
+            cluster_running = False
+            print(f"\n  \u26a0\ufe0f  WARNING: {status_msg}")
+            print("     Falling back to static configuration (no verdict about the cluster state)")
+            print("     Check SSH access to the node, then rerun.\n")
+        elif not pacemaker_up or not corosync_up:
             cluster_running = False
             print(f"\n  \u26a0\ufe0f  WARNING: {status_msg}")
             print("     Cluster commands will fail - falling back to static configuration")

@@ -228,10 +228,11 @@ def test_check_cluster_services_running_remote(tmp_path, monkeypatch):
         raise ConnectionRefusedError("no ssh")
 
     monkeypatch.setattr(ssh_mod.executor, "run_ssh", boom)
+    # B1: undeterminable WITH the reason, not a cluster verdict
     assert disc.check_cluster_services_running("hana-03", "root") == (
         False,
         False,
-        "Could not check service status",
+        "Could not check service status on hana-03: no ssh",
     )
 
 

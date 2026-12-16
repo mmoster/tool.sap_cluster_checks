@@ -12,8 +12,10 @@ re-established. Production cron granularity is minutes, so scheduled
 runs cannot collide.
 
 The report is print-only: cron mails the stdout of the run, and the
-exit code (0 healthy / 1 failed checks / 2 installation incomplete)
-stays the machine-readable contract for monitoring wrappers.
+exit code (0 healthy / 1 findings / 2 installation incomplete) stays
+the machine-readable contract for monitoring wrappers. The printed
+sections follow THE shared 'failed' definition (C28, B11): warning
+findings appear in NEW WARNINGS, never as NEW FAILURES.
 """
 
 import logging
@@ -22,6 +24,7 @@ from pathlib import Path
 import yaml
 
 from ..version import __version__
+from .cluster_report import is_warning_finding_severity
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +36,20 @@ FAILING_STATUSES = {"FAILED", "ERROR"}
 MAX_LINES_PER_SECTION = 15
 
 
+def _is_warning_finding(result: dict) -> bool:
+    """FAILED with WARNING/INFO severity: a warning finding, not a
+    failure (THE shared definition, review round 2 C28 / B11)."""
+    return str(result.get("status", "")) == "FAILED" and is_warning_finding_severity(
+        str(result.get("severity", "WARN"))
+    )
+
+
 def _is_failing(result: dict) -> bool:
-    return str(result.get("status", "")) in FAILING_STATUSES
+    """B11: the same 'failed' as the printed summary - a warning
+    finding must not appear as a NEW FAILURE in the cron mail."""
+    if str(result.get("status", "")) not in FAILING_STATUSES:
+        return False
+    return not _is_warning_finding(result)
 
 
 def _index(results: list) -> dict:
@@ -64,6 +79,11 @@ def build_run_diff(baseline_results: list, current_results: list) -> dict:
     new_failures = [
         r for key, r in cur.items() if _is_failing(r) and not _is_failing(base.get(key, {}))
     ]
+    new_warnings = [
+        r
+        for key, r in cur.items()
+        if _is_warning_finding(r) and not _is_warning_finding(base.get(key, {}))
+    ]
     resolved = [
         r for key, r in cur.items() if not _is_failing(r) and key in base and _is_failing(base[key])
     ]
@@ -72,6 +92,7 @@ def build_run_diff(baseline_results: list, current_results: list) -> dict:
     removed_checks = sorted(base_ids - cur_ids)
     return {
         "new_failures": new_failures,
+        "new_warnings": new_warnings,
         "resolved": resolved,
         "new_checks": new_checks,
         "removed_checks": removed_checks,
@@ -135,7 +156,11 @@ def print_changes_since_last_run(config_dir, current_report) -> None:
     print(f"\n  Previous run: {baseline_ts}")
 
     if not (
-        diff["new_failures"] or diff["resolved"] or diff["new_checks"] or diff["removed_checks"]
+        diff["new_failures"]
+        or diff["new_warnings"]
+        or diff["resolved"]
+        or diff["new_checks"]
+        or diff["removed_checks"]
     ):
         print("\n  No changes versus the previous run.")
         return
@@ -143,6 +168,14 @@ def print_changes_since_last_run(config_dir, current_report) -> None:
     _print_section(
         "NEW FAILURES",
         diff["new_failures"],
+        lambda r: (
+            f"[{str(r.get('severity', 'WARN'))[:5]}] "
+            f"{r.get('check_id')} ({r.get('node') or 'all'}): {_short(r.get('message'))}"
+        ),
+    )
+    _print_section(
+        "NEW WARNINGS",
+        diff["new_warnings"],
         lambda r: (
             f"[{str(r.get('severity', 'WARN'))[:5]}] "
             f"{r.get('check_id')} ({r.get('node') or 'all'}): {_short(r.get('message'))}"

@@ -30,8 +30,14 @@ class TestBuildRunDiff:
         assert diff["removed_checks"] == []
 
     def test_new_failure_and_resolution(self):
-        baseline = [_res("CHK_A", "PASSED", "n1"), _res("CHK_B", "FAILED", "n1")]
-        current = [_res("CHK_A", "FAILED", "n1"), _res("CHK_B", "PASSED", "n1")]
+        baseline = [
+            _res("CHK_A", "PASSED", "n1", severity="CRITICAL"),
+            _res("CHK_B", "FAILED", "n1", severity="CRITICAL"),
+        ]
+        current = [
+            _res("CHK_A", "FAILED", "n1", severity="CRITICAL"),
+            _res("CHK_B", "PASSED", "n1", severity="CRITICAL"),
+        ]
         diff = build_run_diff(baseline, current)
         assert [r["check_id"] for r in diff["new_failures"]] == ["CHK_A"]
         assert [r["check_id"] for r in diff["resolved"]] == ["CHK_B"]
@@ -42,8 +48,11 @@ class TestBuildRunDiff:
 
     def test_per_node_granularity(self):
         # the same check fails on a NEW node while the old node still passes
-        baseline = [_res("CHK_A", "PASSED", "n1")]
-        current = [_res("CHK_A", "PASSED", "n1"), _res("CHK_A", "FAILED", "n2")]
+        baseline = [_res("CHK_A", "PASSED", "n1", severity="CRITICAL")]
+        current = [
+            _res("CHK_A", "PASSED", "n1", severity="CRITICAL"),
+            _res("CHK_A", "FAILED", "n2", severity="CRITICAL"),
+        ]
         diff = build_run_diff(baseline, current)
         assert [r["node"] for r in diff["new_failures"]] == ["n2"]
 

@@ -56,6 +56,7 @@ from .access.discover_access import AccessDiscovery
 from .access.config_display import show_config, delete_config, export_ansible_vars
 from .access.sosreport_ops import fetch_sosreports, create_and_fetch_sosreports
 from .rules.dispatch import CheckDispatch
+from .rules.handlers.detection import cluster_type_from_clone_max
 from .rules.engine import RulesEngine, CheckStatus, Severity, get_rhel_major
 from .lib import (
     print_guide,
@@ -324,14 +325,11 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         if cluster_type_result and cluster_type_result.details:
             cluster_type = cluster_type_result.details.get("cluster_type", "Scale-Up")
         else:
-            # Fallback if no check result - use clone-max from resource config
-            clone_max = cluster_config.get("clone_max", 2)
-            try:
-                clone_max = int(clone_max) if clone_max else 2
-            except (ValueError, TypeError):
-                clone_max = 2
-            if clone_max > 2:
-                cluster_type = "Scale-Out"
+            # Fallback if no check result - THE same rule as the
+            # CHK_CLUSTER_TYPE handler (review B2: this copy had drifted
+            # to > 2, so clone_max 3 was Scale-Up here and Scale-Out in
+            # the check, and majority-maker gating silently changed).
+            cluster_type = cluster_type_from_clone_max(cluster_config.get("clone_max", 2))
 
         # Get data source info from rules engine
         data_source_info = {}
