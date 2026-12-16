@@ -53,6 +53,9 @@ exit code, the cron path never blocks on a prompt, sudoers validation
 is anchored to sidadm/SID, empty captures fail closed, a stopped
 cluster is a verdict, multi-SID configs keep every resource, and the
 PDF renders in embedded Unicode fonts.
+v3.9.1 consolidates the sosreport collect helpers and lands the
+audit's nice-to-have list (sorted globs, find_all group, site-name
+filter, empty-expectations guard, standby counts as online).
 """
 
-__version__ = "3.9.0"
+__version__ = "3.9.1"

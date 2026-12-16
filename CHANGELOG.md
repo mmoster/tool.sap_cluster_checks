@@ -1,5 +1,44 @@
 # Changelog
 
+## v3.9.1 (2026-12-16)
+
+Patch release: finding 20 and the nice-to-have list of the external
+audit (2026-12-16). No exit-code changes.
+
+### Changed
+
+- F20: the two sosreport collect workflows share one set of
+  module-level helpers now (_sos_report_options, _probe_ssh,
+  _run_sos_report, _fetch_archive) - the drifted copies were finding
+  F7's direct cost ('sos report None' was one copy patched, the other
+  missed). An unsanitizable cluster name labels 'unknown' in both
+  entry points.
+- find_all respects the pattern's group: setting (lenient: a match
+  whose declared group is empty falls back to first-non-empty, keeping
+  alternation patterns working).
+- cluster_online counts standby nodes as online - a healthy cluster
+  with one standby showed '[--] All nodes online' and suppressed the
+  stonith suggestions.
+- --update warns when run as root (pip build hooks from the fetched
+  tree run with root privileges).
+- Site-name extraction keeps legitimate long names (the old 20-char
+  cap dropped them) and filters key=value attribute tokens explicitly.
+
+### Fixed
+
+- Sorted glob picks in the sosreport readers: a deterministic choice
+  between archive snapshots instead of filesystem order.
+- The loader skips rules with empty expectations (vacuously PASS)
+  unless they are type: detection or custom_check.
+
+### Removed
+
+- Dead code: cli.py's ESSENTIAL_COMMANDS duplicate, the never-read
+  missing_packages/version_diffs accumulators in all_nodes_equal, the
+  _parse_sr_topology one-line wrapper. Kept deliberately: the any_node
+  scope (documented extension seam) and
+  ConfigExtractor.from_running_cluster(host=None) (pinned by a test).
+
 ## v3.9.0 (2026-12-16)
 
 Minor release: the external full-repo audit (2026-12-16) is fully
