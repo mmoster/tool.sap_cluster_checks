@@ -131,10 +131,12 @@ def test_failed_pip_reinstall_is_reported(deployment, monkeypatch, capsys):
         return SimpleNamespace(returncode=0, stdout="1.1.0\n", stderr="")
 
     monkeypatch.setattr(update_mod, "_run", run)
-    assert update_mod.run_update("release", assume_yes=True) == 0
+    # B4: a failed reinstall must not exit 0 next to "Upgrade complete"
+    assert update_mod.run_update("release", assume_yes=True) == 1
     out = capsys.readouterr().out
     assert "pip reinstall failed: no network" in out
     assert "python3 -m pip install -e ." in out
+    assert "Upgrade complete" not in out
 
 
 def test_confirmation_prompt_on_eof_aborts(deployment, monkeypatch, capsys):

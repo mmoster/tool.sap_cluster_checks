@@ -21,6 +21,24 @@
 - B10: package detection from installed-rpms counted
   pacemaker-libs-* as pacemaker installed; a digit must follow the
   dash now (the live rpm -q path was always exact).
+- B3: a corrupt or unreadable pcs_config from an untrusted sosreport
+  no longer kills the whole run during report assembly (after all
+  checks had already run); the extractor degrades to a logged warning.
+  All four ConfigExtractor constructors log the source and reason.
+  A run-level unexpected error prints a readable message instead of a
+  bare traceback.
+- B4: a failed pip reinstall during --update no longer prints
+  "Upgrade complete" and exits 0; the version verification also runs
+  outside the source tree now, so it can actually catch it.
+- B5: sosreport archive validation is bounded (100k members, 20 GiB
+  uncompressed) - a crafted archive could previously hang the run
+  forever while the discovery fan-out waited.
+- B6: sosreport extraction is atomic (staging directory + rename): an
+  interrupted extraction (timeout, Ctrl-C, full disk) can no longer
+  leave a partial directory that later runs treat as a complete
+  sosreport. The extraction timeout message includes the reason now.
+- B7: the interactive 'i' choice with zero inventory and zero hosts
+  files degrades to a message instead of an IndexError crash.
 - B11: the end-of-run message no longer contradicts the printed
   summary: a warnings-only run prints "No failed checks, but N warning
   finding(s)" instead of "Some health checks FAILED" next to

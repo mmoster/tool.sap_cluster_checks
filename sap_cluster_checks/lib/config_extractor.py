@@ -22,6 +22,10 @@ from datetime import datetime
 
 import yaml
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class ConfigExtractor:
     """Extract cluster configuration from pcs config output."""
@@ -50,11 +54,18 @@ class ConfigExtractor:
         if not pcs_config_path.exists():
             return None
 
-        extractor = cls()  # pylint: disable=redefined-outer-name
-        extractor._raw_output = pcs_config_path.read_text()
-        extractor._source = f"sosreport:{sosreport_path}"
-        extractor._parse_pcs_config()
-        return extractor
+        try:
+            # errors=replace: pcs_config comes from an UNTRUSTED sosreport;
+            # a non-UTF-8 byte must not kill the run during report
+            # assembly, after all checks have already run (B3)
+            extractor = cls()  # pylint: disable=redefined-outer-name
+            extractor._raw_output = pcs_config_path.read_text(errors="replace")
+            extractor._source = f"sosreport:{sosreport_path}"
+            extractor._parse_pcs_config()
+            return extractor
+        except Exception as e:  # noqa: BLE001 - degrade visibly, never crash
+            logger.warning("pcs config extraction failed (source=%s): %s", sosreport_path, e)
+            return None
 
     @classmethod
     def from_running_cluster(
@@ -96,7 +107,10 @@ class ConfigExtractor:
             extractor._source = f"running_cluster:{host or 'local'}"
             extractor._parse_pcs_config()
             return extractor
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - B3/E1: degrade visibly, never crash
+            logger.warning(
+                "pcs config extraction failed (source=running_cluster:%s): %s", host or "local", e
+            )
             return None
 
     @classmethod
@@ -123,7 +137,8 @@ class ConfigExtractor:
             extractor._source = f"cib_file:{cib_path}"
             extractor._parse_pcs_config()
             return extractor
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - B3/E1: degrade visibly, never crash
+            logger.warning("pcs config extraction failed (source=cib_file:%s): %s", cib_path, e)
             return None
 
     @classmethod
@@ -159,7 +174,8 @@ class ConfigExtractor:
             extractor._source = f"ssh_offline:{host}"
             extractor._parse_pcs_config()
             return extractor
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - B3/E1: degrade visibly, never crash
+            logger.warning("pcs config extraction failed (source=ssh_offline:%s): %s", host, e)
             return None
 
     def _parse_pcs_config(self):

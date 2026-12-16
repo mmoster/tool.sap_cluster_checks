@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import shutil
 import subprocess
 import tarfile
 
@@ -64,14 +65,32 @@ def validate_sosreport_archive(archive_path: str) -> tuple:
     members are listed lazily, so even a crafted archive is only read,
     never written to disk.
     """
+    # B5: bounds for the lazy iteration. Extraction has a timeout; the
+    # validation loop had none - a crafted many-member archive or an
+    # uncompressed-size bomb could hang the run forever (and the
+    # discovery fan-out waited indefinitely for it). 100k members and
+    # 20 GiB cover every real sosreport seen (largest: ~2 GiB, ~40k
+    # members) with an order of magnitude of headroom.
+    MAX_MEMBERS = 100_000
+    MAX_UNCOMPRESSED = 20 * 1024**3
+
     try:
         with tarfile.open(archive_path, "r") as tf:  # compression auto-detected
             has_sosreport_dir = False
             has_sos_marker = False
             top_levels = set()
             count = 0
+            total_size = 0
             for member in tf:
                 count += 1
+                if count > MAX_MEMBERS:
+                    return (False, f"too many members: >{MAX_MEMBERS}")
+                total_size += member.size
+                if total_size > MAX_UNCOMPRESSED:
+                    return (
+                        False,
+                        f"uncompressed size exceeds {MAX_UNCOMPRESSED} bytes (at member {count})",
+                    )
                 name = member.name
 
                 if _member_escapes(name):
@@ -114,7 +133,9 @@ def validate_sosreport_archive(archive_path: str) -> tuple:
         return (False, f"cannot open archive: {e}")
 
 
-def run_sosreport_extraction(archive_path: str, base_dir: str = None, timeout: int = 300) -> tuple:
+def run_sosreport_extraction(
+    archive_path: str, base_dir: str = None, timeout: int = 300, expected_dir: str = None
+) -> tuple:
     """Validate and extract a sosreport archive with privilege-stripping flags.
 
     THE single extraction entry for sosreport archives in this tool.
@@ -134,8 +155,13 @@ def run_sosreport_extraction(archive_path: str, base_dir: str = None, timeout: i
     validator unnecessary for these paths: the bits are never applied.
 
     Returns (True, "") on success, (False, reason_message) otherwise.
-    Directory-location handling stays with the callers (their
-    expected-dir conventions differ).
+
+    expected_dir (B6): when given, extraction goes into a temporary
+    directory first and is moved into place only after tar succeeded -
+    an interrupted extraction (timeout, Ctrl-C, full disk) can no
+    longer leave a partial directory that later runs treat as a
+    complete sosreport. Without expected_dir the caller manages
+    locations (their conventions differ).
     """
     ok, reason = validate_sosreport_archive(archive_path)
     if not ok:
@@ -144,18 +170,80 @@ def run_sosreport_extraction(archive_path: str, base_dir: str = None, timeout: i
     if base_dir is None:
         base_dir = os.path.dirname(archive_path)
 
+    if expected_dir:
+        # Fresh staging dir next to the target: same filesystem, so the
+        # final move is a rename, not a copy
+        staging = os.path.join(base_dir, f".partial-{os.path.basename(expected_dir)}-{os.getpid()}")
+        if os.path.exists(staging):
+            shutil.rmtree(staging)
+        os.makedirs(staging, mode=0o700)
+        ok, reason = _run_tar_extraction(archive_path, staging, timeout)
+        if not ok:
+            shutil.rmtree(staging, ignore_errors=True)
+            return (False, reason)
+        try:
+            entries = os.listdir(staging)
+            staged_name = entries[0] if len(entries) == 1 else None
+            expected_name = os.path.basename(expected_dir.rstrip("/"))
+            if (
+                staged_name
+                and os.path.isdir(os.path.join(staging, staged_name))
+                # same identity rule the callers used: exact name, or the
+                # sosreport- prefix convention. A differently-named top
+                # dir must NOT silently become expected_dir (wrong
+                # attribution: report which node's data it is).
+                and (
+                    staged_name == expected_name
+                    or (
+                        staged_name.startswith("sosreport-")
+                        and expected_name.startswith(staged_name[:20])
+                    )
+                )
+            ):
+                # usual shape: one sosreport-* directory
+                staged = os.path.join(staging, staged_name)
+            elif not staged_name or os.path.isfile(os.path.join(staging, staged_name)):
+                # flat archive (unpacked sos markers): stage as the dir
+                staged = staging
+            else:
+                found = ", ".join(sorted(entries)[:5]) or "(empty)"
+                shutil.rmtree(staging, ignore_errors=True)
+                return (
+                    False,
+                    f"Extraction produced no sosreport directory (expected {expected_name}); "
+                    f"archive top-level entries: {found}",
+                )
+            if os.path.exists(expected_dir):
+                # a leftover from an interrupted pre-B6 run: it can only
+                # be this archive's own extraction artifact
+                shutil.rmtree(expected_dir)
+            os.replace(staged, expected_dir)
+            if staged != staging:
+                os.rmdir(staging)
+        except Exception as e:  # noqa: BLE001 - reason kept, staging removed
+            shutil.rmtree(staging, ignore_errors=True)
+            return (False, f"moving extraction into place failed: {e}")
+        return (True, "")
+
+    ok, reason = _run_tar_extraction(archive_path, base_dir, timeout)
+    return (ok, reason)
+
+
+def _run_tar_extraction(archive_path: str, dest_dir: str, timeout: int) -> tuple:
+    """tar with privilege-stripping flags into dest_dir (validated only)."""
+
     # Privilege-stripping flags on every tar variant (defense in depth
     # on top of the pre-extraction validation)
     extract_flags = ["--no-same-owner", "--no-same-permissions"]
     archive_name = os.path.basename(archive_path)
     if archive_path.endswith((".tar.xz", ".txz")):
-        cmd = ["tar", "xJf", archive_path, *extract_flags, "-C", base_dir]
+        cmd = ["tar", "xJf", archive_path, *extract_flags, "-C", dest_dir]
     elif archive_path.endswith((".tar.gz", ".tgz")):
-        cmd = ["tar", "xzf", archive_path, *extract_flags, "-C", base_dir]
+        cmd = ["tar", "xzf", archive_path, *extract_flags, "-C", dest_dir]
     elif archive_path.endswith(".tar.bz2"):
-        cmd = ["tar", "xjf", archive_path, *extract_flags, "-C", base_dir]
+        cmd = ["tar", "xjf", archive_path, *extract_flags, "-C", dest_dir]
     elif archive_path.endswith(".tar"):
-        cmd = ["tar", "xf", archive_path, *extract_flags, "-C", base_dir]
+        cmd = ["tar", "xf", archive_path, *extract_flags, "-C", dest_dir]
     else:
         return (False, f"Unknown archive format: {archive_name}")
 
@@ -169,11 +257,11 @@ def run_sosreport_extraction(archive_path: str, base_dir: str = None, timeout: i
             timeout=timeout,
             check=False,
         )
-    except subprocess.TimeoutExpired:
-        return (False, "Extract timed out (>5 min)")
-    except Exception as e:
+    except subprocess.TimeoutExpired as e:
+        return (False, f"Extract timed out after {timeout}s: {(e.stderr or '')[-200:]}")
+    except Exception as e:  # noqa: BLE001 - reason kept
         return (False, str(e))
 
     if result.returncode != 0:
-        return (False, f"Extract failed: {result.stderr[:100]}")
+        return (False, f"Extract failed: {(result.stderr or '').strip()[-200:]}")
     return (True, "")

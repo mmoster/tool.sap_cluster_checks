@@ -213,7 +213,9 @@ class TestRemainingBranches:
         archive = tmp_path / "sosreport-hana-03-2026-12-15-abcdef.tar.xz"
         archive.write_bytes(b"")
 
-        def fake_extract(path, base):
+        def fake_extract(path, base, expected_dir=None, timeout=300):
+            # pre-B6 leftover shape: extraction landed under a slightly
+            # different name; the caller's prefix scan still finds it
             (tmp_path / "sosreport-hana-03-2026-12-15-zzz").mkdir()
             return True, ""
 
@@ -225,7 +227,11 @@ class TestRemainingBranches:
     def test_extract_listing_failure_is_a_clean_error(self, tmp_path, monkeypatch):
         archive = tmp_path / "sosreport-x.tar.xz"
         archive.write_bytes(b"")
-        monkeypatch.setattr(disc_mod, "run_sosreport_extraction", lambda p, b: (True, ""))
+        monkeypatch.setattr(
+            disc_mod,
+            "run_sosreport_extraction",
+            lambda p, b, expected_dir=None, timeout=300: (True, ""),
+        )
 
         def boom(path):
             raise PermissionError("listing denied")

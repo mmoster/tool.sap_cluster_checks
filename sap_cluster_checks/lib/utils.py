@@ -219,9 +219,10 @@ def extract_sosreports_parallel(archives: list, max_workers: int = 4) -> list:
         archive_name = os.path.basename(archive_path)
         base_dir = os.path.dirname(archive_path)
 
-        # Determine expected directory name
+        # Determine expected directory name (.tar included - M1.7: this
+        # list had drifted from the archive_safety one)
         dir_name = archive_name
-        for ext in [".tar.xz", ".tar.gz", ".tar.bz2", ".tgz", ".txz"]:
+        for ext in [".tar.xz", ".tar.gz", ".tar.bz2", ".tgz", ".txz", ".tar"]:
             if dir_name.endswith(ext):
                 dir_name = dir_name[: -len(ext)]
                 break
@@ -239,7 +240,8 @@ def extract_sosreports_parallel(archives: list, max_workers: int = 4) -> list:
         # create a cycle.
         from ..access.archive_safety import run_sosreport_extraction
 
-        ok, message = run_sosreport_extraction(archive_path, base_dir)
+        # B6: atomic - a partial tree can no longer sit at expected_dir
+        ok, message = run_sosreport_extraction(archive_path, base_dir, expected_dir=expected_dir)
         if not ok:
             return (False, archive_path, message)
         return (True, expected_dir, "extracted")

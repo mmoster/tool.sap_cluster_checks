@@ -1549,6 +1549,11 @@ Examples:
         cleanup_temp_files()
         print("\n\n[INTERRUPTED] Health check aborted by user.")
         sys.exit(130)
+    except Exception as e:  # noqa: BLE001 - B3: keep the run's output readable
+        cleanup_temp_files()
+        print(f"\n[ERROR] Unexpected error during the run: {type(e).__name__}: {e}")
+        print("  This is a bug in the tool - please report it with the output above.")
+        sys.exit(1)
 
     # Interactive menu loop (only shown when there are issues)
     ctx = MenuContext()

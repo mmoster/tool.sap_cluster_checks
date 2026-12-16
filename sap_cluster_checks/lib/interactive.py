@@ -592,10 +592,15 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
         return None
 
     if choice == "i":
-        # Use inventory file
-        inv_file = (
-            resources["inventory_files"][0] if n_inventory > 0 else resources["hosts_files"][0]
-        )
+        # Use inventory file - guarded like its siblings c/e/s (B7: with
+        # zero inventory AND zero hosts files this crashed with IndexError)
+        if n_inventory > 0:
+            inv_file = resources["inventory_files"][0]
+        elif resources["hosts_files"]:
+            inv_file = resources["hosts_files"][0]
+        else:
+            print("  No inventory or hosts files found.")
+            return None
         return {"action": "hosts_file", "hosts_file": inv_file}
 
     if choice == "f":

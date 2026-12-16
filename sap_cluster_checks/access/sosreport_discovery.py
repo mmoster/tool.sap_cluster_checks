@@ -92,7 +92,8 @@ class SOSReportDiscoveryMixin:
         # single hardened entry (run_sosreport_extraction in
         # archive_safety) - validate before extracting, tar with
         # privilege-stripping flags. Never build a raw tar command here.
-        ok, message = run_sosreport_extraction(archive_path, base_dir)
+        # B6: atomic - a partial tree can no longer sit at expected_dir
+        ok, message = run_sosreport_extraction(archive_path, base_dir, expected_dir=expected_dir)
         if not ok:
             return (False, message)
 

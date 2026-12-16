@@ -178,16 +178,25 @@ def run_update(target: str = "release", assume_yes: bool = False) -> int:
         print(f"  Resolve manually: git merge --ff-only {ref}")
         return 1
 
-    _reinstall(repo)
+    # B4: a failed reinstall must not print "Upgrade complete" and
+    # return 0 - the console script may still be the old one
+    if not _reinstall(repo):
+        print("  The fast-forward is complete, but the reinstall failed -")
+        print("  finish manually: python3 -m pip install -e .")
+        return 1
 
-    # Verify from OUTSIDE this process: the running code is the old version
+    # Verify from OUTSIDE this process: the running code is the old
+    # version. cwd outside the repo (B4): with cwd=repo the import came
+    # from the source tree, so it succeeded even after a failed reinstall
+    import tempfile
+
     verify = _run(
         [
             sys.executable,
             "-c",
             "from sap_cluster_checks.version import __version__; print(__version__)",
         ],
-        cwd=repo,
+        cwd=tempfile.gettempdir(),
     )
     new_version = (verify.stdout or "").strip()
     if verify.returncode != 0 or not new_version:
