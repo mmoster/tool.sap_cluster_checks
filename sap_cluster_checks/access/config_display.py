@@ -17,39 +17,12 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def show_config(config_path: Path, cluster_or_node: str = None, config_only: bool = False):
-    """Display the current configuration in a user-friendly format.
+def _resolve_cluster_filter(cluster_or_node, clusters: dict, all_nodes: dict) -> tuple:
+    """Resolve the --show-config argument to a cluster name.
 
-    Args:
-        config_path: Path to the configuration file
-        cluster_or_node: Optional cluster name or hostname to filter output.
-                         If a cluster name is provided, shows that cluster.
-                         If a hostname is provided, shows the cluster containing that node.
-        config_only: If True, show only cluster configuration (no node summary,
-                     quick commands, or other sections)
-    """
-    if not config_path.exists():
-        print(f"No configuration file found at {config_path}")
-        print("\nRun discovery first:")
-        print("  ./sap_cluster_checks.py hana01")
-        return False
-
-    with open(config_path, "r", encoding="utf-8") as f:
-        config = yaml.safe_load(f)
-
-    # E3 family (found by the T1-Rest negative test): an empty or
-    # non-mapping config (half-written by a crash) must render an
-    # honest message, never a NoneType traceback
-    if not isinstance(config, dict):
-        print(f"Configuration file {config_path} is empty or unreadable.")
-        print("Re-run discovery to regenerate it:")
-        print("  ./sap_cluster_checks.py --force hana01")
-        return False
-
-    clusters = config.get("clusters", {})
-    all_nodes = config.get("nodes", {})
-
-    # Resolve cluster_or_node to a cluster name
+    Returns (cluster_name, found): found is False when the argument
+    matched nothing (the error message is printed here). Verbatim from
+    show_config (M2, five-pillar review)."""
     cluster_name = None
     if cluster_or_node:
         # First, check if it's a cluster name
@@ -88,7 +61,212 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
                 else:
                     print("\nNo clusters discovered yet. Run discovery first:")
                     print("  ./sap_cluster_checks.py hana01")
-                return False
+                return None, False
+    return cluster_name, True
+
+
+def _print_cluster_basic(name: str, info: dict, show_name: bool = True) -> None:
+    """The always-shown cluster facts. Verbatim from show_config."""
+    cluster_nodes = info.get("nodes", [])
+    discovered_from = info.get("discovered_from", "unknown")
+    if show_name:
+        print(f"\n  Cluster: {name}")
+    print(f"    Nodes: {', '.join(cluster_nodes)}")
+    print(f"    Discovered from: {discovered_from}")
+
+    discovered_at = info.get("discovered_at", "")
+    cluster_running = info.get("cluster_running")
+    rhel_version = info.get("rhel_version", "")
+    pacemaker_version = info.get("pacemaker_version", "")
+
+    if discovered_at:
+        print(f"    Discovered at: {discovered_at[:19]}")  # Trim microseconds
+    if cluster_running is not None:
+        status = "Running" if cluster_running else "Stopped"
+        print(f"    Cluster status: {status}")
+    if rhel_version:
+        print(f"    RHEL version: {rhel_version}")
+    if pacemaker_version:
+        print(f"    Pacemaker version: {pacemaker_version}")
+
+
+def _print_hana_section(name: str, info: dict) -> None:
+    """The SAP HANA / cluster configuration section.
+
+    M2 (five-pillar review): the SID and no-SID branches were two
+    ~100-line near-copies that had DRIFTED - the no-SID copy had
+    silently lost the Pacemaker Resources section, stonith_type and
+    the stickiness/migration_threshold properties. One section now,
+    parameterized by SID presence; the site labels on the node
+    headers appear only when the SID is known.
+    """
+    sid = info.get("sid")
+    cluster_nodes = info.get("nodes", [])
+
+    if sid:
+        inst = info.get("instance_number", "??")
+        resource_type = info.get("resource_type", "SAPHana")
+        print("\n    SAP HANA HA Configuration (Ansible-compatible):")
+        print("    " + "-" * 40)
+        print(f"      cluster_name: {name}")
+        print(f"      cluster_nodes: [{', '.join(cluster_nodes)}]")
+        print(f"      hana_sid: {sid}")
+        print(f'      hana_instance_number: "{inst}"')
+        cluster_type = "Scale-Up" if resource_type == "SAPHana" else "Scale-Out"
+        print(f"      hana_landscape: {cluster_type}")
+        node1_label, node2_label = "Node 1 (Primary Site)", "Node 2 (Secondary Site)"
+    else:
+        print("\n    Cluster Configuration (SID not stored):")
+        print("    " + "-" * 44)
+        resource_type = info.get("resource_type", "")
+        if resource_type:
+            cluster_type = "Scale-Up" if resource_type == "SAPHana" else "Scale-Out"
+            print(f"      hana_landscape: {cluster_type}")
+            print(f"      resource_type: {resource_type}")
+        node1_label, node2_label = "Node 1", "Node 2"
+
+    # Node Information
+    for label, keys in (
+        (node1_label, ("node1_hostname", "node1_fqdn", "node1_ip")),
+        (node2_label, ("node2_hostname", "node2_fqdn", "node2_ip")),
+    ):
+        values = {k: info.get(k, "") for k in keys}
+        if any(values.values()):
+            print(f"\n      # {label}")
+            for k, v in values.items():
+                if v:
+                    print(f"      {k}: {v}")
+
+    # Virtual IP
+    virtual_ip = info.get("virtual_ip", "")
+    vip_resource = info.get("vip_resource", "")
+    secondary_vip = info.get("secondary_vip", "")
+    secondary_vip_resource = info.get("secondary_vip_resource", "")
+    if virtual_ip or secondary_vip:
+        print("\n      # Virtual IP Configuration")
+        if virtual_ip:
+            print(f"      vip: {virtual_ip}")
+        if vip_resource:
+            print(f"      vip_resource: {vip_resource}")
+        if secondary_vip:
+            print(f"      secondary_vip: {secondary_vip}")
+            if secondary_vip_resource:
+                print(f"      secondary_vip_resource: {secondary_vip_resource}")
+
+    # System Replication
+    repl_mode = info.get("replication_mode", "")
+    op_mode = info.get("operation_mode", "")
+    sites = info.get("sites", [])
+    site1 = info.get("site1_name", "")
+    site2 = info.get("site2_name", "")
+    if repl_mode or op_mode or sites or site1:
+        print("\n      # System Replication")
+        if repl_mode:
+            print(f"      replication_mode: {repl_mode}")
+        if op_mode:
+            print(f"      operation_mode: {op_mode}")
+        if site1:
+            print(f"      site1_name: {site1}")
+        if site2:
+            print(f"      site2_name: {site2}")
+        elif sites:
+            print(f"      sites: {', '.join(sites)}")
+
+    # Resource Names
+    resource_name = info.get("resource_name", "")
+    topology_resource = info.get("topology_resource", "")
+    if resource_name or topology_resource:
+        print("\n      # Pacemaker Resources")
+        if resource_name:
+            print(f"      hana_resource: {resource_name}")
+        if topology_resource:
+            print(f"      topology_resource: {topology_resource}")
+
+    # STONITH
+    stonith_device = info.get("stonith_device", "")
+    stonith_type = info.get("stonith_type", "")
+    stonith_params = info.get("stonith_params", {})
+    if stonith_device or stonith_params:
+        print("\n      # STONITH/Fencing")
+        if stonith_device:
+            print(f"      stonith_device: {stonith_device}")
+        if stonith_type:
+            print(f"      stonith_type: {stonith_type}")
+        if stonith_params:
+            pcmk_host_map = stonith_params.get("pcmk_host_map", "")
+            if pcmk_host_map:
+                print(f"      pcmk_host_map: {pcmk_host_map}")
+            for key, value in stonith_params.items():
+                if key != "pcmk_host_map":
+                    print(f"      {key}: {value}")
+
+    # Cluster Properties
+    stickiness = info.get("resource_stickiness")
+    migration = info.get("migration_threshold")
+    auto_reg = info.get("automated_register")
+    prefer_takeover = info.get("prefer_site_takeover")
+    dup_primary_timeout = info.get("duplicate_primary_timeout")
+    secondary_read = info.get("secondary_read")
+
+    has_props = (
+        stickiness
+        or migration
+        or auto_reg is not None
+        or prefer_takeover is not None
+        or dup_primary_timeout
+        or secondary_read is not None
+    )
+    if has_props:
+        print("\n      # Cluster Properties")
+        if stickiness:
+            print(f"      resource_stickiness: {stickiness}")
+        if migration is not None:
+            print(f"      migration_threshold: {migration}")
+        if auto_reg is not None:
+            print(f"      automated_register: {str(auto_reg).lower()}")
+        if prefer_takeover is not None:
+            print(f"      prefer_site_takeover: {str(prefer_takeover).lower()}")
+        if dup_primary_timeout:
+            print(f"      duplicate_primary_timeout: {dup_primary_timeout}")
+        if secondary_read is not None:
+            print(f"      secondary_read: {str(secondary_read).lower()}")
+
+
+def show_config(config_path: Path, cluster_or_node: str = None, config_only: bool = False):
+    """Display the current configuration in a user-friendly format.
+
+    Args:
+        config_path: Path to the configuration file
+        cluster_or_node: Optional cluster name or hostname to filter output.
+                         If a cluster name is provided, shows that cluster.
+                         If a hostname is provided, shows the cluster containing that node.
+        config_only: If True, show only cluster configuration (no node summary,
+                     quick commands, or other sections)
+    """
+    if not config_path.exists():
+        print(f"No configuration file found at {config_path}")
+        print("\nRun discovery first:")
+        print("  ./sap_cluster_checks.py hana01")
+        return False
+
+    with open(config_path, "r", encoding="utf-8") as f:
+        config = yaml.safe_load(f)
+
+    # E3 family (found by the T1-Rest negative test): an empty or
+    # non-mapping config (half-written by a crash) must render an
+    # honest message, never a NoneType traceback
+    if not isinstance(config, dict):
+        print(f"Configuration file {config_path} is empty or unreadable.")
+        print("Re-run discovery to regenerate it:")
+        print("  ./sap_cluster_checks.py --force hana01")
+        return False
+
+    clusters = config.get("clusters", {})
+    all_nodes = config.get("nodes", {})
+
+    cluster_name, found = _resolve_cluster_filter(cluster_or_node, clusters, all_nodes)
+    if not found:
+        return False
 
     print("\n" + "=" * 63)
     if cluster_name:
@@ -108,275 +286,8 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
             print("\n--- Discovered Clusters ---")
 
         for name, info in clusters_to_show.items():
-            cluster_nodes = info.get("nodes", [])
-            discovered_from = info.get("discovered_from", "unknown")
-            if not cluster_name:
-                print(f"\n  Cluster: {name}")
-            print(f"    Nodes: {', '.join(cluster_nodes)}")
-            print(f"    Discovered from: {discovered_from}")
-
-            # Always show basic cluster info
-            discovered_at = info.get("discovered_at", "")
-            cluster_running = info.get("cluster_running")
-            rhel_version = info.get("rhel_version", "")
-            pacemaker_version = info.get("pacemaker_version", "")
-
-            if discovered_at:
-                print(f"    Discovered at: {discovered_at[:19]}")  # Trim microseconds
-            if cluster_running is not None:
-                status = "Running" if cluster_running else "Stopped"
-                print(f"    Cluster status: {status}")
-            if rhel_version:
-                print(f"    RHEL version: {rhel_version}")
-            if pacemaker_version:
-                print(f"    Pacemaker version: {pacemaker_version}")
-
-            # Show SAP HANA info if available (Ansible-compatible parameters)
-            sid = info.get("sid")
-            if sid:
-                inst = info.get("instance_number", "??")
-                resource_type = info.get("resource_type", "SAPHana")
-
-                print("\n    SAP HANA HA Configuration (Ansible-compatible):")
-                print("    " + "-" * 40)
-
-                # Cluster name and nodes
-                print(f"      cluster_name: {name}")
-                print(f"      cluster_nodes: [{', '.join(cluster_nodes)}]")
-
-                # Core Parameters
-                print(f"      hana_sid: {sid}")
-                print(f'      hana_instance_number: "{inst}"')
-
-                # HANA landscape
-                cluster_type = "Scale-Up" if resource_type == "SAPHana" else "Scale-Out"
-                print(f"      hana_landscape: {cluster_type}")
-
-                # Node Information
-                node1_hostname = info.get("node1_hostname", "")
-                node1_fqdn = info.get("node1_fqdn", "")
-                node1_ip = info.get("node1_ip", "")
-                node2_hostname = info.get("node2_hostname", "")
-                node2_fqdn = info.get("node2_fqdn", "")
-                node2_ip = info.get("node2_ip", "")
-                if node1_hostname or node1_fqdn or node1_ip:
-                    print("\n      # Node 1 (Primary Site)")
-                    if node1_hostname:
-                        print(f"      node1_hostname: {node1_hostname}")
-                    if node1_fqdn:
-                        print(f"      node1_fqdn: {node1_fqdn}")
-                    if node1_ip:
-                        print(f"      node1_ip: {node1_ip}")
-                if node2_hostname or node2_fqdn or node2_ip:
-                    print("\n      # Node 2 (Secondary Site)")
-                    if node2_hostname:
-                        print(f"      node2_hostname: {node2_hostname}")
-                    if node2_fqdn:
-                        print(f"      node2_fqdn: {node2_fqdn}")
-                    if node2_ip:
-                        print(f"      node2_ip: {node2_ip}")
-
-                # Virtual IP
-                virtual_ip = info.get("virtual_ip", "")
-                vip_resource = info.get("vip_resource", "")
-                secondary_vip = info.get("secondary_vip", "")
-                secondary_vip_resource = info.get("secondary_vip_resource", "")
-                if virtual_ip or secondary_vip:
-                    print("\n      # Virtual IP Configuration")
-                    if virtual_ip:
-                        print(f"      vip: {virtual_ip}")
-                    if vip_resource:
-                        print(f"      vip_resource: {vip_resource}")
-                    if secondary_vip:
-                        print(f"      secondary_vip: {secondary_vip}")
-                        if secondary_vip_resource:
-                            print(f"      secondary_vip_resource: {secondary_vip_resource}")
-
-                # System Replication
-                repl_mode = info.get("replication_mode", "")
-                op_mode = info.get("operation_mode", "")
-                sites = info.get("sites", [])
-                site1 = info.get("site1_name", "")
-                site2 = info.get("site2_name", "")
-                if repl_mode or op_mode or sites:
-                    print("\n      # System Replication")
-                    if repl_mode:
-                        print(f"      replication_mode: {repl_mode}")
-                    if op_mode:
-                        print(f"      operation_mode: {op_mode}")
-                    if site1:
-                        print(f"      site1_name: {site1}")
-                    if site2:
-                        print(f"      site2_name: {site2}")
-                    elif sites:
-                        print(f"      sites: {', '.join(sites)}")
-
-                # Resource Names
-                resource_name = info.get("resource_name", "")
-                topology_resource = info.get("topology_resource", "")
-                if resource_name or topology_resource:
-                    print("\n      # Pacemaker Resources")
-                    if resource_name:
-                        print(f"      hana_resource: {resource_name}")
-                    if topology_resource:
-                        print(f"      topology_resource: {topology_resource}")
-
-                # STONITH
-                stonith_device = info.get("stonith_device", "")
-                stonith_type = info.get("stonith_type", "")
-                stonith_params = info.get("stonith_params", {})
-                if stonith_device or stonith_params:
-                    print("\n      # STONITH/Fencing")
-                    if stonith_device:
-                        print(f"      stonith_device: {stonith_device}")
-                    if stonith_type:
-                        print(f"      stonith_type: {stonith_type}")
-                    if stonith_params:
-                        pcmk_host_map = stonith_params.get("pcmk_host_map", "")
-                        if pcmk_host_map:
-                            print(f"      pcmk_host_map: {pcmk_host_map}")
-                        for key, value in stonith_params.items():
-                            if key != "pcmk_host_map":
-                                print(f"      {key}: {value}")
-
-                # Cluster Properties
-                stickiness = info.get("resource_stickiness")
-                migration = info.get("migration_threshold")
-                auto_reg = info.get("automated_register")
-                prefer_takeover = info.get("prefer_site_takeover")
-                dup_primary_timeout = info.get("duplicate_primary_timeout")
-                secondary_read = info.get("secondary_read")
-
-                has_props = (
-                    stickiness
-                    or migration
-                    or auto_reg is not None
-                    or prefer_takeover is not None
-                    or dup_primary_timeout
-                    or secondary_read is not None
-                )
-                if has_props:
-                    print("\n      # Cluster Properties")
-                    if stickiness:
-                        print(f"      resource_stickiness: {stickiness}")
-                    if migration is not None:
-                        print(f"      migration_threshold: {migration}")
-                    if auto_reg is not None:
-                        print(f"      automated_register: {str(auto_reg).lower()}")
-                    if prefer_takeover is not None:
-                        print(f"      prefer_site_takeover: {str(prefer_takeover).lower()}")
-                    if dup_primary_timeout:
-                        print(f"      duplicate_primary_timeout: {dup_primary_timeout}")
-                    if secondary_read is not None:
-                        print(f"      secondary_read: {str(secondary_read).lower()}")
-            else:
-                # Show whatever info we have even without SID
-                # This can still be quite comprehensive
-                print("\n    Cluster Configuration (SID not stored):")
-                print("    " + "-" * 44)
-
-                # Resource type and HANA landscape
-                resource_type = info.get("resource_type", "")
-                if resource_type:
-                    cluster_type = "Scale-Up" if resource_type == "SAPHana" else "Scale-Out"
-                    print(f"      hana_landscape: {cluster_type}")
-                    print(f"      resource_type: {resource_type}")
-
-                # Node Information
-                node1_hostname = info.get("node1_hostname", "")
-                node1_fqdn = info.get("node1_fqdn", "")
-                node1_ip = info.get("node1_ip", "")
-                node2_hostname = info.get("node2_hostname", "")
-                node2_fqdn = info.get("node2_fqdn", "")
-                node2_ip = info.get("node2_ip", "")
-                if node1_hostname or node1_fqdn or node1_ip:
-                    print("\n      # Node 1")
-                    if node1_hostname:
-                        print(f"      node1_hostname: {node1_hostname}")
-                    if node1_fqdn:
-                        print(f"      node1_fqdn: {node1_fqdn}")
-                    if node1_ip:
-                        print(f"      node1_ip: {node1_ip}")
-                if node2_hostname or node2_fqdn or node2_ip:
-                    print("\n      # Node 2")
-                    if node2_hostname:
-                        print(f"      node2_hostname: {node2_hostname}")
-                    if node2_fqdn:
-                        print(f"      node2_fqdn: {node2_fqdn}")
-                    if node2_ip:
-                        print(f"      node2_ip: {node2_ip}")
-
-                # Virtual IP
-                virtual_ip = info.get("virtual_ip", "")
-                vip_resource = info.get("vip_resource", "")
-                secondary_vip = info.get("secondary_vip", "")
-                secondary_vip_resource = info.get("secondary_vip_resource", "")
-                if virtual_ip or secondary_vip:
-                    print("\n      # Virtual IP Configuration")
-                    if virtual_ip:
-                        print(f"      vip: {virtual_ip}")
-                    if vip_resource:
-                        print(f"      vip_resource: {vip_resource}")
-                    if secondary_vip:
-                        print(f"      secondary_vip: {secondary_vip}")
-                        if secondary_vip_resource:
-                            print(f"      secondary_vip_resource: {secondary_vip_resource}")
-
-                # System Replication
-                repl_mode = info.get("replication_mode", "")
-                op_mode = info.get("operation_mode", "")
-                sites = info.get("sites", [])
-                site1 = info.get("site1_name", "")
-                site2 = info.get("site2_name", "")
-                if repl_mode or op_mode or sites or site1:
-                    print("\n      # System Replication")
-                    if repl_mode:
-                        print(f"      replication_mode: {repl_mode}")
-                    if op_mode:
-                        print(f"      operation_mode: {op_mode}")
-                    if site1:
-                        print(f"      site1_name: {site1}")
-                    if site2:
-                        print(f"      site2_name: {site2}")
-                    elif sites:
-                        print(f"      sites: {', '.join(sites)}")
-
-                # STONITH
-                stonith_device = info.get("stonith_device", "")
-                stonith_params = info.get("stonith_params", {})
-                if stonith_device or stonith_params:
-                    print("\n      # STONITH/Fencing")
-                    if stonith_device:
-                        print(f"      stonith_device: {stonith_device}")
-                    if stonith_params:
-                        pcmk_host_map = stonith_params.get("pcmk_host_map", "")
-                        if pcmk_host_map:
-                            print(f"      pcmk_host_map: {pcmk_host_map}")
-                        for key, value in stonith_params.items():
-                            if key != "pcmk_host_map":
-                                print(f"      {key}: {value}")
-
-                # Cluster Properties
-                auto_reg = info.get("automated_register")
-                prefer_takeover = info.get("prefer_site_takeover")
-                dup_primary_timeout = info.get("duplicate_primary_timeout")
-                secondary_read = info.get("secondary_read")
-                has_props = (
-                    auto_reg is not None
-                    or prefer_takeover is not None
-                    or dup_primary_timeout
-                    or secondary_read is not None
-                )
-                if has_props:
-                    print("\n      # Cluster Properties")
-                    if auto_reg is not None:
-                        print(f"      automated_register: {str(auto_reg).lower()}")
-                    if prefer_takeover is not None:
-                        print(f"      prefer_site_takeover: {str(prefer_takeover).lower()}")
-                    if dup_primary_timeout:
-                        print(f"      duplicate_primary_timeout: {dup_primary_timeout}")
-                    if secondary_read is not None:
-                        print(f"      secondary_read: {str(secondary_read).lower()}")
+            _print_cluster_basic(name, info, show_name=not cluster_name)
+            _print_hana_section(name, info)
 
             if not config_only:
                 print("\n    To check this cluster:")
