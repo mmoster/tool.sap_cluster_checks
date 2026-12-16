@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.9.2 (2026-12-16)
+
+Patch release: two PDF layout fixes for the DejaVu font migration
+(user reported against v3.9.1).
+
+### Fixed
+
+- The page header was laid out with fixed coordinates: the title (78mm
+  in DejaVu Bold 10) ran into the cluster-name cell that started at a
+  fixed x=70. The header is measured now - the cluster name sits in
+  the gap between the title and the date, and a name that does not fit
+  moves to the second header line (replacing the old len>20
+  heuristic).
+- 'Duplicate Primary Timeout:' (55mm) exceeded the fixed 50mm label
+  column of info_table and collided with its value; long values (the
+  Resource Agent string) clipped at the margin. The label column
+  adapts to the table's longest label (capped at 60mm) and values wrap
+  within the remaining width - this also closes the audit's deferred
+  'info_table values never wrap' item. Both pinned by an end-to-end
+  test that renders the real hana2 report YAML through the single
+  YAML-to-PDF path.
+
 ## v3.9.1 (2026-12-16)
 
 Patch release: finding 20 and the nice-to-have list of the external

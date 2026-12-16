@@ -56,6 +56,8 @@ PDF renders in embedded Unicode fonts.
 v3.9.1 consolidates the sosreport collect helpers and lands the
 audit's nice-to-have list (sorted globs, find_all group, site-name
 filter, empty-expectations guard, standby counts as online).
+v3.9.2 fixes two PDF layout collisions of the font migration: the
+measured page header and the adaptive info_table label column.
 """
 
-__version__ = "3.9.1"
+__version__ = "3.9.2"
