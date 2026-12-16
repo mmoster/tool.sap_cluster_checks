@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v3.6.1 (2026-12-16)
+
+Patch release: review follow-ups - CHK_HANA_SR_DETAIL can fail again,
+and node discovery no longer invents a node named 'with'.
 
 ### Changed
 
