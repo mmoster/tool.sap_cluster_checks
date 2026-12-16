@@ -165,6 +165,28 @@ class TestStandaloneReportCli:
         assert "installation complete" not in text, "the demo never probes the installation"
 
     @pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
+    @pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext not available")
+    def test_documentation_references_fit_the_page(self, tmp_path):
+        """User report 2026-12-16 (F17 fallout): DejaVu renders wider
+        than the former Helvetica core font - the fixed single-line
+        cells let the titles run into the URL column and the long URLs
+        clip at the right page margin. Every reference wraps now."""
+        out = tmp_path / "demo.pdf"
+        report_generator.main(["--demo", "-o", str(out)])
+        text = subprocess.run(
+            ["pdftotext", str(out), "-"], capture_output=True, text=True, timeout=60
+        ).stdout
+
+        # Title and URL are separate lines (the title used to run into
+        # the URL column: 'SAP HANA System Replicationhttps://...')
+        assert "SAP HANA System Replication\nhttps://help.sap.com" in text
+        # The long URLs wrap instead of clipping; pdftotext drops
+        # off-page content, so a complete reassembled URL proves it fit
+        joined = text.replace("\n", "")
+        assert "6b94445c94ae495c83a19646e7c3fd56" in joined
+        assert "multitarget_system_replication_for_disaster_recovery/" in joined
+
+    @pytest.mark.skipif(not is_pdf_available(), reason="fpdf2 not installed")
     def test_module_invocation_demo_smoke(self, tmp_path):
         """The epilog documents 'python -m sap_cluster_checks.report_generator';
         the smoke run pins that the documented invocation really works

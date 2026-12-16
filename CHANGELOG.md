@@ -1,5 +1,79 @@
 # Changelog
 
+## v3.9.0 (2026-12-16)
+
+Minor release: the external full-repo audit (2026-12-16) is fully
+implemented - all eleven must-fix and all nine should-fix findings.
+One exit-code change, documented below; PDFs render in embedded
+Unicode fonts now.
+
+### Changed
+
+- F1: ERROR results affect the exit code. An ERROR-only run (SSH
+  access revoked mid-run) printed "CLUSTER IS HEALTHY" and exited 0 -
+  a blind run was indistinguishable from a healthy one in cron. A
+  "CHECK RESULTS COULD NOT BE COLLECTED" box replaces the healthy
+  banner and the run exits 1 with an explicit message (user decision
+  2026-12-16: no dedicated exit code).
+- F17: PDFs render in embedded Unicode fonts (DejaVu Sans regular/
+  bold/oblique, Liberation Mono for the evidence blocks; the
+  permissive licenses ship in report/fonts/). One em-dash, typographic
+  quote or localized pcs message used to raise
+  FPDFUnicodeEncodingException at the very end of a run and throw away
+  the whole report. The wheel grows to 1.6 MB; the PDFs stay small
+  (fpdf2 embeds only the used glyphs). The documentation references
+  wrap within the page now (DejaVu is wider than the former core
+  font; the fixed single-line cells clipped the long URLs).
+
+### Fixed
+
+- F2: --cron never reaches the end-of-run install prompt (it blocked
+  on stdin; the CLI cron guard only covered the interactive startup).
+  The "installation needed" exit contract stays 2.
+- F3/F4: the HADR sudoers validation is anchored to the sidadm and the
+  cluster's SID. Unanchored patterns matched any user and any SID -
+  deleting every sidadm line from a captured sudoers still validated
+  clean (always-PASS exactly on the broken configs the check exists to
+  catch), while the exact 'ALL=(ALL)' requirement CRITICIZED the valid
+  'ALL=(root)' style. A Cmnd_Alias alone is not a permission anymore;
+  it needs a sidadm grant line.
+- F5: an existing-but-empty capture file is a truncated capture, not
+  data - the chain handed "" to the parser and every absence check
+  passed vacuously. Empty reads fall through to the "Data not available
+  in SOSreport" skip.
+- F6: a fully stopped cluster is a verdict ("Cluster is NOT running"),
+  not "could not determine" - systemctl is-active exits non-zero when
+  no unit is active, which looked like a transport failure.
+- F7: a cluster name that sanitizes to empty no longer runs
+  'sos report None' cluster-wide.
+- F8: multi-SID clusters keep every SAPHana resource
+  (sap_hana['resources'] keyed by resource name); the flat
+  SID/InstanceNumber/AUTOMATED_REGISTER fields describe the FIRST
+  controller instead of being silently overwritten by the last.
+- F9: the pcs -f cib.xml transform rewrites every matching subcommand
+  of a pipeline, not just the first - 'pcs stonith config' no longer
+  produces a false "No STONITH/fencing resources configured" on
+  stopped clusters.
+- F10: a failed preflight probe is a transport failure, not a missing
+  command - an unreachable node produces the truthful ERROR instead of
+  SKIPPED "Commands not found".
+- F11: "Analyze all clusters" merges each cluster's own first sosreport
+  into its own entry (cross-cluster contamination possible before).
+- F13: cluster_retry_if can no longer park a FAILED verdict that a
+  later node's PASSED silently replaces.
+- F14: a 0-byte or corrupt config degrades to an honest message in
+  fetch_sosreports, export_ansible_vars and the -F path.
+- F15: the hardlink escape check resolves against the extraction root
+  (tar semantics) - '../evil' hardlink targets no longer pass.
+- F16: reset_run_state clears the report paths; a rerun that aborts
+  before the report step no longer serves run 1's report as current.
+- F18: the demo report counts its two warning findings as warnings
+  (was "Failed: 2" over an empty Failed Checks section), and an
+  unprobed installation no longer produces "installation complete".
+- F19: write_protected refuses to write through symlinks (O_NOFOLLOW).
+- F12: the default-location inventory test no longer reads the
+  operator's real ~/.ansible.cfg.
+
 ## v3.8.1 (2026-12-16)
 
 Patch release: the install prompt's rerun loops inside run_all_checks

@@ -1414,9 +1414,16 @@ def _render_documentation_references(pdf, cluster_info):
     ]
 
     for title, url in references:
-        pdf.set_font(FONT_SANS, "B", 10)
-        pdf.cell(60, 6, title)
-        pdf.set_font(FONT_SANS, "", 9)
+        # F17 fallout (user report 2026-12-16): DejaVu renders wider
+        # than the former Helvetica core font, so the fixed single-line
+        # cells overflowed - titles ran into the URL column and the
+        # long URLs clipped at the right page margin. Each reference
+        # wraps within the full width now; nothing can clip, whatever
+        # the glyphs or the URL length.
+        pdf.set_font(FONT_SANS, "B", 9)
+        pdf.multi_cell(0, 5, title, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font(FONT_SANS, "", 8)
         pdf.set_text_color(*PdfColors.BLUE)
-        pdf.cell(0, 6, url, new_x="LMARGIN", new_y="NEXT", link=url)
+        pdf.multi_cell(0, 4.5, url, link=url)
         pdf.set_text_color(*PdfColors.BLACK)
+        pdf.ln(2)

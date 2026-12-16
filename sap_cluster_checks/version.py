@@ -48,6 +48,11 @@ missing-command definition, the shared install-guide blocks, no
 executor bypasses with a complete SAP_HC_RECORD corpus, guide text as
 data files, the cli action table, and the E1 residue closed.
 v3.8.1 loops the install prompt's rerun instead of recursing.
+v3.9.0 implements the external full-repo audit: ERROR results move the
+exit code, the cron path never blocks on a prompt, sudoers validation
+is anchored to sidadm/SID, empty captures fail closed, a stopped
+cluster is a verdict, multi-SID configs keep every resource, and the
+PDF renders in embedded Unicode fonts.
 """
 
-__version__ = "3.8.1"
+__version__ = "3.9.0"
