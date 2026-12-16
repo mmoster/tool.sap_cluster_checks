@@ -50,6 +50,56 @@ def results_count_line(check_results: list) -> str:
     return line
 
 
+def _field(result, key, default=None):
+    """Read a field from a CheckResult-like object or an analysis-YAML
+    result dict (M1.4: the same helper serves live results and saved
+    reports)."""
+    if isinstance(result, dict):
+        return result.get(key, default)
+    return getattr(result, key, default)
+
+
+def reports_missing_packages(result) -> bool:
+    """THE definition (M1.4, five-pillar review): a result that reports
+    missing packages. Loose on purpose: the four hand-copies of this
+    sniff had drifted into two variants - the exact rule wording
+    ("Pacemaker package not found", pinned by CHK_PACKAGE_CONSISTENCY's
+    acceptance cases) and the loose "package not found" (--suggest).
+    The loose form matches both; any package-not-found finding points
+    to the installation guide."""
+    msg = (_field(result, "message", "") or "").lower()
+    return "package not found" in msg
+
+
+def missing_essential_commands(result) -> list:
+    """THE definition (M1.4): the essential commands a result reports
+    missing. Structured first - the engine records details
+    ['missing_commands'] when a rule's command is unavailable (the old
+    prose sniffing for "command 'X' not found" matched nothing since the
+    message says 'Commands not found on ...' without quotes; the branch
+    was dead in all four copies). The prose fallback keeps results from
+    older recordings working."""
+    details = _field(result, "details", None)
+    if isinstance(details, dict):
+        missing = details.get("missing_commands") or []
+        if missing:
+            return [c for c in missing if c in ESSENTIAL_COMMANDS]
+    # prose fallback (results that predate the structured field)
+    msg = (_field(result, "message", "") or "").lower()
+    if "command '" not in msg or "not found" not in msg:
+        return []
+    match = re.search(r"command '(\w+)'", msg)
+    if match and match.group(1) in ESSENTIAL_COMMANDS:
+        return [match.group(1)]
+    return []
+
+
+def needs_install_trigger(results) -> bool:
+    """Whether any result reports missing essential packages or commands
+    (the exit-2 'installation required' path)."""
+    return any(reports_missing_packages(r) or missing_essential_commands(r) for r in results or [])
+
+
 def summarize_check_results(results: list) -> dict:
     """Pure: summary counts from check result objects (or anything with
     .status/.severity).
@@ -184,24 +234,16 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
                 show_config(config_file, cluster_to_show, config_only=True)
 
         # Check for installation issues
-        essential_commands = ESSENTIAL_COMMANDS
+        # M1.4: ONE definition (helpers above) - this hand copy and
+        # three siblings had drifted, and the "command '" sniff was dead
         packages_missing = False
         commands_missing = []
         for r in all_results:
-            msg = getattr(r, "message", "") or ""
-            if (
-                "pacemaker package not found" in msg.lower()
-                or "corosync package not found" in msg.lower()
-            ):
+            if reports_missing_packages(r):
                 packages_missing = True
-            if "command '" in msg.lower() and "not found" in msg.lower():
-                # Extract command name
-                match = re.search(r"command '(\w+)'", msg.lower())
-                if match:
-                    cmd = match.group(1)
-                    # Only track essential commands as missing
-                    if cmd in essential_commands and cmd not in commands_missing:
-                        commands_missing.append(cmd)
+            for cmd in missing_essential_commands(r):
+                if cmd not in commands_missing:
+                    commands_missing.append(cmd)
 
         if packages_missing or commands_missing:
             print()
@@ -402,17 +444,10 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list) -> in
     has_failures = bool(counts and counts["failed"] > 0)
     has_warning_findings = bool(counts and counts["warning_count"] > 0)
     needs_install = False
-    essential_commands = ESSENTIAL_COMMANDS
     if check.check_results:
-        for r in check.check_results:
-            msg = (getattr(r, "message", "") or "").lower()
-            # Only trigger needs_install for essential package/command issues
-            if "pacemaker package not found" in msg or "corosync package not found" in msg:
-                needs_install = True
-            elif "command '" in msg and "not found" in msg:
-                match = re.search(r"command '(\w+)'", msg)
-                if match and match.group(1) in essential_commands:
-                    needs_install = True
+        # Only essential package/command issues trigger needs_install
+        # (M1.4: the shared definition)
+        needs_install = needs_install_trigger(check.check_results)
 
     if failed_steps:
         # Show hint about --suggest

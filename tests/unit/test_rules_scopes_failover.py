@@ -41,7 +41,7 @@ def _nodes(*names):
 
 def test_error_on_first_node_fails_over_to_next(monkeypatch):
     engine, rule = _engine_and_rule()
-    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK"))
+    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK", []))
 
     def flaky_exec(cmd, node, method, user=None):
         if node == "node1":
@@ -93,7 +93,7 @@ def test_all_nodes_degraded_returns_first_degraded_result(monkeypatch):
     """No node can answer: report the first node's actual ERROR - not a
     misleading 'No accessible node' skip that hides the failure."""
     engine, rule = _engine_and_rule()
-    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK"))
+    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK", []))
     monkeypatch.setattr(
         engine,
         "_execute_command",
@@ -118,7 +118,7 @@ def test_cluster_retry_if_still_continues(monkeypatch):
     rule.validation_logic = dict(rule.validation_logic)
     rule.validation_logic["cluster_retry_if"] = "quorate"
 
-    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK"))
+    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK", []))
 
     def exec_by_node(cmd, node, method, user=None):
         # node1: retry key present ('Quorate: No') -> engine must continue

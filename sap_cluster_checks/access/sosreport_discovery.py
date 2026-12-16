@@ -597,70 +597,44 @@ class SOSReportDiscoveryMixin:
         if not sos_path:
             return config  # For local mode, CIBParser has all we need
 
-        # Parse pcs_config for additional info (VIPs, etc.)
-        pcs_config_paths = [
-            sos_path / "sos_commands/pacemaker/pcs_config",
-            sos_path / "sos_commands/pacemaker/pcs_resource_config",
-        ]
+        # Parse pcs_config for additional info (VIPs, etc.) - M1.3
+        # (five-pillar review): THE pcs_config parser is ConfigExtractor.
+        # The hand-rolled text regexes here had drifted from it: the VIP
+        # classification required the resource name to START with 'vip'
+        # (so rsc_vip_S4D_HDB00_primary, the real primary VIP name,
+        # produced no virtual_ip at all), and 'vip_S4D_HDB00' was primary
+        # here while the C30 rules in the extractor excluded it.
+        try:
+            from ..lib.config_extractor import ConfigExtractor
 
-        for pcs_config_path in pcs_config_paths:
-            if pcs_config_path.exists():
-                try:
-                    content = pcs_config_path.read_text()
+            extractor = ConfigExtractor.from_sosreport(sosreport_path)
+            if extractor:
+                extracted = extractor.get_config()
+                hana = extracted.get("sap_hana", {})
+                for key in (
+                    "sid",
+                    "instance_number",
+                    "virtual_ip",
+                    "vip_resource",
+                    "secondary_vip",
+                    "secondary_vip_resource",
+                ):
+                    if hana.get(key) and not config.get(key):
+                        config[key] = hana[key]
+                stonith = extracted.get("stonith", {})
+                if not config.get("stonith_device") and stonith.get("device"):
+                    config["stonith_device"] = stonith["device"]
+                if stonith.get("pcmk_host_map"):
+                    config.setdefault("stonith_params", {})["pcmk_host_map"] = stonith[
+                        "pcmk_host_map"
+                    ]
+            else:
+                # unreadable (the extractor logged its own warning) or
+                # simply absent - distinguishable in the debug log (E1)
+                logger.debug("pcs_config extraction produced nothing for %s", sosreport_path)
+        except Exception as e:  # noqa: BLE001 - boundary is logged
+            logger.warning("pcs_config extraction failed for %s: %s", sosreport_path, e)
 
-                    # Extract VIP resources
-                    vip_pattern = (
-                        r"Resource:\s*(vip\S*)\s+.*?type=IPaddr2\).*?ip=(\d+\.\d+\.\d+\.\d+)"
-                    )
-                    vip_matches = re.findall(vip_pattern, content, re.DOTALL | re.IGNORECASE)
-                    if vip_matches:
-                        # Primary VIP is usually the first one or one with SID in name
-                        for name, ip in vip_matches:
-                            if "vip_" in name.lower() and not config.get("virtual_ip"):
-                                config["virtual_ip"] = ip
-                                config["vip_resource"] = name
-                            elif "vip2_" in name.lower() or ("secondary" in name.lower()):
-                                config["secondary_vip"] = ip
-                                config["secondary_vip_resource"] = name
-
-                    # If we found VIPs but didn't set primary, use first one
-                    if vip_matches and not config.get("virtual_ip"):
-                        config["virtual_ip"] = vip_matches[0][1]
-                        config["vip_resource"] = vip_matches[0][0]
-                        if len(vip_matches) > 1:
-                            config["secondary_vip"] = vip_matches[1][1]
-                            config["secondary_vip_resource"] = vip_matches[1][0]
-
-                    # Extract SID/instance if not already found
-                    if not config.get("sid"):
-                        sid_match = re.search(r"SID=([A-Z0-9]{3})", content)
-                        if sid_match:
-                            config["sid"] = sid_match.group(1)
-
-                    if not config.get("instance_number"):
-                        inst_match = re.search(r"InstanceNumber=(\d{2})", content)
-                        if inst_match:
-                            config["instance_number"] = inst_match.group(1)
-
-                    # Extract STONITH device if not found
-                    if not config.get("stonith_device"):
-                        stonith_match = re.search(r"Resource:\s*(\S+)\s+\(class=stonith", content)
-                        if stonith_match:
-                            config["stonith_device"] = stonith_match.group(1)
-
-                    # Extract STONITH params (pcmk_host_map, etc.)
-                    if config.get("stonith_device"):
-                        host_map_match = re.search(r"pcmk_host_map=([^\n]+)", content)
-                        if host_map_match:
-                            if "stonith_params" not in config:
-                                config["stonith_params"] = {}
-                            config["stonith_params"]["pcmk_host_map"] = host_map_match.group(
-                                1
-                            ).strip()
-
-                    break  # Found config, stop looking
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("reading cluster config from sosreport failed: %s", e)
         # Parse SAPHanaSR-showAttr for replication info (ANGI / Scale-Out only)
         sr_attr_paths = [
             sos_path / "sos_commands/sos_extras/sap_hana_ha/SAPHanaSR-showAttr",

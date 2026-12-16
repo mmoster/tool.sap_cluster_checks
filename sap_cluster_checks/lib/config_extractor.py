@@ -49,9 +49,16 @@ class ConfigExtractor:
             ConfigExtractor instance or None if pcs_config not found
         """
         sos_path = Path(sosreport_path)  # pylint: disable=redefined-outer-name
-        pcs_config_path = sos_path / "sos_commands/pacemaker/pcs_config"
+        # M1.3: pcs_resource_config is the fallback when the full
+        # pcs_config is absent (the legacy parser in sosreport_discovery
+        # tried both; both now go through here)
+        candidates = [
+            sos_path / "sos_commands/pacemaker/pcs_config",
+            sos_path / "sos_commands/pacemaker/pcs_resource_config",
+        ]
+        pcs_config_path = next((c for c in candidates if c.exists()), None)
 
-        if not pcs_config_path.exists():
+        if pcs_config_path is None:
             return None
 
         try:

@@ -28,7 +28,7 @@ def _rule():
 def _run(monkeypatch, success, output):
     engine = RulesEngine()
     # The availability pre-check must pass; only the real execution fails
-    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **k: (True, "", []))
     monkeypatch.setattr(engine, "_execute_command", lambda *a, **k: (success, output))
     return engine._run_check_on_node_impl(_rule(), "node1", "ssh")
 

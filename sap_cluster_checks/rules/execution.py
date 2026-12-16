@@ -216,7 +216,9 @@ class ExecutionMixin:
     def _check_command_available(self, cmd: str, node: str, method: str, user: str = None) -> tuple:
         """
         Quick check if any command in a pipeline/fallback chain is available.
-        Returns (available: bool, reason: str)
+        Returns (available: bool, reason: str, missing: list)
+        - missing: the command names that are absent (M1.4: structured,
+          consumers no longer sniff the message prose)
 
         Handles:
         - Simple commands: 'SAPHanaSR-showAttr'
@@ -297,7 +299,7 @@ class ExecutionMixin:
 
             # Skip check for built-in commands and common utilities
             if cmd_name in builtins or cmd_name.startswith("/"):
-                return True, "builtin/path"
+                return True, "builtin/path", []
 
             # Check if command exists (locally or on remote node).
             # P1 (review round 2): probe results are cached per run,
@@ -311,11 +313,12 @@ class ExecutionMixin:
             if probe_key in self._command_probe_cache:
                 cached = self._command_probe_cache[probe_key]
                 return (
-                    (True, f"{cmd_name} available")
+                    (True, f"{cmd_name} available", [])
                     if cached
                     else (
                         False,
                         f"Commands not found on {node}: {cmd_name}",
+                        [cmd_name],
                     )
                 )
 
@@ -324,7 +327,7 @@ class ExecutionMixin:
 
             if success and "OK" in output:
                 self._command_probe_cache[probe_key] = True
-                return True, f"{cmd_name} available"
+                return True, f"{cmd_name} available", []
             if success:
                 # echo MISSING - the probe answered; the command is absent
                 self._command_probe_cache[probe_key] = False
@@ -333,8 +336,8 @@ class ExecutionMixin:
         all_cmds = [extract_cmd_name(p) for p in fallback_parts if extract_cmd_name(p)]
         if not all_cmds:
             # All commands were builtins/shell constructs
-            return True, "shell script"
-        return False, f"Commands not found on {node}: {', '.join(all_cmds)}"
+            return True, "shell script", []
+        return False, f"Commands not found on {node}: {', '.join(all_cmds)}", all_cmds
 
     def _run_check_on_node(  # pylint: disable=unknown-option-value,too-many-positional-arguments
         self,
@@ -403,7 +406,9 @@ class ExecutionMixin:
             preflight = source_defs.get("preflight_check", True)
             data_collected = False
             if preflight:
-                cmd_available, reason = self._check_command_available(cmd, node, method, user)
+                cmd_available, reason, missing_cmds = self._check_command_available(
+                    cmd, node, method, user
+                )
                 if not cmd_available:
                     # Missing command on the node does not skip the check
                     # when the SOSreport has the data (live preferred,
@@ -420,6 +425,9 @@ class ExecutionMixin:
                             severity=Severity[rule.severity],
                             message=f"Skipped: {reason}",
                             node=node,
+                            # M1.4 (five-pillar review): structured, so
+                            # consumers cannot drift on message wording
+                            details={"missing_commands": missing_cmds},
                         )
 
             if not data_collected:

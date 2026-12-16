@@ -189,7 +189,9 @@ class TestMajorityMakerVerdict:
         from sap_cluster_checks.rules.engine import CheckStatus, Severity
 
         engine, rule = self._engine_and_rule()
-        monkeypatch.setattr(engine, "_check_command_available", lambda *args, **kw: (True, "OK"))
+        monkeypatch.setattr(
+            engine, "_check_command_available", lambda *args, **kw: (True, "OK", [])
+        )
         # First accessible node: no HANA packages on it, and pcs knows
         # no SAPHana constraints and no resource-discovery at all
         live = (
@@ -220,7 +222,9 @@ class TestMajorityMakerVerdict:
         from sap_cluster_checks.rules.engine import CheckStatus
 
         engine, rule = self._engine_and_rule()
-        monkeypatch.setattr(engine, "_check_command_available", lambda *args, **kw: (True, "OK"))
+        monkeypatch.setattr(
+            engine, "_check_command_available", lambda *args, **kw: (True, "OK", [])
+        )
         live = (
             "=== CLUSTER_NODES ===\n"
             "1 ndc1hana01 member\n"
@@ -247,7 +251,9 @@ class TestMajorityMakerVerdict:
         from sap_cluster_checks.rules.engine import CheckStatus, Severity
 
         engine, rule = self._engine_and_rule()
-        monkeypatch.setattr(engine, "_check_command_available", lambda *args, **kw: (True, "OK"))
+        monkeypatch.setattr(
+            engine, "_check_command_available", lambda *args, **kw: (True, "OK", [])
+        )
         live = (
             "=== CLUSTER_NODES ===\n"
             "1 ndc1hana01 member\n"

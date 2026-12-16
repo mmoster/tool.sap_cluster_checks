@@ -43,13 +43,13 @@ class TestCheckCommandAvailable:
 
     def test_empty_command_is_a_shell_script(self, monkeypatch):
         engine = self._engine_with_probe(monkeypatch)
-        ok, reason = engine._check_command_available("", "n1", "ssh")
+        ok, reason, _missing = engine._check_command_available("", "n1", "ssh")
         assert ok
         assert reason == "shell script"
 
     def test_var_assignment_subshell_extracts_the_command(self, monkeypatch):
         engine = self._engine_with_probe(monkeypatch)
-        ok, reason = engine._check_command_available(
+        ok, reason, _missing = engine._check_command_available(
             "HANA_STATE=$(crm_mon -1 | grep x)", "n1", "ssh"
         )
         assert ok
@@ -57,7 +57,7 @@ class TestCheckCommandAvailable:
 
     def test_var_assignment_backtick_extracts_the_command(self, monkeypatch):
         engine = self._engine_with_probe(monkeypatch)
-        ok, reason = engine._check_command_available("X=`crm_mon -1`", "n1", "ssh")
+        ok, reason, _missing = engine._check_command_available("X=`crm_mon -1`", "n1", "ssh")
         assert ok
         assert "crm_mon available" in reason
 
@@ -65,18 +65,18 @@ class TestCheckCommandAvailable:
         # 'VAR=value' carries no command: extraction yields nothing and
         # the probe must not guess
         engine = self._engine_with_probe(monkeypatch)
-        ok, reason = engine._check_command_available("VAR=value", "n1", "ssh")
+        ok, reason, _missing = engine._check_command_available("VAR=value", "n1", "ssh")
         assert ok
         assert reason == "shell script"
 
     def test_bare_assignment_and_real_command_chain(self, monkeypatch):
         engine = self._engine_with_probe(monkeypatch)
-        ok, reason = engine._check_command_available("VAR=1 || crm_mon -1", "n1", "ssh")
+        ok, reason, _missing = engine._check_command_available("VAR=1 || crm_mon -1", "n1", "ssh")
         assert ok
 
     def test_missing_command_reports_absence(self, monkeypatch):
         engine = self._engine_with_probe(monkeypatch, probe_ok=False)
-        ok, reason = engine._check_command_available("SAPHanaSR-showAttr", "n1", "ssh")
+        ok, reason, _missing = engine._check_command_available("SAPHanaSR-showAttr", "n1", "ssh")
         assert not ok
         assert "SAPHanaSR-showAttr" in reason
 
@@ -89,7 +89,7 @@ class TestCheckCommandAvailable:
             "_execute_command",
             lambda *a, **kw: calls.append(a) or (True, "OK"),
         )
-        ok, reason = engine._check_command_available("SAPHanaSR-showAttr", "n1", "ssh")
+        ok, reason, _missing = engine._check_command_available("SAPHanaSR-showAttr", "n1", "ssh")
         assert not ok, "the MISS result must be served from the cache"
         assert calls == [], "no second probe for the same (node, method, user, cmd)"
 
@@ -108,7 +108,11 @@ class TestRunCheckOnNodeImplSkips:
         monkeypatch.setattr(
             engine,
             "_check_command_available",
-            lambda *a, **kw: (False, "Commands not found on node1: SAPHanaSR-showAttr"),
+            lambda *a, **kw: (
+                False,
+                "Commands not found on node1: SAPHanaSR-showAttr",
+                ["SAPHanaSR-showAttr"],
+            ),
         )
         result = engine._run_check_on_node(rule, "node1", "ssh", sos_base=None)
         assert result.status == CheckStatus.SKIPPED
@@ -287,7 +291,11 @@ class TestPreflightFallbackSuccess:
         monkeypatch.setattr(
             engine,
             "_check_command_available",
-            lambda *a, **kw: (False, "Commands not found on node1: SAPHanaSR-showAttr"),
+            lambda *a, **kw: (
+                False,
+                "Commands not found on node1: SAPHanaSR-showAttr",
+                ["SAPHanaSR-showAttr"],
+            ),
         )
         result = engine._run_check_on_node(rule, "node1", "ssh", sos_base=str(tmp_path))
 

@@ -150,7 +150,7 @@ class TestReadFailureMessages:
             "corosync.conf node parse failed",
             "hostname alias resolution failed",
             "node IP probe failed",
-            "reading cluster config from sosreport failed",
+            "pcs_config extraction produced nothing",
             "reading SAPHanaSR attributes failed",
             "parsing SR site names failed",
             "parsing CIB site attributes failed",
@@ -190,23 +190,29 @@ class TestRemainingBranches:
         assert _Discovery()._resolve_sosreport_aliases({"a": "/x"}, set()) == {}
 
     def test_vip_fallback_and_srmode_fallback(self, tmp_path):
+        """M1.3: shared VIP classification (C30). The legacy parser made
+        the SECOND VIP in the list the secondary by position; the shared
+        rule takes vip2_/secondary-marked names only, so a second
+        primary-shaped VIP is simply ignored (first-wins)."""
         pcs_config = (
-            "Resource: rsc_ip_one (class=ocf provider=heartbeat type=IPaddr2)\n"
-            "  ip=10.0.0.10\n"
-            "Resource: rsc_ip_two (class=ocf provider=heartbeat type=IPaddr2)\n"
-            "  ip=10.0.0.11\n"
+            "Resource: vipx_ip_one (class=ocf provider=heartbeat type=IPaddr2)\n"
+            "  Attributes: vipx_ip_one-instance_attributes\n"
+            "    ip=10.0.0.10\n"
+            "Resource: vipx_ip_two (class=ocf provider=heartbeat type=IPaddr2)\n"
+            "  Attributes: vipx_ip_two-instance_attributes\n"
+            "    ip=10.0.0.11\n"
         )
         root = _tree(
             tmp_path,
             "vip",
             {
-                "sos_commands/pacemaker/pcs_config": pcs_config.replace("rsc_ip", "vipx_ip"),
+                "sos_commands/pacemaker/pcs_config": pcs_config,
                 "sos_commands/saphana/SAPHanaSR-showAttr": "srmode = syncmem\n",
             },
         )
         config = _Discovery().extract_cluster_config_from_cib(str(root))
         assert config["virtual_ip"] == "10.0.0.10"
-        assert config["secondary_vip"] == "10.0.0.11"
+        assert "secondary_vip" not in config, "positional secondary assignment is gone"
         assert config["replication_mode"] == "syncmem"
 
     def test_extract_finds_a_differently_named_directory(self, tmp_path, monkeypatch):

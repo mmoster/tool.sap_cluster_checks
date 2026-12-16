@@ -432,13 +432,28 @@ def test_resolve_sosreport_aliases(tmp_path, caplog):
 # extract_cluster_config_from_cib (file-based parsing)
 # --------------------------------------------------------------------------
 
-PCS_CONFIG = """Resource: vip_RH1_00 (class=ocf provider=heartbeat type=IPaddr2)
-     ip=10.1.1.5
+# Real pcs config shape (Attribute set headers + one attribute per line),
+# as sos_commands/pacemaker/pcs_config captures it
+PCS_CONFIG = """Cluster Properties:
+  Properties: cluster-recheck-interval=60s
+Resource: vip_RH1_00 (class=ocf provider=heartbeat type=IPaddr2)
+  Attributes: vip_RH1_00-instance_attributes
+    ip=10.1.1.5
+    cidr_netmask=24
+  Operations:
+    monitor: vip_RH1_00-monitor-interval-10s
+      interval=10s timeout=20s
 Resource: vip2_RH1_00 (class=ocf provider=heartbeat type=IPaddr2)
-     ip=10.1.1.6
- Attributes: SID=RH1 InstanceNumber=00
+  Attributes: vip2_RH1_00-instance_attributes
+    ip=10.1.1.6
+    cidr_netmask=24
+Resource: rsc_SAPHana_RH1 (class=ocf provider=heartbeat type=SAPHana)
+  Attributes: rsc_SAPHana_RH1-instance_attributes
+    SID=RH1
+    InstanceNumber=00
 Resource: fence_sbd (class=stonith type=fence_sbd)
-     pcmk_host_map=hana-03:0;hana-04:1
+  Attributes: fence_sbd-instance_attributes
+    pcmk_host_map=hana-03:0;hana-04:1
 """
 
 SR_SHOWATTR = """Global: sync_state:sync
@@ -713,3 +728,27 @@ def test_prompt_cluster_selection_timeout_selects_default(monkeypatch):
 
     monkeypatch.setattr("sys.stdin", EnterStdin())
     assert disc.prompt_cluster_selection(clusters, default_cluster="cl-two") == "cl-two"
+
+
+def test_extract_cluster_config_uses_the_shared_vip_classification(tmp_path):
+    """M1.3 (five-pillar review): the VIP classification drifted between
+    this path and ConfigExtractor. Real clusters name their primary VIP
+    rsc_vip_<SID>_<INST>_primary - the legacy regex here required the
+    name to START with 'vip' and produced no virtual_ip at all."""
+    disc = _Discovery()
+    sos = _probe_tree(
+        tmp_path,
+        "cfg-vip",
+        {
+            "sos_commands/pacemaker/pcs_config": (
+                "Resource: rsc_vip_S4D_HDB00_primary (class=ocf provider=heartbeat"
+                " type=IPaddr2)\n"
+                "  Attributes: rsc_vip_S4D_HDB00_primary-instance_attributes\n"
+                "    ip=192.168.5.56\n"
+            ),
+            "etc/corosync/corosync.conf": _corosync_conf("clu", ["hana-03"]),
+        },
+    )
+    config = disc.extract_cluster_config_from_cib(sos)
+    assert config["virtual_ip"] == "192.168.5.56"
+    assert config["vip_resource"] == "rsc_vip_S4D_HDB00_primary"

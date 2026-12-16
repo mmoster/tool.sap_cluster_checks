@@ -32,7 +32,7 @@ class TestPerRuleTimeout:
             captured["timeout"] = timeout
             return True, "ok"
 
-        monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK"))
+        monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK", []))
         monkeypatch.setattr(engine, "_execute_command", capturing_exec)
         return engine, captured
 

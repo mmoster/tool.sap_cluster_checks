@@ -543,7 +543,7 @@ class TestFailureSeverityAggregation:
         monkeypatch.setattr(
             engine,
             "_check_command_available",
-            lambda *args, **kwargs: (True, "OK"),
+            lambda *args, **kwargs: (True, "OK", []),
         )
         monkeypatch.setattr(
             engine,
@@ -579,7 +579,7 @@ class TestFailureSeverityAggregation:
         monkeypatch.setattr(
             engine,
             "_check_command_available",
-            lambda *args, **kwargs: (True, "OK"),
+            lambda *args, **kwargs: (True, "OK", []),
         )
         # Offline nodes: the offline_nodes expectation (no own severity,
         # inherits the CRITICAL rule default) fails

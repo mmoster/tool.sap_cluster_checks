@@ -20,6 +20,7 @@ import logging
 from pathlib import Path
 from datetime import datetime
 
+from .lib.run_summary import missing_essential_commands, reports_missing_packages
 from .lib.steps import (
     adjust_severity_for_standby,
     get_resource_agent_label,
@@ -1199,10 +1200,8 @@ Examples:
                     with open(reports[0], "r", encoding="utf-8") as f:
                         report = yaml.safe_load(f)
                     for result in report.get("results", []):
-                        msg = result.get("message", "") or ""
-                        if "package not found" in msg.lower() or (
-                            "command '" in msg.lower() and "not found" in msg.lower()
-                        ):
+                        # M1.4: shared definition, works on saved dicts
+                        if reports_missing_packages(result) or missing_essential_commands(result):
                             packages_missing = True
                             break
                 except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible

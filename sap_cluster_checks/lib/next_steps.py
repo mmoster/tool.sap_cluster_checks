@@ -2,15 +2,12 @@
 failed, what to fix, and where to find the detailed guides."""
 
 import logging
-import re
 
 from ..rules.engine import CheckStatus, Severity
 from .installation import get_redhat_doc_urls
+from .run_summary import missing_essential_commands, reports_missing_packages
 
 logger = logging.getLogger(__name__)
-
-# Essential cluster commands - if these are missing, installation is needed
-ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
 
 
 def print_next_steps(check, results: dict, skip_steps: list = None):
@@ -60,20 +57,10 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
         ]
 
         # Check for essential package/command not found issues
-        essential_commands = ESSENTIAL_COMMANDS
-        packages_missing = False
-        essential_cmd_missing = False
-        for r in all_results:
-            msg = getattr(r, "message", "") or ""
-            if (
-                "pacemaker package not found" in msg.lower()
-                or "corosync package not found" in msg.lower()
-            ):
-                packages_missing = True
-            if "command '" in msg.lower() and "not found" in msg.lower():
-                match = re.search(r"command '(\w+)'", msg.lower())
-                if match and match.group(1) in essential_commands:
-                    essential_cmd_missing = True
+        # (M1.4: the shared definition in run_summary - this was one of
+        # four drifted copies, and its "command '" sniff was dead)
+        packages_missing = any(reports_missing_packages(r) for r in all_results)
+        essential_cmd_missing = any(missing_essential_commands(r) for r in all_results)
 
         # Check for "cluster not running" scenario - many errors, packages installed
         errors = [r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.ERROR]

@@ -27,8 +27,8 @@ class TestPreflightProbeCaching:
 
     def test_same_node_and_command_probed_once(self, monkeypatch):
         engine, calls = self._engine_with_counting_exec(monkeypatch)
-        ok1, _ = engine._check_command_available("crm_mon -1", "node1", "ssh")
-        ok2, _ = engine._check_command_available("crm_mon -1 -r", "node1", "ssh")
+        ok1, _, _m1 = engine._check_command_available("crm_mon -1", "node1", "ssh")
+        ok2, _, _m2 = engine._check_command_available("crm_mon -1 -r", "node1", "ssh")
         # different flags, same primary command crm_mon -> same probe
         assert ok1 is True and ok2 is True
         assert len([c for c in calls if "command -v crm_mon" in c]) == 1, (
