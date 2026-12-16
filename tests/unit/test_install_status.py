@@ -350,7 +350,8 @@ class TestLiveProbeTruthfulness:
 
         from sap_cluster_checks.lib import install_status as mod
 
-        source = inspect.getsource(mod.InstallStatusMixin._check_install_status_uncached)
+        # M2: the probe moved into _probe_cluster
+        source = inspect.getsource(mod.InstallStatusMixin._probe_cluster)
         # getsource returns the raw file text: the shell escapes appear
         # verbatim
         assert 'grep -c \'^enabled\')\\" = \\"2\\" ]' in source, (
@@ -427,7 +428,7 @@ class TestLiveProbeTruthfulness:
 
         from sap_cluster_checks.lib import install_status as mod
 
-        source = inspect.getsource(mod.InstallStatusMixin._check_install_status_uncached)
+        source = inspect.getsource(mod.InstallStatusMixin._probe_packages)
         m = re.search(r"Overall Status: \(([^)]*)\)", source)
         assert m, "the status clause must enumerate its accepted statuses"
         for good in ("Overall Status: Current", "Overall Status: Invalid"):

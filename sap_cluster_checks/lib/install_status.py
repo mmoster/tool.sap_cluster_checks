@@ -293,97 +293,10 @@ class InstallStatusMixin:
                     logger.debug("proc/mounts hana-install parse failed: %s", e)
         return status
 
-    def _execute_check_cmd(self, cmd: str, node: str, method: str, user: str = None) -> tuple:
-        """Execute a command on a node and return (success, output).
-
-        All execution is delegated to the executor: SSH as argv lists,
-        local commands (tool-authored, from the installation data)
-        through the documented local-shell exception.
-        """
-        try:
-            if method == "ssh":
-                ssh_user = user or "root"
-                logger.debug("Executing: ssh %s@%s %s", ssh_user, node, cmd)
-                # executor.run_ssh passes the command verbatim as a single
-                # argv element (no quote escaping) and prefixes 'sudo ' for
-                # non-root users
-                success, output = executor.run_ssh(node, cmd, user=ssh_user, timeout=30)
-                logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
-                return success, output.strip()
-            if method == "local":
-                logger.debug("Executing locally: %s", cmd)
-                success, output = executor.run_local_shell(cmd, timeout=30)
-                logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
-                return success, output.strip()
-            # B8: an empty output, never a message - callers treat any
-            # truthy output as command output and would parse it
-            logger.debug("unsupported probe method %r on %s", method, node)
-            return False, ""
-        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-            logger.debug("probe via %s on %s failed: %s", method, node, e)
-            return False, ""
-
-    def check_install_status(self, node: str = None, method: str = "ssh", user: str = None) -> dict:
-        """Check installation status on a node (cached per run).
-
-        P2 (review round 2): the full ~15-command probe chain runs once
-        per (node, method, user) per run - several call sites (final
-        status, report data, next-steps, install guide) used to re-run
-        it. Callers get a deep copy so they cannot corrupt the cache;
-        ClusterHealthCheck.reset_run_state clears it (C14 wiring).
-        """
-        import copy
-
-        if not hasattr(self, "_install_status_cache"):
-            self._install_status_cache = {}
-        key = (node, method, user)
-        if key in self._install_status_cache:
-            return copy.deepcopy(self._install_status_cache[key])
-
-        status = self._check_install_status_uncached(node, method, user)
-        self._install_status_cache[key] = copy.deepcopy(status)
-        return status
-
-    def _check_install_status_uncached(
-        self, node: str = None, method: str = "ssh", user: str = None
-    ) -> dict:
-        """
-        Check installation status on a node.
-        Returns dict with status of each installation step.
-        """
-        status = make_status_dict(node, method)
-
-        if not node and not self.access_config:
-            return status
-
-        # Use first accessible node if not specified
-        if not node and self.access_config:
-            for n, info in self.access_config.nodes.items():
-                if info.get("preferred_method"):
-                    node = n
-                    method = info.get("preferred_method", "ssh")
-                    user = info.get("ssh_user", "root")
-                    break
-
-        if not node:
-            return status
-
-        status["node"] = node
-
-        # For sosreport mode, use the sosreport-specific method
-        if method == "sosreport" and self.access_config:
-            node_info = self.access_config.nodes.get(node, {})
-            sosreport_path = node_info.get("sosreport_path")
-            if sosreport_path:
-                return self.check_install_status_sosreport(node, sosreport_path)
-            # B8: no sosreport for this node (saved-config round trip,
-            # mixed cluster). The live probe chain cannot answer for
-            # method 'sosreport'; the tri-state status stays
-            # undeterminable instead of reporting every package missing
-            # (which advised reinstalling a healthy cluster).
-            logger.debug("install status: method 'sosreport' without a sosreport for %s", node)
-            return status
-
+    def _probe_packages(self, status: dict, node: str, method: str, user: str) -> None:
+        """Packages, subscription/repos and version probes.
+        Verbatim from _check_install_status_uncached (M2, five-pillar
+        review)."""
         # Check packages FIRST (if installed, subscription/repos don't matter)
         # Note: rpm -q returns exit code 1 if ANY package is missing, but still outputs info
         # SAP resource agent packages (any one is OK):
@@ -483,6 +396,9 @@ class InstallStatusMixin:
             if not status["repos_enabled"]:
                 status["missing_repos"] = ["highavailability", "sap-solutions"]
 
+    def _probe_services(self, status: dict, node: str, method: str, user: str) -> None:
+        """Firewall, hacluster, pcsd and node-authentication probes.
+        Verbatim from _check_install_status_uncached."""
         # Check firewall configuration
         success, output = self._execute_check_cmd(
             "firewall-cmd --list-services 2>/dev/null | grep -q high-availability && echo 'configured' || "
@@ -528,6 +444,9 @@ class InstallStatusMixin:
         except (ValueError, AttributeError):
             status["nodes_authenticated"] = False
 
+    def _probe_cluster(self, status: dict, node: str, method: str, user: str) -> None:
+        """Cluster configuration, services, node states, STONITH and
+        HANA probes. Verbatim from _check_install_status_uncached."""
         # Check if corosync.conf exists (cluster was set up)
         success, output = self._execute_check_cmd(
             "test -f /etc/corosync/corosync.conf && echo 'exists'", node, method, user
@@ -651,5 +570,101 @@ class InstallStatusMixin:
             "pcs resource status 2>/dev/null | grep -i saphana", node, method, user
         )
         status["hana_resources"] = success and "SAPHana" in output
+
+    def _execute_check_cmd(self, cmd: str, node: str, method: str, user: str = None) -> tuple:
+        """Execute a command on a node and return (success, output).
+
+        All execution is delegated to the executor: SSH as argv lists,
+        local commands (tool-authored, from the installation data)
+        through the documented local-shell exception.
+        """
+        try:
+            if method == "ssh":
+                ssh_user = user or "root"
+                logger.debug("Executing: ssh %s@%s %s", ssh_user, node, cmd)
+                # executor.run_ssh passes the command verbatim as a single
+                # argv element (no quote escaping) and prefixes 'sudo ' for
+                # non-root users
+                success, output = executor.run_ssh(node, cmd, user=ssh_user, timeout=30)
+                logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
+                return success, output.strip()
+            if method == "local":
+                logger.debug("Executing locally: %s", cmd)
+                success, output = executor.run_local_shell(cmd, timeout=30)
+                logger.debug("Success: %s, Output: %s...", success, output.strip()[:50])
+                return success, output.strip()
+            # B8: an empty output, never a message - callers treat any
+            # truthy output as command output and would parse it
+            logger.debug("unsupported probe method %r on %s", method, node)
+            return False, ""
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            logger.debug("probe via %s on %s failed: %s", method, node, e)
+            return False, ""
+
+    def check_install_status(self, node: str = None, method: str = "ssh", user: str = None) -> dict:
+        """Check installation status on a node (cached per run).
+
+        P2 (review round 2): the full ~15-command probe chain runs once
+        per (node, method, user) per run - several call sites (final
+        status, report data, next-steps, install guide) used to re-run
+        it. Callers get a deep copy so they cannot corrupt the cache;
+        ClusterHealthCheck.reset_run_state clears it (C14 wiring).
+        """
+        import copy
+
+        if not hasattr(self, "_install_status_cache"):
+            self._install_status_cache = {}
+        key = (node, method, user)
+        if key in self._install_status_cache:
+            return copy.deepcopy(self._install_status_cache[key])
+
+        status = self._check_install_status_uncached(node, method, user)
+        self._install_status_cache[key] = copy.deepcopy(status)
+        return status
+
+    def _check_install_status_uncached(
+        self, node: str = None, method: str = "ssh", user: str = None
+    ) -> dict:
+        """
+        Check installation status on a node.
+        Returns dict with status of each installation step.
+        """
+        status = make_status_dict(node, method)
+
+        if not node and not self.access_config:
+            return status
+
+        # Use first accessible node if not specified
+        if not node and self.access_config:
+            for n, info in self.access_config.nodes.items():
+                if info.get("preferred_method"):
+                    node = n
+                    method = info.get("preferred_method", "ssh")
+                    user = info.get("ssh_user", "root")
+                    break
+
+        if not node:
+            return status
+
+        status["node"] = node
+
+        # For sosreport mode, use the sosreport-specific method
+        if method == "sosreport" and self.access_config:
+            node_info = self.access_config.nodes.get(node, {})
+            sosreport_path = node_info.get("sosreport_path")
+            if sosreport_path:
+                return self.check_install_status_sosreport(node, sosreport_path)
+            # B8: no sosreport for this node (saved-config round trip,
+            # mixed cluster). The live probe chain cannot answer for
+            # method 'sosreport'; the tri-state status stays
+            # undeterminable instead of reporting every package missing
+            # (which advised reinstalling a healthy cluster).
+            logger.debug("install status: method 'sosreport' without a sosreport for %s", node)
+            return status
+
+        # Per-domain probes (M2): each fills its status keys
+        self._probe_packages(status, node, method, user)
+        self._probe_services(status, node, method, user)
+        self._probe_cluster(status, node, method, user)
 
         return status
