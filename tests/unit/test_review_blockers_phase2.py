@@ -282,3 +282,41 @@ class TestB7InteractiveGuard:
         except (IndexError, EOFError) as e:
             pytest.fail(f"prompt crashed on empty input: {e}")
         assert result is None
+
+
+class TestM1OneTruth:
+    def test_engine_summary_is_the_shared_definition(self):
+        """M1.1: get_summary delegates - no fifth 'failed' definition."""
+        import inspect
+
+        from sap_cluster_checks.rules import engine as engine_mod
+
+        src = inspect.getsource(engine_mod.RulesEngine.get_summary)
+        assert "summarize_check_results" in src
+        assert "is_warning_finding_severity" not in src
+
+    def test_cli_report_summary_uses_the_shared_definition(self):
+        import inspect
+
+        from sap_cluster_checks import cli
+
+        src = inspect.getsource(cli.ClusterHealthCheck._build_cluster_report_data)
+        assert "summarize_check_results" in src
+        assert "r.status == CheckStatus.FAILED" not in src
+
+    def test_try_rule_and_loader_share_the_mapping(self):
+        """M1.6: one rule_definition_from_yaml; try_rule keeps requiring
+        the core fields."""
+        import yaml
+        from pathlib import Path
+
+        from sap_cluster_checks.lib.try_rule import rule_from_yaml
+
+        data = yaml.safe_load(
+            Path("sap_cluster_checks/rules/health_checks/CHK_REPLICATION_MODE.yaml").read_text()
+        )
+        rule = rule_from_yaml(data)
+        assert rule.hana_nodes_only is not None  # loader fields exist now
+        assert rule.enabled is True
+        with pytest.raises(KeyError):
+            rule_from_yaml({"check_id": "X"})

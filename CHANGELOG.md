@@ -39,6 +39,13 @@
   sosreport. The extraction timeout message includes the reason now.
 - B7: the interactive 'i' choice with zero inventory and zero hosts
   files degrades to a message instead of an IndexError crash.
+- One shared "failed" definition everywhere (M1.1): the engine
+  summary and the report-data summary now delegate to
+  run_summary.summarize_check_results instead of keeping near-copies
+  (the report-data copy counted warning findings as failures and
+  missed FAILED+INFO).
+- One shared YAML-to-RuleDefinition mapping (M1.6) for the loader and
+  --try-rule.
 - B11: the end-of-run message no longer contradicts the printed
   summary: a warnings-only run prints "No failed checks, but N warning
   finding(s)" instead of "Some health checks FAILED" next to

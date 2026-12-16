@@ -21,6 +21,7 @@ from typing import List
 import yaml
 
 from ..rules.engine import CheckResult, CheckStatus, RuleDefinition, RulesEngine, Severity
+from ..rules.loader import rule_definition_from_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = REPO_ROOT / "schema" / "rule.schema.json"
@@ -29,16 +30,20 @@ FIXTURES_DIR = REPO_ROOT / "tests" / "rules" / "fixtures"
 
 def rule_from_yaml(data: dict) -> RuleDefinition:
     """A RuleDefinition from parsed rule YAML (same fields as the loader)."""
-    return RuleDefinition(
-        check_id=data["check_id"],
-        severity=data["severity"],
-        description=data["description"],
-        optional=data.get("optional", False),
-        source_definitions=data["source_definitions"],
-        parser=data["parser"],
-        validation_logic=data["validation_logic"],
-        raw_yaml=data,
-    )
+    # The core fields are REQUIRED here (a broken file must exit 2,
+    # not silently get the loader's defaults); the mapping itself is
+    # the loader's (M1.6: one definition, no field drift)
+    for key in (
+        "check_id",
+        "severity",
+        "description",
+        "source_definitions",
+        "parser",
+        "validation_logic",
+    ):
+        if not data.get(key):
+            raise KeyError(key)
+    return rule_definition_from_yaml(data)
 
 
 def run_rule_on_text(rule: RuleDefinition, text: str, engine: RulesEngine = None) -> CheckResult:

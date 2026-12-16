@@ -16,6 +16,29 @@ from .models import RuleDefinition
 logger = logging.getLogger(__name__)
 
 
+def rule_definition_from_yaml(data: dict, default_check_id: str = None) -> RuleDefinition:
+    """THE YAML -> RuleDefinition mapping (five-pillar M1.6): the loader
+    and sap-hc --try-rule used to keep two hand-written copies - the
+    try_rule one mapped only 8 of these fields, drifting on the next
+    added field."""
+    return RuleDefinition(
+        check_id=data.get("check_id", default_check_id),
+        version=data.get("version"),
+        severity=data.get("severity", "WARNING"),
+        description=data.get("description", ""),
+        enabled=data.get("enabled", True),
+        optional=data.get("optional", False),
+        hana_nodes_only=data.get("hana_nodes_only", False),
+        skip_standby=data.get("skip_standby", False),
+        source_definitions=data.get("source_definitions", {}),
+        parser=data.get("parser", {}),
+        validation_logic=data.get("validation_logic", {}),
+        topology_filter=data.get("topology_filter"),
+        workload_filter=data.get("workload_filter"),
+        raw_yaml=data,
+    )
+
+
 class RulesLoadingMixin:
     """Loads CHK_*.yaml rule files into RuleDefinition objects."""
 
@@ -39,22 +62,7 @@ class RulesLoadingMixin:
                     logger.info("Skip %s (disabled)", rule_file.name)
                     continue
 
-                rule = RuleDefinition(
-                    check_id=data.get("check_id", rule_file.stem),
-                    version=data.get("version"),
-                    severity=data.get("severity", "WARNING"),
-                    description=data.get("description", ""),
-                    enabled=data.get("enabled", True),
-                    optional=data.get("optional", False),
-                    hana_nodes_only=data.get("hana_nodes_only", False),
-                    skip_standby=data.get("skip_standby", False),
-                    source_definitions=data.get("source_definitions", {}),
-                    parser=data.get("parser", {}),
-                    validation_logic=data.get("validation_logic", {}),
-                    topology_filter=data.get("topology_filter"),
-                    workload_filter=data.get("workload_filter"),
-                    raw_yaml=data,
-                )
+                rule = rule_definition_from_yaml(data, default_check_id=rule_file.stem)
                 self.rules.append(rule)
                 logger.info("Load %s: %s", rule.check_id, rule.description)
 

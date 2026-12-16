@@ -57,7 +57,7 @@ from .access.config_display import show_config, delete_config, export_ansible_va
 from .access.sosreport_ops import fetch_sosreports, create_and_fetch_sosreports
 from .rules.dispatch import CheckDispatch
 from .rules.handlers.detection import cluster_type_from_clone_max
-from .rules.engine import RulesEngine, CheckStatus, Severity, get_rhel_major
+from .rules.engine import RulesEngine, get_rhel_major
 from .lib import (
     print_guide,
     print_steps,
@@ -366,32 +366,14 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             for r in self.check_results
         ]
 
-        # Compute summary if not provided
+        # Compute summary if not provided - THE shared definition
+        # (five-pillar M1.1): this inline copy counted raw FAILED (so a
+        # warning finding was both a failure here and a warning in the
+        # console summary) and missed FAILED+INFO warnings.
         if summary is None:
-            total = len(self.check_results)
-            passed = sum(1 for r in self.check_results if r.status == CheckStatus.PASSED)
-            failed = sum(1 for r in self.check_results if r.status == CheckStatus.FAILED)
-            skipped = sum(1 for r in self.check_results if r.status == CheckStatus.SKIPPED)
-            errors = sum(1 for r in self.check_results if r.status == CheckStatus.ERROR)
-            critical_failures = [
-                r
-                for r in self.check_results
-                if r.status == CheckStatus.FAILED and r.severity == Severity.CRITICAL
-            ]
-            warnings = [
-                r
-                for r in self.check_results
-                if r.status == CheckStatus.FAILED and r.severity == Severity.WARNING
-            ]
-            summary = {
-                "total": total,
-                "passed": passed,
-                "failed": failed,
-                "skipped": skipped,
-                "errors": errors,
-                "critical_count": len(critical_failures),
-                "warning_count": len(warnings),
-            }
+            from .lib.run_summary import summarize_check_results
+
+            summary = summarize_check_results(self.check_results)
 
         # Get installation status
         install_status = None

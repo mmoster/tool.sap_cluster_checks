@@ -200,42 +200,16 @@ class RulesEngine(
     def get_summary(self) -> Dict[str, Any]:
         """Summarize check results into counts and failure lists.
 
-        'failed' shares the report's ONE definition (review round 2,
-        C28): a FAILED status with WARNING or INFO severity is a
-        warning finding, not a failure - the executive summary used
-        to count every FAILED and contradicted the report's own
-        Failed Checks section.
+        THE shared definition (review round 2, C28; five-pillar M1.1):
+        delegates to lib.run_summary.summarize_check_results - the ONE
+        'failed' used by the console summary, the exit code, the drift
+        comparison and the PDF report. The near-copy that lived here
+        was the fifth definition and had already drifted against the
+        exit path.
         """
-        from ..lib.cluster_report import is_warning_finding_severity
+        from ..lib.run_summary import summarize_check_results
 
-        total = len(self.results)
-        passed = sum(1 for r in self.results if r.status == CheckStatus.PASSED)
-        failed = sum(
-            1
-            for r in self.results
-            if r.status == CheckStatus.FAILED and not is_warning_finding_severity(r.severity)
-        )
-        skipped = sum(1 for r in self.results if r.status == CheckStatus.SKIPPED)
-        errors = sum(1 for r in self.results if r.status == CheckStatus.ERROR)
-        critical_failures = [
-            r
-            for r in self.results
-            if r.status == CheckStatus.FAILED and r.severity == Severity.CRITICAL
-        ]
-        warnings = [
-            r
-            for r in self.results
-            if r.status == CheckStatus.FAILED and r.severity in (Severity.WARNING, Severity.INFO)
-        ]
-        return {
-            "total": total,
-            "passed": passed,
-            "failed": failed,
-            "skipped": skipped,
-            "errors": errors,
-            "critical_failures": critical_failures,
-            "warnings": warnings,
-        }
+        return summarize_check_results(self.results)
 
     def get_data_source_info(self) -> Dict[str, Any]:
         """Get summary of data sources used for checks.
