@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- M1.3: the SOSreport cluster-config path kept its own pcs_config text
+  parser next to ConfigExtractor, and the VIP classifications had
+  drifted: a resource named rsc_vip_<SID>_<INST>_primary (the real
+  primary VIP name) produced no virtual_ip at all in the SOSreport
+  path. One parser (ConfigExtractor, C30 rules) now; positional
+  "second VIP is secondary" is gone.
+- M1.4: "which essential commands are missing" existed as four prose
+  sniffers - all four looked for "command 'X' not found", which never
+  matched the actual message text, so the branch was dead. The engine
+  now records details["missing_commands"] on the skipped result and
+  run_summary/next_steps/--suggest share one definition (structured
+  first, prose only as fallback for old recordings). The
+  needs-install path for missing essential commands works again.
+- M1.5: the install guides kept two copies of the command snippets and
+  they had drifted: promoted-max=1 and the symmetrical=false order
+  constraint existed only in the dynamic guide. One canonical block
+  (lib/guide_blocks.py) is printed by both entry points now.
+
 ## v3.7.0 (2026-12-16)
 
 Minor release: the eleven blockers of the five-pillar review

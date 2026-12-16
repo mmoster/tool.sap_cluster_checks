@@ -5,6 +5,7 @@ Mixin class providing the dynamic installation guide that shows
 only the steps still needed based on current installation status.
 """
 
+from .guide_blocks import SAPHANA_RESOURCES, STONITH_OPTION_B
 from .installation import print_suggestions
 
 
@@ -333,16 +334,7 @@ STEP {step_num}: CONFIGURE STONITH/FENCING (one node only)
   # Verify fencing
   pcs stonith status
 
-  OPTION B: Test/Dev cluster - Disable STONITH (NOT for production!)
-  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  # Disable STONITH for non-production/test clusters only
-  sudo pcs property set stonith-enabled=false
-
-  # Verify STONITH is disabled
-  pcs property show stonith-enabled
-
-  # To re-enable STONITH later (before going to production):
-  sudo pcs property set stonith-enabled=true
+{STONITH_OPTION_B}
 """)
             step_num += 1
 
@@ -350,34 +342,7 @@ STEP {step_num}: CONFIGURE STONITH/FENCING (one node only)
             print(f"""
 STEP {step_num}: CONFIGURE SAP HANA RESOURCES (one node only)
 ---------------------------------------------------------------
-  # Ensure HANA System Replication is configured first!
-  # Run as <sid>adm: hdbnsutil -sr_state
-
-  # Create SAPHanaTopology resource
-  pcs resource create SAPHanaTopology_<SID>_<INST> SAPHanaTopology \\
-      SID=<SID> InstanceNumber=<INST> \\
-      op start timeout=600 op stop timeout=300 op monitor interval=10 timeout=600 \\
-      clone clone-max=2 clone-node-max=1 interleave=true
-
-  # Create SAPHana resource
-  pcs resource create SAPHana_<SID>_<INST> SAPHana \\
-      SID=<SID> InstanceNumber=<INST> \\
-      PREFER_SITE_TAKEOVER=true DUPLICATE_PRIMARY_TIMEOUT=7200 AUTOMATED_REGISTER=true \\
-      op start timeout=3600 op stop timeout=3600 \\
-      op monitor interval=61 role=Unpromoted timeout=700 \\
-      op monitor interval=59 role=Promoted timeout=700 \\
-      op promote timeout=3600 op demote timeout=3600 \\
-      promotable meta notify=true clone-max=2 clone-node-max=1 interleave=true
-
-  # Create virtual IP
-  pcs resource create vip_<SID>_<INST> IPaddr2 ip=<VIP> cidr_netmask=24 \\
-      op monitor interval=10 timeout=20
-
-  # Add constraints
-  # C40 (review round 2): modern pcs spelling and the colocation score
-  # every captured cluster uses (2000), matching the -i reference guide
-  pcs constraint colocation add vip_<SID>_<INST> with Promoted SAPHana_<SID>_<INST>-clone 2000
-  pcs constraint order SAPHanaTopology_<SID>_<INST>-clone then SAPHana_<SID>_<INST>-clone
+{SAPHANA_RESOURCES}
 """)
             step_num += 1
 

@@ -7,6 +7,8 @@ This module contains functions for displaying:
 - Troubleshooting suggestions
 """
 
+from .guide_blocks import SAPHANA_RESOURCES, STONITH_OPTION_B
+
 
 def get_redhat_doc_urls(rhel_major: int = 9) -> dict:
     """Return Red Hat documentation URLs for the given RHEL major version.
@@ -639,7 +641,7 @@ DOCUMENTATION
         + urls["sap_solutions"]
         + """
 """,
-        "install": """
+        "install": f"""
 ===============================================================================
                     INSTALLATION GUIDE - SAP HANA HA Cluster
 ===============================================================================
@@ -761,16 +763,7 @@ STEP 6: CONFIGURE STONITH/FENCING (one node only)
   pcs stonith status
   pcs property show stonith-enabled
 
-  OPTION B: Test/Dev cluster - Disable STONITH (NOT for production!)
-  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  # Disable STONITH for non-production/test clusters only
-  sudo pcs property set stonith-enabled=false
-
-  # Verify STONITH is disabled
-  pcs property show stonith-enabled
-
-  # To re-enable STONITH later (before going to production):
-  sudo pcs property set stonith-enabled=true
+{STONITH_OPTION_B}
 
 ===============================================================================
 STEP 7: CLUSTER PROPERTIES (one node only)
@@ -892,45 +885,8 @@ STEP 11: DISABLE HANA AUTOSTART (both nodes)
 STEP 12: CREATE CLUSTER RESOURCES (one node only)
 ===============================================================================
 
-  # Variables (adjust for your environment)
-  SID=<SID>          # e.g., HDB
-  INST=<INST_NO>     # e.g., 00
+{SAPHANA_RESOURCES}
 
-  # 1. Create SAPHanaTopology clone resource
-  pcs resource create SAPHanaTopology_${SID}_${INST} SAPHanaTopology \\
-      SID=${SID} InstanceNumber=${INST} \\
-      op start timeout=600 \\
-      op stop timeout=300 \\
-      op monitor interval=10 timeout=600 \\
-      clone clone-max=2 clone-node-max=1 interleave=true
-
-  # 2. Create SAPHana promotable resource
-  pcs resource create SAPHana_${SID}_${INST} SAPHana \\
-      SID=${SID} InstanceNumber=${INST} \\
-      PREFER_SITE_TAKEOVER=true \\
-      DUPLICATE_PRIMARY_TIMEOUT=7200 \\
-      AUTOMATED_REGISTER=true \\
-      op start timeout=3600 \\
-      op stop timeout=3600 \\
-      op monitor interval=61 role=Unpromoted timeout=700 \\
-      op monitor interval=59 role=Promoted timeout=700 \\
-      op promote timeout=3600 \\
-      op demote timeout=3600 \\
-      promotable promoted-max=1 clone-max=2 clone-node-max=1 interleave=true notify=true
-
-  # 3. Create Virtual IP resource
-  pcs resource create vip_${SID}_${INST} IPaddr2 \\
-      ip=<VIRTUAL_IP> cidr_netmask=<NETMASK> \\
-      op monitor interval=10 timeout=20
-
-  # 4. Create constraints
-  pcs constraint order SAPHanaTopology_${SID}_${INST}-clone \\
-      then SAPHana_${SID}_${INST}-clone symmetrical=false
-
-  pcs constraint colocation add vip_${SID}_${INST} \\
-      with Promoted SAPHana_${SID}_${INST}-clone 2000
-
-===============================================================================
 STEP 13: VERIFY CLUSTER (one node only)
 ===============================================================================
 

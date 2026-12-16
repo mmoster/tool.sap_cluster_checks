@@ -297,9 +297,10 @@ class TestClusterSetupPcsSyntax:
     def test_guide_uses_modern_role_spelling(self):
         import inspect
 
-        from sap_cluster_checks.lib import install_guide
+        from sap_cluster_checks.lib import guide_blocks, install_guide
 
-        source = inspect.getsource(install_guide)
+        # M1.5: the command text lives in guide_blocks now
+        source = inspect.getsource(guide_blocks) + inspect.getsource(install_guide)
         assert "role=Slave" not in source, (
             "pacemaker/pcs spells the states Unpromoted/Promoted since "
             "RHEL 8; Slave/Master are the removed legacy spellings"
@@ -311,9 +312,9 @@ class TestClusterSetupPcsSyntax:
     def test_guide_colocation_score_matches_reference_and_reality(self):
         import inspect
 
-        from sap_cluster_checks.lib import install_guide
+        from sap_cluster_checks.lib import guide_blocks
 
-        source = inspect.getsource(install_guide)
+        source = inspect.getsource(guide_blocks)
         assert "with Promoted SAPHana_<SID>_<INST>-clone 2000" in source, (
             "every captured cluster colocation uses score 2000; the "
             "guide's 4000 was unsupported by any real configuration"
