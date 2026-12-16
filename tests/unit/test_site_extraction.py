@@ -32,3 +32,21 @@ class TestExtractSiteNames:
     def test_empty(self):
         assert extract_site_names("") == []
         assert extract_site_names("   ") == []
+
+
+class TestSiteNameFilterShape:
+    """Nice-to-have (external audit 2026-12-16): the old length cap
+    (<= 20 chars) dropped legitimate long site names; key=value
+    attribute tokens are filtered explicitly instead."""
+
+    def test_long_site_name_is_kept(self):
+        assert extract_site_names("Datacenter-Frankfurt-North-01 DC2") == [
+            "Datacenter-Frankfurt-North-01",
+            "DC2",
+        ]
+
+    def test_key_value_attribute_tokens_are_filtered(self):
+        assert extract_site_names("srmode=sync DC1", sid="S4D") == ["DC1"]
+
+    def test_value_prefix_still_extracts(self):
+        assert extract_site_names("site=value=DC1", sid="S4D") == ["DC1"]

@@ -147,7 +147,7 @@ class HanaStatusMixin:
             if success and output and output.strip():
                 self._hana_db_status["sr_source"] = "hdbnsutil -sr_state"
                 self._hana_db_status["sr_info"] = output.strip()
-                topology = self._parse_sr_topology(output)
+                topology = parse_sr_topology(output)
                 if topology:
                     self._hana_db_status["sr_topology"] = topology
                     print(f"  [OK] SR topology retrieved from {node_name}")
@@ -155,10 +155,6 @@ class HanaStatusMixin:
                 self._debug_print(f"Could not parse SR topology from {node_name}")
             else:
                 self._debug_print(f"hdbnsutil query failed on {node_name}")
-
-    def _parse_sr_topology(self, output: str) -> dict:
-        """Parse hdbnsutil -sr_state output (delegates to the pure function)."""
-        return parse_sr_topology(output)
 
     def _add_maintenance_sr_result(self, node_name: str):
         """Add a CHK_HANA_SR_STATUS check result for maintenance (not-managed) scenarios."""

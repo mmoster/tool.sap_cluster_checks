@@ -24,7 +24,10 @@ severity: WARNING
 source_definitions:
   live_cmd: crm_mon -1
 validation_logic:
-  expectations: []
+  expectations:
+    - key: quorate
+      operator: exists
+      message: no quorum
 """
 
 
@@ -147,3 +150,38 @@ class TestPriorResultHelpers:
             )
         ]
         assert engine._detect_hadr_arch_type() == ArchType.ANGI
+
+
+class TestEmptyExpectationsGuard:
+    """Nice-to-have (external audit 2026-12-16): an empty expectations
+    list passes vacuously - every case 'holds' without verifying
+    anything. Such rules are skipped at load time; detection and
+    custom_check rules are exempt."""
+
+    def test_empty_expectations_is_skipped_with_warning(self, tmp_path, caplog):
+        rules_dir = tmp_path / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "CHK_VACUOUS.yaml").write_text(
+            VALID_RULE.replace(
+                "expectations:\n    - key: quorate\n      operator: exists\n      message: no quorum\n",
+                "expectations: []\n",
+            )
+        )
+        engine = RulesEngine(rules_path=rules_dir)
+        with caplog.at_level("WARNING", logger="sap_cluster_checks.rules.loader"):
+            engine.load_rules()
+        assert engine.rules == []
+        assert "empty expectations" in caplog.text
+
+    def test_detection_rule_without_expectations_loads(self, tmp_path):
+        rules_dir = tmp_path / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "CHK_DETECT.yaml").write_text(
+            VALID_RULE.replace("CHK_TEST_ONE", "CHK_DETECT").replace(
+                "expectations:\n    - key: quorate\n      operator: exists\n      message: no quorum\n",
+                "type: detection\n",
+            )
+        )
+        engine = RulesEngine(rules_path=rules_dir)
+        engine.load_rules()
+        assert [r.check_id for r in engine.rules] == ["CHK_DETECT"]

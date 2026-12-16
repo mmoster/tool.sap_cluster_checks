@@ -78,7 +78,10 @@ class TestSystemctlAndStonith:
         assert status["cluster_configured"] is True
         assert status["cluster_nodes"] == ["hana-03"]
         assert status["standby_nodes"] == ["hana-04"]
-        assert status["cluster_online"] is False, "a standby node is not 'all online'"
+        assert status["cluster_online"] is True, (
+            "a standby node runs pacemaker and counts as online "
+            "(external audit 2026-12-16); only offline breaks it"
+        )
         assert status["stonith_enabled"] is False
         assert status["stonith_configured"] is False
         assert status["stonith_disabled"] is True

@@ -49,6 +49,82 @@ def _safe_label(value: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "", value or "")
 
 
+def _sos_report_options(cluster_name) -> str:
+    """ONE 'sos report' options string (F20, external audit 2026-12-16:
+    the two collect workflows each built their own - one copy had the
+    empty-label fix, the other ran 'sos report None', finding F7's
+    direct cost). An unsanitizable cluster name labels 'unknown'
+    instead of dropping the label, so the two entry points behave
+    identically."""
+    label = _safe_label(cluster_name or "") or "unknown"
+    return (
+        f"--batch --all-logs --label={label} -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
+    )
+
+
+def _probe_ssh(hostname: str, cmd: str, ssh_user: str, timeout: int = 15) -> tuple:
+    """Run one SSH probe. A raised error is a failed probe, logged (F20:
+    the hand-rolled probe closures had drifted in timeout, error logging
+    and return shape)."""
+    try:
+        return executor.run_ssh(hostname, cmd, user=ssh_user, timeout=timeout)
+    except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+        logger.debug("ssh probe to %s raised: %s", hostname, e)
+        return (False, str(e))
+
+
+def _run_sos_report(hostname: str, sos_options: str, ssh_user: str) -> tuple:
+    """Run 'sos report' on one node and extract the generated archive
+    path (F20: was a near-verbatim copy in both collect workflows).
+    Returns (hostname, success, path_or_None, message); the message
+    keeps the TAIL of a failing sos output (M3: the reason comes last).
+    """
+    try:
+        success, output = executor.run_ssh(
+            hostname,
+            f"sos report {sos_options}",
+            user=ssh_user,
+            timeout=600,  # 10 minutes timeout
+            extra_options=["-o", "ServerAliveInterval=30"],
+        )
+        if success:
+            for line in output.split("\n"):
+                if f"{REMOTE_SOS_DIR}/sosreport-" in line and (
+                    ".tar.xz" in line or ".tar.gz" in line
+                ):
+                    match = re.search(rf"({REMOTE_SOS_DIR}/sosreport-[^\s]+\.tar\.[xg]z)", line)
+                    if match:
+                        return (hostname, True, match.group(1), f"Created: {match.group(1)}")
+            return (hostname, True, None, "SOSreport created successfully")
+        error_msg = output.strip() or "Unknown error"
+        return (hostname, False, None, f"Failed: ...{error_msg[-200:]}")
+    except Exception as e:  # noqa: BLE001 - error boundary, mirrors the call sites
+        return (hostname, False, None, f"Error: {str(e)}")
+
+
+def _fetch_archive(hostname: str, remote_path: str, local_dir: Path, ssh_user: str) -> tuple:
+    """Download one sosreport via SCP (F20: was a verbatim copy in both
+    collect workflows). Returns (hostname, local_path_or_None, message);
+    a failing SCP keeps its full reason (M3)."""
+    try:
+        local_path = local_dir / os.path.basename(remote_path)
+        if local_path.exists():
+            return (hostname, str(local_path), "Already exists (skipped)")
+        success, output = executor.run_scp(
+            hostname,
+            remote_path,
+            str(local_path),
+            user=ssh_user,
+            timeout=300,  # 5 minutes for large files
+        )
+        if success:
+            size_mb = local_path.stat().st_size / (1024 * 1024)
+            return (hostname, str(local_path), f"Downloaded ({size_mb:.1f} MB)")
+        return (hostname, None, f"SCP failed: {output.strip()}")
+    except Exception as e:  # noqa: BLE001 - error boundary, mirrors the call sites
+        return (hostname, None, f"Error: {str(e)}")
+
+
 def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
     """
     Check which nodes have SOSreports available in REMOTE_SOS_DIR.
@@ -67,20 +143,13 @@ def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
 
     def check_node(hostname: str) -> tuple:
         """Check if a node has a sosreport."""
-        try:
-            success, output = executor.run_ssh(
-                hostname,
-                f"ls -t {REMOTE_SOS_DIR}/sosreport-*.tar.xz {REMOTE_SOS_DIR}/sosreport-*.tar.gz 2>/dev/null | head -1",
-                user=ssh_user,
-                timeout=30,
-            )
-
-            if success and output.strip():
-                return (hostname, output.strip())
-            return (hostname, None)
-        except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
-            logger.debug("ssh probe to %s failed: %s", hostname, e)
-            return (hostname, None)
+        success, output = _probe_ssh(
+            hostname,
+            f"ls -t {REMOTE_SOS_DIR}/sosreport-*.tar.xz {REMOTE_SOS_DIR}/sosreport-*.tar.gz 2>/dev/null | head -1",
+            ssh_user,
+            timeout=30,
+        )
+        return (hostname, output.strip() if success and output.strip() else None)
 
     results = {}
     with ThreadPoolExecutor(max_workers=min(len(nodes), 5)) as pool:
@@ -121,13 +190,10 @@ def create_sosreports(
     # Default: include cluster-relevant plugins
     # Note: ha_cluster plugin doesn't exist on RHEL 9, using only widely available plugins
     if sos_options is None:
-        base_options = "--batch --all-logs -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
-        # F7 (external audit 2026-12-16): a cluster name that sanitizes to
-        # "" (e.g. "###") used to leave sos_options as None, running
-        # 'sos report None' on every node. The sibling copy
-        # create_and_fetch_sosreports already had the 'or "unknown"' fix.
-        safe_label = _safe_label(cluster_name) if cluster_name else ""
-        sos_options = f"{base_options} --label={safe_label}" if safe_label else base_options
+        # F7/F20 (external audit 2026-12-16): ONE options builder - this
+        # hand copy ran 'sos report None' for a cluster name that
+        # sanitizes to empty (the sibling copy had the fix).
+        sos_options = _sos_report_options(cluster_name)
 
     print(f"\n{'=' * 60}")
     print(" Creating SOSreports on cluster nodes")
@@ -140,44 +206,16 @@ def create_sosreports(
     print("  This may take several minutes per node...")
     print()
 
-    def create_on_node(hostname: str) -> tuple:
-        """Run sos report on a single node."""
-        try:
-            # Run sos report remotely
-            success, output = executor.run_ssh(
-                hostname,
-                f"sos report {sos_options}",
-                user=ssh_user,
-                timeout=600,  # 10 minutes timeout
-                extra_options=["-o", "ServerAliveInterval=30"],
-            )
-
-            if success:
-                # Extract the generated filename from output
-                for line in output.split("\n"):
-                    if f"{REMOTE_SOS_DIR}/sosreport-" in line and (
-                        ".tar.xz" in line or ".tar.gz" in line
-                    ):
-                        match = re.search(rf"({REMOTE_SOS_DIR}/sosreport-[^\s]+\.tar\.[xg]z)", line)
-                        if match:
-                            return (hostname, True, f"Created: {match.group(1)}")
-                return (hostname, True, "SOSreport created successfully")
-            # M3: sos prints progress noise first and the actual error
-            # LAST - the head cut hid exactly the reason
-            error_msg = output.strip() or "Unknown error"
-            return (hostname, False, f"Failed: ...{error_msg[-200:]}")
-
-        except Exception as e:
-            return (hostname, False, f"Error: {str(e)}")
-
     results = {}
     # Run sequentially to avoid overloading nodes (sosreport is resource-intensive)
     # But use ThreadPoolExecutor for consistent interface
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {pool.submit(create_on_node, node): node for node in nodes}
+        futures = {
+            pool.submit(_run_sos_report, node, sos_options, ssh_user): node for node in nodes
+        }
 
         for future in as_completed(futures):
-            hostname, success, message = future.result()
+            hostname, success, _path, message = future.result()
             results[hostname] = (success, message)
             status = "\u2713" if success else "\u2717"
             print(f"  [{hostname}] {status} {message}")
@@ -613,12 +651,8 @@ def create_and_fetch_sosreports(
 
     def check_node_ssh(hostname: str) -> tuple:
         """Check SSH access to a node."""
-        try:
-            success, output = executor.run_ssh(hostname, "echo ok", user=ssh_user, timeout=15)
-            return (hostname, success and "ok" in output)
-        except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
-            logger.debug("ssh probe to %s raised: %s", hostname, e)
-            return (hostname, False)
+        success, output = _probe_ssh(hostname, "echo ok", ssh_user)
+        return (hostname, success and "ok" in output)
 
     with ThreadPoolExecutor(max_workers=min(len(cluster_nodes), 5)) as pool:
         futures = {pool.submit(check_node_ssh, node): node for node in cluster_nodes}
@@ -697,51 +731,24 @@ def create_and_fetch_sosreports(
     # compromised node interpolate a payload into a root remote shell
     # on every cluster node).
     # Note: Using only widely available plugins (ha_cluster doesn't exist on RHEL 9)
-    label = _safe_label(cluster_name) or "unknown"
-    sos_options = (
-        f"--batch --all-logs --label={label} -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
-    )
-
-    def create_on_node(hostname: str) -> tuple:
-        """Run sos report on a single node."""
-        try:
-            success, output = executor.run_ssh(
-                hostname,
-                f"sos report {sos_options}",
-                user=ssh_user,
-                timeout=600,  # 10 minutes timeout
-                extra_options=["-o", "ServerAliveInterval=30"],
-            )
-
-            if success:
-                # Extract the generated filename from output
-                for line in output.split("\n"):
-                    if f"{REMOTE_SOS_DIR}/sosreport-" in line and (
-                        ".tar.xz" in line or ".tar.gz" in line
-                    ):
-                        match = re.search(rf"({REMOTE_SOS_DIR}/sosreport-[^\s]+\.tar\.[xg]z)", line)
-                        if match:
-                            return (hostname, True, match.group(1))
-                return (hostname, True, "Created successfully (path unknown)")
-            # M3: sos prints progress noise first and the actual error
-            # LAST - the head cut hid exactly the reason
-            error_msg = output.strip() or "Unknown error"
-            return (hostname, False, f"Failed: ...{error_msg[-200:]}")
-
-        except Exception as e:
-            return (hostname, False, f"Error: {str(e)}")
+    # F20 (external audit 2026-12-16): the ONE options builder, shared
+    # with create_sosreports (this used to be a drifting hand copy).
+    sos_options = _sos_report_options(cluster_name)
 
     created_reports = {}
     # Run in parallel with limited workers (sosreport is resource-intensive)
     with ThreadPoolExecutor(max_workers=min(len(reachable_nodes), 3)) as pool:
-        futures = {pool.submit(create_on_node, node): node for node in reachable_nodes}
+        futures = {
+            pool.submit(_run_sos_report, node, sos_options, ssh_user): node
+            for node in reachable_nodes
+        }
 
         for future in as_completed(futures):
-            hostname, success, result = future.result()
+            hostname, success, path, message = future.result()
             status = "\u2713" if success else "\u2717"
-            print(f"  [{hostname}] {status} {result}")
-            if success and result.startswith(REMOTE_SOS_DIR + "/"):
-                created_reports[hostname] = result
+            print(f"  [{hostname}] {status} {message}")
+            if success and path:
+                created_reports[hostname] = path
 
     print()
 
@@ -769,38 +776,12 @@ def create_and_fetch_sosreports(
 
     downloaded_files = []
 
-    def fetch_from_node(hostname: str, remote_path: str) -> tuple:
-        """Download sosreport from a single node."""
-        try:
-            filename = os.path.basename(remote_path)
-            local_path = sos_dir / filename
-
-            # Check if already downloaded
-            if local_path.exists():
-                return (hostname, str(local_path), "Already exists (skipped)")
-
-            # Download via SCP
-            success, output = executor.run_scp(
-                hostname,
-                remote_path,
-                str(local_path),
-                user=ssh_user,
-                timeout=300,  # 5 minutes for large files
-            )
-
-            if success:
-                size_mb = local_path.stat().st_size / (1024 * 1024)
-                return (hostname, str(local_path), f"Downloaded ({size_mb:.1f} MB)")
-            # same truncation class as the SSH probe: the reason is the
-            # diagnostic, 'No such file or directory' paths included
-            return (hostname, None, f"SCP failed: {output.strip()}")
-
-        except Exception as e:
-            return (hostname, None, f"Error: {str(e)}")
-
+    # F20 (external audit 2026-12-16): ONE download helper, shared with
+    # fetch_sosreports (this used to be a verbatim copy)
     with ThreadPoolExecutor(max_workers=min(len(created_reports), 5)) as pool:
         futures = {
-            pool.submit(fetch_from_node, node, path): node for node, path in created_reports.items()
+            pool.submit(_fetch_archive, node, path, sos_dir, ssh_user): node
+            for node, path in created_reports.items()
         }
 
         for future in as_completed(futures):
@@ -1012,38 +993,13 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
 
     downloaded_files = []
 
-    def fetch_from_node(hostname: str, remote_path: str) -> tuple:
-        """Download sosreport from a single node using known path."""
-        try:
-            filename = os.path.basename(remote_path)
-            local_path = sos_dir / filename
-
-            # Check if already downloaded
-            if local_path.exists():
-                return (hostname, str(local_path), "Already exists (skipped)")
-
-            # Download via SCP
-            success, output = executor.run_scp(
-                hostname,
-                remote_path,
-                str(local_path),
-                user=ssh_user,
-                timeout=300,  # 5 minutes for large files
-            )
-
-            if success:
-                # Get file size
-                size_mb = local_path.stat().st_size / (1024 * 1024)
-                return (hostname, str(local_path), f"Downloaded ({size_mb:.1f} MB)")
-            return (hostname, None, f"SCP failed: {output.strip()}")
-
-        except Exception as e:
-            return (hostname, None, f"Error: {str(e)}")
-
+    # F20 (external audit 2026-12-16): ONE download helper, shared with
+    # create_and_fetch_sosreports (this used to be a verbatim copy)
     # Fetch from nodes with sosreports in parallel (using known paths)
     with ThreadPoolExecutor(max_workers=min(len(nodes_with_sos), 5)) as pool:
         futures = {
-            pool.submit(fetch_from_node, node, existing[node]): node for node in nodes_with_sos
+            pool.submit(_fetch_archive, node, existing[node], sos_dir, ssh_user): node
+            for node in nodes_with_sos
         }
 
         for future in as_completed(futures):

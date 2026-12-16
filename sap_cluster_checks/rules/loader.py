@@ -76,6 +76,22 @@ class RulesLoadingMixin:
                         ", ".join(s.value for s in Severity),
                     )
                     continue
+                # Nice-to-have (external audit 2026-12-16): an empty
+                # expectations list passes vacuously - every case 'holds'
+                # without verifying anything. Detection rules and
+                # custom_check handlers compute their verdict themselves
+                # and are exempt (all three such rules are today).
+                if (
+                    not rule.validation_logic.get("expectations")
+                    and rule.validation_logic.get("type") != "detection"
+                    and not rule.validation_logic.get("custom_check")
+                ):
+                    logger.warning(
+                        "Skip %s: empty expectations (add expectations or mark "
+                        "type: detection / custom_check)",
+                        rule_file.name,
+                    )
+                    continue
                 self.rules.append(rule)
                 logger.info("Load %s: %s", rule.check_id, rule.description)
 

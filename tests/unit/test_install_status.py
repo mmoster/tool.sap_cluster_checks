@@ -23,9 +23,10 @@ def _parse_node_status(output):
                     n.strip() for n in match.group(1).split() if n.strip() and ":" not in n
                 ]
     status["cluster_online"] = (
-        bool(status["cluster_nodes"])
-        and not status["standby_nodes"]
-        and not status["offline_nodes"]
+        # Nice-to-have (external audit 2026-12-16): a standby node runs
+        # pacemaker and counts as online; only offline nodes break
+        # 'all nodes online'
+        bool(status["cluster_nodes"] or status["standby_nodes"]) and not status["offline_nodes"]
     )
     return status
 
@@ -43,14 +44,18 @@ class TestNodeStatusParsing:
     def test_standby_node_bracket_format(self):
         output = "Pacemaker Nodes:\n Online: [ node1 node2 ]\n Standby: [ node3 ]\n"
         result = _parse_node_status(output)
-        assert result["cluster_online"] is False
+        assert result["cluster_online"] is True, (
+            "a standby node runs pacemaker and counts as online "
+            "(external audit: requiring zero standby nodes made a healthy "
+            "cluster show '[--] All nodes online')"
+        )
         assert result["cluster_nodes"] == ["node1", "node2"]
         assert result["standby_nodes"] == ["node3"]
 
     def test_standby_node_space_format(self):
         output = "Pacemaker Nodes:\n Online: node1 node2 node3\n Standby: node4 node5\n"
         result = _parse_node_status(output)
-        assert result["cluster_online"] is False
+        assert result["cluster_online"] is True
         assert result["cluster_nodes"] == ["node1", "node2", "node3"]
         assert result["standby_nodes"] == ["node4", "node5"]
 

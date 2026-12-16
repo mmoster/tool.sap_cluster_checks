@@ -313,8 +313,9 @@ class ScopesMixin:
             }
 
             # Build detailed message about differences
-            missing_packages = []  # Package exists on some nodes but not others
-            version_diffs = []  # Same package, different versions
+            # Nice-to-have (external audit 2026-12-16): the missing_packages
+            # and version_diffs accumulators were never read - dead weight;
+            # the mismatch classification below carries all the data.
             critical_mismatches = []  # Non-SAP-HANA package mismatches (always report)
             sap_hana_mismatches = []  # SAP HANA package mismatches (may be expected on majority maker)
 
@@ -326,24 +327,18 @@ class ScopesMixin:
 
                 if expected is None and actual is not None:
                     # Package only on this node (extra package)
-                    msg = f"{key}: only on {m['node']} ({actual})"
-                    missing_packages.append(msg)
                     if is_sap_hana_pkg:
                         sap_hana_mismatches.append(m)
                     else:
                         critical_mismatches.append(m)
                 elif expected is not None and actual is None:
                     # Package missing on this node
-                    msg = f"{key}: missing on {m['node']} (reference: {expected})"
-                    missing_packages.append(msg)
                     if is_sap_hana_pkg:
                         sap_hana_mismatches.append(m)
                     else:
                         critical_mismatches.append(m)
                 elif expected != actual:
                     # Different versions
-                    msg = f"{key}: {m['node']} has {actual} (reference: {expected})"
-                    version_diffs.append(msg)
                     if is_sap_hana_pkg:
                         sap_hana_mismatches.append(m)
                     else:

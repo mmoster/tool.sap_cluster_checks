@@ -211,11 +211,13 @@ class InstallStatusMixin:
                 if node_offline:
                     status["offline_nodes"] = node_offline
 
-                status["cluster_online"] = (
-                    bool(status.get("cluster_nodes"))
-                    and not status.get("standby_nodes")
-                    and not status.get("offline_nodes")
-                )
+                status["cluster_online"] = bool(
+                    status.get("cluster_nodes") or status.get("standby_nodes")
+                ) and not status.get("offline_nodes")
+                # Nice-to-have (external audit 2026-12-16): a standby node
+                # is online for installation purposes - requiring zero
+                # standby nodes made a healthy cluster show '[--] All
+                # nodes online' and suppressed the stonith suggestions
 
                 # Check STONITH - property and device status
                 if (
@@ -524,10 +526,11 @@ class InstallStatusMixin:
                             n.strip() for n in match.group(1).split() if n.strip() and ":" not in n
                         ]
             status["cluster_online"] = (
-                bool(status["cluster_nodes"])
-                and not status["standby_nodes"]
+                bool(status["cluster_nodes"] or status["standby_nodes"])
                 and not status["offline_nodes"]
             )
+            # Nice-to-have (external audit 2026-12-16): standby nodes count
+            # as online here too (see the live path above)
 
         # Check STONITH enabled (default is true if not explicitly set in modern pacemaker)
         success, output = self._execute_check_cmd(

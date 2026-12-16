@@ -84,7 +84,9 @@ class SosreportMixin:
         # Find the file (supports glob patterns)
         if "*" in sos_cmd_file or "?" in sos_cmd_file:
             pattern = str(node_sos / sos_cmd_file)
-            matches = glob_module.glob(pattern)
+            # Nice-to-have (external audit 2026-12-16): sorted for a
+            # deterministic pick between archive snapshots
+            matches = sorted(glob_module.glob(pattern))
             if not matches:
                 return False, f"No files matching pattern: {pattern}"
             file_path = matches[0]
@@ -125,7 +127,10 @@ class SosreportMixin:
         if "*" in sos_path or "?" in sos_path:
             # Use glob to find matching files
             pattern = str(node_sos / sos_path)
-            matches = glob_module.glob(pattern)
+            # Nice-to-have (external audit 2026-12-16): sorted for a
+            # deterministic pick - glob order is filesystem-dependent and
+            # decided nondeterministically between archive snapshots
+            matches = sorted(glob_module.glob(pattern))
             if matches:
                 # Use first matching file
                 try:

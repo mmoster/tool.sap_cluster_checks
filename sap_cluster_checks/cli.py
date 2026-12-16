@@ -77,7 +77,6 @@ logger = logging.getLogger(__name__)
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
 DEFAULT_OUTPUT_DIR = Path.cwd() / "results"
-ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
 
 
 class GateRegistry:

@@ -959,7 +959,10 @@ def test_create_sosreports_cluster_name_sanitizing_to_empty_uses_base_options(
     assert result["hana-03"][0] is True
     assert "None" not in captured["hana-03"], "'sos report None' must never run"
     assert "sos report --batch --all-logs" in captured["hana-03"]
-    assert "--label" not in captured["hana-03"]
+    assert "--label=unknown" in captured["hana-03"], (
+        "F20: both entry points share ONE options builder - an "
+        "unsanitizable cluster name labels 'unknown'"
+    )
 
 
 def test_fetch_sosreports_empty_config_degrades_not_crashes(tmp_path, capsys):

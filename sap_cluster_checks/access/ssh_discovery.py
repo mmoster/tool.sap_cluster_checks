@@ -65,7 +65,10 @@ def extract_site_names(sites_output: str, sid: str = "") -> List[str]:
         ]:
             if "value=" in s:
                 s = s.split("value=")[-1].strip()
-            if s and len(s) <= 20 and not s.isdigit():
+            # Nice-to-have (external audit 2026-12-16): key=value attribute
+            # tokens and numeric scores are not site names; the old LENGTH
+            # cap (<= 20) also dropped legitimate long site names
+            if s and "=" not in s and not s.isdigit():
                 sites.append(s)
     return list(dict.fromkeys(sites))
 

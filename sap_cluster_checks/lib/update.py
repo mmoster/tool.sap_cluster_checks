@@ -15,6 +15,7 @@ be regenerated), and verifies the new version from outside this
 process.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -107,6 +108,15 @@ def _reinstall(repo) -> bool:
 def run_update(target: str = "release", assume_yes: bool = False) -> int:
     """Entry point for --update. Returns the process exit code."""
     repo = _repo_root()
+
+    # Nice-to-have (external audit 2026-12-16): the reinstall runs pip
+    # build hooks from the fetched tree and converts wheel installs to
+    # editable ones - as root that deserves an explicit warning (the
+    # project's own S6 posture checks root everywhere else)
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        print("[WARNING] Running --update as root: the reinstall executes pip")
+        print("          build hooks from the fetched tree with root privileges.")
+        print("          Prefer a non-root user; cluster access never needs root locally.")
 
     if _git(["rev-parse", "--git-dir"], repo).returncode != 0:
         print("This installation is not a git deployment - nothing to fast-forward.")

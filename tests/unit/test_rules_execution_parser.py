@@ -438,3 +438,48 @@ class TestHanaResourceTypeDetection:
         assert result["saphana_resource"] is None
         assert result["saphana_controller"] is None
         assert result["saphana_topology"] is None
+
+
+class TestFindAllGroupRespected:
+    """Nice-to-have (external audit 2026-12-16): find_all ignored the
+    pattern's group: setting - the first-non-empty fallback only worked
+    because group 1 came first in every pattern so far."""
+
+    def test_find_all_with_explicit_group_two(self):
+        output = "Node dc2hana1 (3): standby\nNode dc2hana2 (4): online\n"
+        config = {
+            "type": "regex",
+            "multiline": True,
+            "search_patterns": [
+                {
+                    "name": "states",
+                    "regex": r"Node\s+(\S+)[^:]*:\s*(standby|online)",
+                    "group": 2,
+                    "find_all": True,
+                },
+            ],
+        }
+        result = _parse(output, config)
+        assert result["states"] == "standby, online", (
+            "group: 2 must select the state, not the node names "
+            "(group 1) the old first-non-empty fallback returned"
+        )
+
+    def test_find_all_group_zero_keeps_first_non_empty(self):
+        """group: 0 (default) keeps the established fallback for
+        alternation patterns."""
+        output = "a: x\nb: y\n"
+        config = {
+            "type": "regex",
+            "multiline": True,
+            "search_patterns": [
+                {
+                    "name": "vals",
+                    "regex": r"(?:a|b):\s*(\w+)",
+                    "group": 0,
+                    "find_all": True,
+                },
+            ],
+        }
+        result = _parse(output, config)
+        assert result["vals"] == "x, y"

@@ -175,10 +175,23 @@ class ExecutionMixin:
                         # group from each match (handles alternation patterns)
                         if isinstance(matches[0], tuple):
                             values = []
-                            for m in matches:
-                                val = next((g for g in m if g), None)
-                                if val:
-                                    values.append(val)
+                            # Nice-to-have (external audit 2026-12-16):
+                            # respect the pattern's group: setting - it was
+                            # silently ignored, working only because group 1
+                            # came first in every pattern so far. A match
+                            # whose declared group is empty (alternation)
+                            # still falls back to first-non-empty, keeping
+                            # the established behavior.
+                            if isinstance(group, int) and 1 <= group <= len(matches[0]):
+                                for m in matches:
+                                    val = m[group - 1] or next((g for g in m if g), None)
+                                    if val:
+                                        values.append(val)
+                            else:
+                                for m in matches:
+                                    val = next((g for g in m if g), None)
+                                    if val:
+                                        values.append(val)
                         else:
                             values = [m for m in matches if m]
                         # Deduplicate while preserving order: the same value
