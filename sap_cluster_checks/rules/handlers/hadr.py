@@ -24,6 +24,23 @@ from ..models import CheckResult, CheckStatus, RuleDefinition, Severity, get_rhe
 logger = logging.getLogger(__name__)
 
 
+def _glob_concat(directory, patterns: list, label: str) -> str:
+    """Concatenate the contents of all captured files matching the
+    sos_extras glob patterns, sorted, read failures debug-logged.
+    THE shared reader (M1.12, five-pillar review): five hand-synced
+    copies existed in the HADR reconstruction."""
+    import glob as glob_module
+
+    content = ""
+    for pattern in patterns:
+        for match in sorted(glob_module.glob(str(directory / pattern))):
+            try:
+                content += Path(match).read_text(encoding="utf-8")
+            except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+                logger.debug("%s reconstruction read failed: %s", label, e)
+    return content
+
+
 def handle_hadr(engine, rule, parsed, node, output):
     """Registry adapter: hadr validation needs the raw output."""
     return engine._validate_hadr_hooks(rule, parsed, node, output)
@@ -197,8 +214,6 @@ class HadrMixin:
 
         File naming convention: sos_extras replaces '/' with '.' and spaces with '_'.
         """
-        import glob as glob_module
-
         node_sos = self._resolve_node_sosreport_dir(node)
         if not node_sos:
             return None
@@ -212,66 +227,35 @@ class HadrMixin:
         # === GLOBAL_INI ===
         # cat /hana/shared/*/global/hdb/custom/config/global.ini
         # cat /usr/sap/*/SYS/global/hdb/custom/config/global.ini
-        global_ini_content = ""
-        for pattern in ["cat_*global.ini*"]:
-            matches = glob_module.glob(str(extras_dir / pattern))
-            for m in sorted(matches):
-                try:
-                    global_ini_content += Path(m).read_text(encoding="utf-8")
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("global.ini reconstruction read failed: %s", e)
+        global_ini_content = _glob_concat(extras_dir, ["cat_*global.ini*"], "global.ini")
         sections.append("=== GLOBAL_INI ===")
         sections.append(global_ini_content)
 
         # === SUDOERS ===
         # cat /etc/sudoers.d/20-saphana /etc/sudoers.d/*sap* /etc/sudoers.d/*hana*
-        sudoers_content = ""
-        for pattern in ["cat_*sudoers*"]:
-            matches = glob_module.glob(str(extras_dir / pattern))
-            for m in sorted(matches):
-                try:
-                    sudoers_content += Path(m).read_text(encoding="utf-8")
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("sudoers reconstruction read failed: %s", e)
+        sudoers_content = _glob_concat(extras_dir, ["cat_*sudoers*"], "sudoers")
         sections.append("=== SUDOERS ===")
         sections.append(sudoers_content)
 
         # === PROVIDER_FILES ===
         # ls /usr/share/sap-hana-ha/HanaSR.py /usr/share/SAPHanaSR/SAPHanaSR.py
-        provider_content = ""
-        for pattern in ["ls_*sap-hana-ha*", "ls_*SAPHanaSR*"]:
-            matches = glob_module.glob(str(extras_dir / pattern))
-            for m in sorted(matches):
-                try:
-                    provider_content += Path(m).read_text(encoding="utf-8")
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("provider file reconstruction read failed: %s", e)
+        provider_content = _glob_concat(
+            extras_dir, ["ls_*sap-hana-ha*", "ls_*SAPHanaSR*"], "provider file"
+        )
         sections.append("=== PROVIDER_FILES ===")
         sections.append(provider_content)
 
         # === PACKAGES ===
         # rpm -q sap-hana-ha resource-agents-sap-hana ...
-        packages_content = ""
-        for pattern in ["rpm_*sap-hana*", "rpm_*resource-agents-sap-hana*"]:
-            matches = glob_module.glob(str(extras_dir / pattern))
-            for m in sorted(matches):
-                try:
-                    packages_content += Path(m).read_text(encoding="utf-8")
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("packages reconstruction read failed: %s", e)
+        packages_content = _glob_concat(
+            extras_dir, ["rpm_*sap-hana*", "rpm_*resource-agents-sap-hana*"], "packages"
+        )
         sections.append("=== PACKAGES ===")
         sections.append(packages_content)
 
         # === RHEL ===
         # cat /etc/redhat-release
-        rhel_content = ""
-        for pattern in ["cat_*redhat-release*"]:
-            matches = glob_module.glob(str(extras_dir / pattern))
-            for m in sorted(matches):
-                try:
-                    rhel_content += Path(m).read_text(encoding="utf-8")
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("redhat-release reconstruction read failed: %s", e)
+        rhel_content = _glob_concat(extras_dir, ["cat_*redhat-release*"], "redhat-release")
         sections.append("=== RHEL ===")
         sections.append(rhel_content)
 
