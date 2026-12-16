@@ -108,9 +108,17 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
     elif operator == "not_in":
         passed = actual not in expected if isinstance(expected, list) else actual != expected
     elif operator == "contains":
-        passed = expected in actual if actual is not None else False
+        # M5: the schema permits a scalar value here; that must fail
+        # the expectation visibly, not raise TypeError in the worker
+        if not isinstance(expected, str):
+            passed = False
+        else:
+            passed = expected in actual if actual is not None else False
     elif operator == "regex":
-        passed = bool(re.search(expected, actual)) if actual is not None else False
+        if not isinstance(expected, str):
+            passed = False
+        else:
+            passed = bool(re.search(expected, actual)) if actual is not None else False
     elif operator == "gt":
         try:
             passed = float(actual) > float(expected)

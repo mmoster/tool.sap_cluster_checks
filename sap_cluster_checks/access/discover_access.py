@@ -376,8 +376,21 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                             hw = collect_via_ssh(_run)
                             if hw:
                                 live_hw[hostname] = hw
-                        if live_hw and cluster_name in self.config.clusters:
-                            self.config.clusters[cluster_name]["node_hardware"] = live_hw
+                        if live_hw:
+                            # Open question 1 (five-pillar review), confirmed:
+                            # this used to store ALL live hardware under the
+                            # FIRST cluster's entry while nodes span every
+                            # cluster in --all mode - mis-attribution. Each
+                            # cluster gets its own members' hardware.
+                            for cname, cinfo in self.config.clusters.items():
+                                members = set(cinfo.get("nodes", []) or [])
+                                if isinstance(members, dict):
+                                    members = set(members)
+                                hw_for_cluster = {
+                                    h: hw for h, hw in live_hw.items() if h in members
+                                }
+                                if hw_for_cluster:
+                                    cinfo["node_hardware"] = hw_for_cluster
 
                     self.config.sosreport_directory = self.sosreport_dir
                     self.config.discovery_complete = True

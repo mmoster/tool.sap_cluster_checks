@@ -231,7 +231,7 @@ VERSION & UPDATE CHECK
   - Passive check: on interactive (TTY) startup, the tool compares its
     local git HEAD with the remote and prints
     "[INFO] A newer version is available (N commit(s) behind)"
-  - Updates are manual - when you see the notice, run 'git pull'
+  - Updates are manual - when you see the notice, run 'sap-hc --update'
     yourself; the tool never updates or restarts itself
   - Skipped when running as root (the fetch would be a network call
     from a privileged process the user never asked for)

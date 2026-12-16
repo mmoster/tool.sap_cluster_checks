@@ -160,7 +160,7 @@
               "group": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "Capture group index returned as the value. 0 = whole match. Default 1 is applied by the engine only when the pattern has capture groups; keep it explicit."
+                "description": "Capture group index returned as the value. 0 = whole match. Default 0 (whole match) when omitted; keep it explicit."
               },
               "find_all": {
                 "type": "boolean",
@@ -176,7 +176,7 @@
       "additionalProperties": false,
       "required": ["scope"],      "properties": {
         "scope": {
-          "enum": ["cluster", "node", "per_node", "all_nodes_equal"],
+          "enum": ["cluster", "node", "per_node", "any_node", "all_nodes_equal"],
           "description": "Aggregation scope: cluster (one passing node represents the cluster), node/per_node (every node evaluated, per_node is the enforced variant), all_nodes_equal (compared across nodes via compare_keys)."
         },
         "type": {

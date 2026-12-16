@@ -78,9 +78,10 @@ class TestDocDrift:
         source = inspect.getsource(installation)
         assert "Auto-restart: If updated, restarts" not in source, (
             "there is no update restart: the code prints a notice and "
-            "the user runs 'git pull' themselves"
+            "the user runs the upgrade themselves"
         )
         assert "Prompt auto-skips after 20 seconds" not in source
-        assert "To update, run: git pull" in source or "git pull" in source, (
-            "the documented path is the manual one that exists"
-        )
+        # M5 (five-pillar review): the guide used to say 'git pull' while
+        # the real notice says 'sap-hc --update'
+        assert "sap-hc --update" in source
+        assert "run 'git pull'" not in source

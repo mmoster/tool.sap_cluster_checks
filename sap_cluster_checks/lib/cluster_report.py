@@ -6,7 +6,7 @@ needed for generating consistent reports, regardless of data source
 (SSH live, SOSreport, local execution).
 
 Usage:
-    from lib.cluster_report import ClusterReportData
+    from sap_cluster_checks.lib.cluster_report import ClusterReportData
 
     # Build report data from health check
     report_data = ClusterReportData(

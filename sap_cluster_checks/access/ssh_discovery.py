@@ -208,7 +208,16 @@ class SSHDiscoveryMixin:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith("#"):
-                        hosts.append(line.split()[0])  # Take first column
+                        candidate = line.split()[0]  # Take first column
+                        # S4/M5: a hosts-file entry must pass the same
+                        # plausibility filter as every other hostname
+                        # source before it becomes a config key
+                        from ..executor import valid_hostname
+
+                        if valid_hostname(candidate):
+                            hosts.append(candidate)
+                        else:
+                            logger.warning("hosts file: implausible hostname %r skipped", candidate)
             print(f"Found {len(hosts)} hosts")
             self.config.hosts_file = self.hosts_file
         return hosts

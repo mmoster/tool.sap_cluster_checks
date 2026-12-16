@@ -427,6 +427,18 @@ class SOSReportDiscoveryMixin:
                     nodes = name_matches
                 elif ring_matches:
                     nodes = ring_matches
+                # S4/M5: corosync.conf comes from an untrusted sosreport;
+                # node names become config keys and must pass the same
+                # plausibility filter as the twin parser in ssh_discovery
+                from ..executor import valid_hostname
+
+                rejected = [n for n in nodes if not valid_hostname(n)]
+                if rejected:
+                    logger.warning(
+                        "sosreport corosync.conf: implausible node names excluded: %r",
+                        rejected,
+                    )
+                nodes = [n for n in nodes if valid_hostname(n)]
             except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
                 logger.debug("corosync.conf node parse failed: %s", e)
         return nodes

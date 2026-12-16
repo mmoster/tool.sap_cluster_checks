@@ -20,6 +20,7 @@ import re
 import tempfile
 from datetime import datetime
 import logging
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -241,7 +242,9 @@ def run_menu_loop(ctx) -> int:
                     # Ensure .pdf extension
                     if not custom_name.lower().endswith(".pdf"):
                         custom_name += ".pdf"
-                    pdf_file = ctx.health_check.config_dir / custom_name
+                    # M5: clamp to the file name - "../../x.pdf" used to
+                    # escape config_dir
+                    pdf_file = ctx.health_check.config_dir / Path(custom_name).name
                 else:
                     pdf_file = _default_pdf_path(ctx)
 

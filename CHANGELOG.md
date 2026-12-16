@@ -39,6 +39,18 @@
   sosreport. The extraction timeout message includes the reason now.
 - B7: the interactive 'i' choice with zero inventory and zero hosts
   files degrades to a message instead of an IndexError crash.
+- Schema/docs/validation drift (M5): any_node added to the scope enum
+  (it was implemented and documented but rejected by validation); the
+  "group" default description corrected (0, not 1); an unknown severity
+  (e.g. WARNNIG) is skipped with a warning at load time instead of a
+  KeyError in a worker thread; contains/regex with a scalar value fail
+  the expectation instead of raising; hosts-file entries and sosreport
+  corosync node names pass the hostname plausibility filter; the custom
+  PDF name is clamped into the config directory; the update notice in
+  the install guide says sap-hc --update (the command that exists).
+- Open question 1 confirmed and fixed: in --all mode, live hardware
+  from nodes of all clusters was stored under the FIRST cluster's
+  entry; each cluster now gets its own members' hardware.
 - One shared "failed" definition everywhere (M1.1): the engine
   summary and the report-data summary now delegate to
   run_summary.summarize_check_results instead of keeping near-copies

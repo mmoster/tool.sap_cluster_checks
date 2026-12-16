@@ -63,6 +63,19 @@ class RulesLoadingMixin:
                     continue
 
                 rule = rule_definition_from_yaml(data, default_check_id=rule_file.stem)
+
+                # M5: an unknown severity used to pass load and surface
+                # as an anonymous KeyError inside the worker thread
+                from .models import Severity
+
+                if rule.severity not in [s.value for s in Severity]:
+                    logger.warning(
+                        "Skip %s: unknown severity %r (valid: %s)",
+                        rule_file.name,
+                        rule.severity,
+                        ", ".join(s.value for s in Severity),
+                    )
+                    continue
                 self.rules.append(rule)
                 logger.info("Load %s: %s", rule.check_id, rule.description)
 
