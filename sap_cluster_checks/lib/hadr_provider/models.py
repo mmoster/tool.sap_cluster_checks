@@ -47,6 +47,12 @@ class SudoersEntry:
     description: str  # Human-readable description
     example_line: str  # Exact expected line (with {sid} placeholder)
     is_optional: bool = False
+    # F3 (external audit 2026-12-16): a second pattern that must ALSO
+    # match somewhere in the sudoers for the entry to count. Used by the
+    # Cmnd_Alias forms, which cannot name the sidadm on their own line:
+    # an alias definition without a sidadm grant is not a permission.
+    # Direct sidadm grant forms satisfy this with their own line.
+    also_requires: Optional[str] = None
 
 
 @dataclass

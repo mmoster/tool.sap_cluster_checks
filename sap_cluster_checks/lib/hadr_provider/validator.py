@@ -251,7 +251,16 @@ class HadrValidator:
 
         for entry in expected.sudoers_entries:
             pattern = entry.line_pattern
-            if not re.search(pattern, all_sudoers, re.IGNORECASE):
+            matched = re.search(pattern, all_sudoers, re.IGNORECASE)
+            if matched and entry.also_requires:
+                # F3 (external audit 2026-12-16): the Cmnd_Alias forms
+                # cannot name the sidadm on their own line - an alias
+                # definition without a sidadm grant line somewhere is
+                # not a permission. Direct anchored grants satisfy this
+                # requirement with their own line.
+                if not re.search(entry.also_requires, all_sudoers, re.IGNORECASE):
+                    matched = None
+            if not matched:
                 is_optional = entry.is_optional
                 # hookHelper becomes required when action_on_lost=fence
                 if "hookhelper" in entry.description.lower() and uses_fence:

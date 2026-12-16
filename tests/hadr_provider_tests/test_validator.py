@@ -513,3 +513,125 @@ class TestFindingSuggestions:
             assert f.fix_description, f"Finding '{f.what_is_wrong}' has no fix_description"
             assert f.fix_command, f"Finding '{f.what_is_wrong}' has no fix_command"
             assert f.node == "node1"
+
+
+class TestSudoersAnchoring:
+    """F3/F4 (external audit 2026-12-16): sudoers validation must anchor
+    to the sidadm and this SID's attributes. The old unanchored patterns
+    matched any user's Defaults/grant for any hana_<sid> - deleting every
+    sidadm line from the captured sudoers still validated clean
+    (always-PASS exactly on the broken configs this check exists to
+    catch), and the exact 'ALL=(ALL)' requirement CRITICIZED the valid
+    'ALL=(root)' style."""
+
+    FENCE_GLOBAL_INI = (
+        (FIXTURES / "global_ini_angi_ok.txt")
+        .read_text()
+        .replace("action_on_lost = stop", "action_on_lost = fence")
+    )
+
+    def _sudoers_findings(self, global_ini, sudoers, arch=ArchType.ANGI, rhel=9):
+        raw = _build_raw(
+            global_ini=global_ini,
+            sudoers=sudoers,
+            provider_files="/usr/share/sap-hana-ha/HanaSR.py"
+            if arch is ArchType.ANGI
+            else "/usr/share/SAPHanaSR/SAPHanaSR.py",
+        )
+        actual = parse_collected_output(raw, "node1", "S4D")
+        expected = get_expected_config(rhel, Topology.SCALE_UP, arch, "S4D")
+        findings = HadrValidator().validate(actual, expected)
+        return [f for f in findings if f.category == "sudoers"]
+
+    def test_deleting_every_sidadm_line_produces_findings(self):
+        """The audit's executed repro: with the sidadm lines gone, the
+        check must NOT validate clean - every entry reports."""
+        captured = (FIXTURES / "sudoers_angi.txt").read_text()
+        without_sidadm = "\n".join(line for line in captured.splitlines() if "s4dadm" not in line)
+        findings = self._sudoers_findings(self.FENCE_GLOBAL_INI, without_sidadm)
+        descriptions = " | ".join(f.what_is_wrong for f in findings)
+        assert "requiretty" in descriptions
+        assert "crm_attribute" in descriptions
+        assert "hookHelper" in descriptions
+        assert all(f.severity == "CRITICAL" for f in findings), (
+            "with action_on_lost=fence every sudoers entry is required"
+        )
+
+    def test_other_user_other_sid_grants_do_not_satisfy(self):
+        """A sudoers granting everything to otheradm for another SID
+        must not validate for S4D (the old always-PASS)."""
+        sudoers = "\n".join(
+            [
+                "Defaults:otheradm !requiretty",
+                "otheradm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_rh1_*",
+                "otheradm ALL=(ALL) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper",
+            ]
+        )
+        findings = self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers)
+        assert len(findings) == 3, "all three entries must report for a foreign config"
+
+    def test_alias_without_sidadm_grant_is_not_a_permission(self):
+        """Cmnd_Alias definitions alone (no sidadm grant line) must not
+        satisfy the entries - an alias without a grant is not a
+        permission."""
+        sudoers = "\n".join(
+            [
+                "Defaults!S4D_CMDS !requiretty",
+                "Cmnd_Alias S4D_CMDS = /usr/sbin/crm_attribute -n hana_s4d_*",
+                "Cmnd_Alias FENCE = /usr/bin/SAPHanaSR-hookHelper --sid=S4D --case=*",
+            ]
+        )
+        findings = self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers)
+        assert len(findings) == 3
+
+    def test_alias_with_sidadm_grant_validates(self):
+        """The alias style is legitimate when the sidadm grant line
+        references the aliases - no findings."""
+        sudoers = "\n".join(
+            [
+                "Defaults!S4D_CMDS !requiretty",
+                "Cmnd_Alias S4D_CMDS = /usr/sbin/crm_attribute -n hana_s4d_*",
+                "Cmnd_Alias FENCE = /usr/bin/SAPHanaSR-hookHelper --sid=S4D --case=*",
+                "s4dadm ALL=(ALL) NOPASSWD: S4D_CMDS, FENCE",
+            ]
+        )
+        assert self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers) == []
+
+    def test_root_runas_style_is_valid(self):
+        """F4: 'ALL=(root)' is a valid run-as style - the old exact
+        'ALL=(ALL)' pattern produced a wrong CRITICAL on it."""
+        sudoers = "\n".join(
+            [
+                "Defaults:s4dadm !requiretty",
+                "s4dadm ALL=(root) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_*",
+                "s4dadm ALL=(root) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper --sid=S4D --case=*",
+            ]
+        )
+        assert self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers) == []
+
+    def test_other_sid_attributes_do_not_satisfy(self):
+        """crm_attribute grants restricted to ANOTHER SID's attributes
+        are not a permission for this SID's hooks."""
+        sudoers = "\n".join(
+            [
+                "Defaults:s4dadm !requiretty",
+                "s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_rh1_*",
+                "s4dadm ALL=(ALL) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper",
+            ]
+        )
+        findings = self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers)
+        assert any("crm_attribute" in f.what_is_wrong for f in findings), (
+            "hana_rh1_* attributes must not satisfy the S4D crm_attribute entry"
+        )
+
+    def test_legacy_deleting_sidadm_lines_produces_findings(self):
+        """The legacy variant carries the same anchoring."""
+        captured = (FIXTURES / "sudoers_legacy.txt").read_text()
+        without_sidadm = "\n".join(line for line in captured.splitlines() if "s4dadm" not in line)
+        legacy_global_ini = self.FENCE_GLOBAL_INI.replace(
+            "/usr/share/sap-hana-ha/", "/usr/share/SAPHanaSR/"
+        ).replace("provider = HanaSR", "provider = SAPHanaSR")
+        findings = self._sudoers_findings(
+            legacy_global_ini, without_sidadm, arch=ArchType.LEGACY, rhel=8
+        )
+        assert len(findings) == 3
