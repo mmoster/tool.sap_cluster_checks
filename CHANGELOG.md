@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.8.1 (2026-12-16)
+
+Patch release: the install prompt's rerun loops inside run_all_checks
+instead of recursing (run_all_checks -> finish_run -> run_all_checks
+burned a stack frame per monitor-loop rerun). No behavior change: each
+iteration is a full run with reset state, exactly like the recursion.
+
+
 ## v3.8.0 (2026-12-16)
 
 Minor release: the one-truth consolidations, the executor/recording

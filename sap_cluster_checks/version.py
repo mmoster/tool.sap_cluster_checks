@@ -47,6 +47,7 @@ v3.8.0 completes the review: one pcs_config parser and one
 missing-command definition, the shared install-guide blocks, no
 executor bypasses with a complete SAP_HC_RECORD corpus, guide text as
 data files, the cli action table, and the E1 residue closed.
+v3.8.1 loops the install prompt's rerun instead of recursing.
 """
 
-__version__ = "3.8.0"
+__version__ = "3.8.1"
