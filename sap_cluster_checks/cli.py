@@ -145,6 +145,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         strict_mode: bool = False,
         generate_pdf: bool = False,
         force_offline: bool = False,
+        noninteractive: bool = False,
         dispatch_path: str = None,
     ):
         self.config_dir = Path(config_dir) if config_dir else DEFAULT_OUTPUT_DIR
@@ -166,6 +167,10 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self.strict_mode = strict_mode
         self.generate_pdf = generate_pdf
         self.force_offline = force_offline  # Prefer SOSreport data even when SSH works
+        # F2 (external audit 2026-12-16): --cron and other non-interactive
+        # entry points must never block on a prompt (the end-of-run
+        # install prompt consults this).
+        self.noninteractive = noninteractive
         self.majority_makers = []  # Nodes that are majority makers (Scale-Out)
         self.last_pdf_file = None  # Track last generated PDF for auto-open
         self.last_report_yaml = None  # Track the report YAML (single render source)
@@ -1545,6 +1550,7 @@ def main():
         strict_mode=args.strict,
         generate_pdf=generate_pdf,
         force_offline=args.offline,
+        noninteractive=args.cron,  # F2 (external audit): no prompt may block --cron
     )
 
     # Temp-file cleanup (E4): write_temp_hosts_file registers every temp

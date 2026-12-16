@@ -89,7 +89,13 @@ class ScopesMixin:
                 # Check if result is incomplete and we should try next node
                 if retry_key and fallback_result is None:
                     parsed = result.details.get("parsed", {}) if result.details else {}
-                    if parsed.get(retry_key):
+                    # F13 (external audit 2026-12-16): a FAILED verdict must
+                    # never be parked as a fallback that a later node's
+                    # PASSED silently replaces - only non-FAILED results
+                    # may defer to the next node. Latent today (only
+                    # CHK_CLUSTER_TYPE uses the key, always PASSED), a
+                    # loaded gun for the next rule author.
+                    if parsed.get(retry_key) and result.status != CheckStatus.FAILED:
                         fallback_result = result
                         continue  # Try next node
                 # A SKIPPED/ERROR on this node is not a cluster

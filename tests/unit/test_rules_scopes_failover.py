@@ -134,3 +134,36 @@ def test_cluster_retry_if_still_continues(monkeypatch):
     assert results[0].node == "node2 (cluster)", (
         "retry_key continuation must carry into the pass/fail verdict from the retried node"
     )
+
+
+def test_cluster_retry_if_cannot_swallow_a_failed_verdict(monkeypatch):
+    """F13 (external audit 2026-12-16): a FAILED result carrying the
+    retry marker must be RETURNED, never parked as a fallback that a
+    later node's PASSED silently replaces. Latent today (only
+    CHK_CLUSTER_TYPE uses the key and always passes) - this pin keeps
+    the next rule author from loading the gun."""
+    engine, rule = _engine_and_rule()
+    rule.validation_logic = dict(rule.validation_logic)
+    rule.validation_logic["cluster_retry_if"] = "quorate"
+
+    monkeypatch.setattr(engine, "_check_command_available", lambda *a, **kw: (True, "OK", []))
+
+    def exec_by_node(cmd, node, method, user=None):
+        # node1: the retry key is PRESENT ('partition with quorum' feeds
+        # the crm_mon grep line) AND the verdict is FAILED (the explicit
+        # 'Quorate: No' line trips not_quorate) in one result
+        if node == "node1":
+            return True, "* partition with quorum\nQuorate:   No"
+        return True, QUORUMTOOL_OUTPUT
+
+    monkeypatch.setattr(engine, "_execute_command", exec_by_node)
+    monkeypatch.setattr(engine, "_try_sosreport_fallback", lambda *a, **kw: None)
+
+    results = engine.run_check(rule, _nodes("node1", "node2"))
+
+    assert len(results) == 1
+    assert results[0].status == CheckStatus.FAILED, (
+        "a FAILED verdict with the retry marker present must be returned, "
+        "not deferred past a healthy peer"
+    )
+    assert results[0].node == "node1 (cluster)"

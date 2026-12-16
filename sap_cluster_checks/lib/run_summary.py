@@ -300,6 +300,15 @@ def _install_prompt_loop(check):
         print("    ... (more steps required)")
         print("\n  For full guide: ./sap_cluster_checks.py -i")
 
+        if getattr(check, "noninteractive", False):
+            # F2 (external audit 2026-12-16): --cron must never reach an
+            # interactive prompt. The CLI cron guard only protects the
+            # interactive STARTUP path; this end-of-run prompt used to
+            # block on stdin (hung systemd units, prompt garbage in
+            # cron mail). The "installation needed" exit contract is 2.
+            print("\n  Non-interactive mode: rerun without --cron for the installation guide.")
+            return 2
+
         print("\nOptions:")
         print("  [Enter]  Rerun health check (monitor installation progress)")
         print("  [i]      Show installation guide")
@@ -477,6 +486,23 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
                     print("  ╚═══════════════════════════════════════════════════════╝")
                     print("=" * 63)
 
+        elif m_counts["errors"]:
+            # F1 (external audit 2026-12-16): an ERROR-only run must not
+            # reach the healthy banner - SSH access revoked mid-run made
+            # every rule ERROR while the summary printed "PASSED: 0
+            # FAILED: 0 ... ERROR: N", the banner said HEALTHY and the
+            # exit code was 0. "Saw nothing" is not "healthy"; the
+            # exit-code logic below treats errors as failures (exit 1,
+            # user decision 2026-12-16: no dedicated exit code).
+            print()
+            print("=" * 63)
+            print("  CHECK RESULTS COULD NOT BE COLLECTED")
+            print("=" * 63)
+            print(f"  {m_counts['errors']} result(s) returned ERROR (collection or")
+            print("  transport failure). The cluster state was NOT verified -")
+            print("  check access to the nodes, then rerun.")
+            print("=" * 63)
+
         else:
             # All checks passed - show healthy banner
             resources_not_managed = check._hana_resource_state in (
@@ -534,7 +560,10 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
     # summary; it used to count every FAILED status, so a warnings-only
     # run printed "FAILED: 0" and still exited 1.
     counts = summarize_check_results(check.check_results) if check.check_results else None
-    has_failures = bool(counts and counts["failed"] > 0)
+    # F1 (external audit 2026-12-16): ERROR results are failures for the
+    # exit code - a run that collected nothing must not exit 0 (the cron
+    # contract). User decision 2026-12-16: exit 1, no dedicated code.
+    has_failures = bool(counts and (counts["failed"] > 0 or counts["errors"] > 0))
     has_warning_findings = bool(counts and counts["warning_count"] > 0)
     needs_install = False
     if check.check_results:
@@ -578,7 +607,16 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
                 print(f"          ({unknown_steps} step(s) could not be determined)")
             print("          Run ./sap_cluster_checks.py -i to see remaining steps.")
         elif has_failures or failed_steps:
-            print("\n[WARNING] Some health checks FAILED. Review report for details.")
+            if counts and counts["failed"] == 0 and counts["errors"] > 0 and not failed_steps:
+                # F1 (external audit 2026-12-16): ERROR-only run - the
+                # message must say what happened, not "checks FAILED"
+                # (the summary line right above printed FAILED: 0).
+                print(
+                    f"\n[ERROR] {counts['errors']} check result(s) could not be "
+                    "collected - cluster state NOT verified."
+                )
+            else:
+                print("\n[WARNING] Some health checks FAILED. Review report for details.")
         else:
             # B11: exit policy is "any finding -> 1" (pinned: maintenance
             # mode must fail scripting), but the message must not claim

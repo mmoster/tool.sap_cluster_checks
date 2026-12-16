@@ -325,6 +325,16 @@ class ExecutionMixin:
             check_cmd = f"command -v {cmd_name} >/dev/null 2>&1 && echo 'OK' || echo 'MISSING'"
             success, output = self._execute_command(check_cmd, node, method, user)
 
+            if not success:
+                # F10 (external audit 2026-12-16): a failed probe is a
+                # TRANSPORT failure (the probe itself always exits 0 -
+                # it echoes OK or MISSING). It used to fall through to
+                # "Commands not found on {node}", masking an unreachable
+                # node as a not-applicable skip (SKIPPED instead of the
+                # truthful ERROR). Uncached: transport state can change
+                # mid-run; let the real command produce the verdict.
+                return True, "probe unreachable", []
+
             if success and "OK" in output:
                 self._command_probe_cache[probe_key] = True
                 return True, f"{cmd_name} available", []
