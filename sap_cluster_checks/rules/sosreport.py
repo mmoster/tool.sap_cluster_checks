@@ -130,7 +130,17 @@ class SosreportMixin:
                 # Use first matching file
                 try:
                     with open(matches[0], "r", encoding="utf-8", errors="replace") as f:
-                        return True, f.read()
+                        content = f.read()
+                    if not content.strip():
+                        # F5 (external audit 2026-12-16): an existing-but-empty
+                        # capture is not data. The chain used to hand "" to the
+                        # parser, so every regex matched nothing and every
+                        # absence check passed vacuously - a truncated capture
+                        # reported "no failed resource actions". Fail like a
+                        # missing file; the consumer's "Data not available in
+                        # SOSreport" skip picks it up.
+                        return False, f"File is empty: {matches[0]}"
+                    return True, content
                 except Exception as e:
                     return False, str(e)
             return False, f"No files matching pattern: {pattern}"
@@ -139,7 +149,11 @@ class SosreportMixin:
         if file_path.exists():
             try:
                 with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                    return True, f.read()
+                    content = f.read()
+                if not content.strip():
+                    # F5 (external audit 2026-12-16): see the glob branch above
+                    return False, f"File is empty: {file_path}"
+                return True, content
             except Exception as e:
                 return False, str(e)
 

@@ -935,3 +935,28 @@ def test_create_and_fetch_sanitizes_remote_cluster_name(tmp_path, monkeypatch, c
     label_match = _re.search(r"--label=([A-Za-z0-9_-]+) ", cmd)
     assert label_match, cmd
     assert label_match.group(1) == "s4htouchtmppwned-by-label"
+
+
+def test_create_sosreports_cluster_name_sanitizing_to_empty_uses_base_options(
+    tmp_path, monkeypatch
+):
+    """F7 (external audit 2026-12-16): a cluster name that sanitizes to
+    "" (e.g. '###') used to leave sos_options as None and run
+    'sos report None' cluster-wide - argparse errors on every node. The
+    sibling copy create_and_fetch_sosreports already had the fix; this
+    copy missed it (the M1.10 drift cost predicted by the five-pillar
+    review)."""
+    captured = {}
+
+    def fake_ssh(host, cmd, **kwargs):
+        captured[host] = cmd
+        return True, "no archive line here"
+
+    monkeypatch.setattr(ops_mod.executor, "run_ssh", fake_ssh)
+    from sap_cluster_checks.access.sosreport_ops import create_sosreports
+
+    result = create_sosreports(["hana-03"], cluster_name="###")
+    assert result["hana-03"][0] is True
+    assert "None" not in captured["hana-03"], "'sos report None' must never run"
+    assert "sos report --batch --all-logs" in captured["hana-03"]
+    assert "--label" not in captured["hana-03"]

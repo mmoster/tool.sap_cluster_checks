@@ -122,12 +122,12 @@ def create_sosreports(
     # Note: ha_cluster plugin doesn't exist on RHEL 9, using only widely available plugins
     if sos_options is None:
         base_options = "--batch --all-logs -o pacemaker,corosync,sapnw,saphana,systemd,sos_extras"
-        if cluster_name:
-            safe_label = _safe_label(cluster_name)
-            if safe_label:
-                sos_options = f"{base_options} --label={safe_label}"
-        else:
-            sos_options = base_options
+        # F7 (external audit 2026-12-16): a cluster name that sanitizes to
+        # "" (e.g. "###") used to leave sos_options as None, running
+        # 'sos report None' on every node. The sibling copy
+        # create_and_fetch_sosreports already had the 'or "unknown"' fix.
+        safe_label = _safe_label(cluster_name) if cluster_name else ""
+        sos_options = f"{base_options} --label={safe_label}" if safe_label else base_options
 
     print(f"\n{'=' * 60}")
     print(" Creating SOSreports on cluster nodes")

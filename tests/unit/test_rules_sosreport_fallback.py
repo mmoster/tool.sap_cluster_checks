@@ -505,3 +505,59 @@ class TestFallbackProvenanceAnnotation:
 
         assert result.details == {"data_source": "sosreport-fallback"}
         assert "data from SOSreport" in result.message
+
+
+class TestF5EmptyCaptureIsNotData:
+    """F5 (external audit 2026-12-16): an existing-but-empty capture file
+    is a truncated capture, not data. The chain used to hand "" to the
+    parser, so every regex matched nothing and every absence check
+    passed vacuously - a truncated crm_mon capture reported 'no failed
+    resource actions' on a node that may be full of failures."""
+
+    def test_read_sosreport_rejects_empty_file(self, tmp_path):
+        engine, rule = _quorum_engine_and_rule()
+        sos = _sos_base_with_quorum(tmp_path)
+        capture = sos / "sos_commands" / "corosync" / "corosync-quorumtool_-s"
+        capture.write_text("   \n\n  ")
+        success, output = engine._read_sosreport(
+            "sos_commands/corosync/corosync-quorumtool_-s", "node1", str(sos)
+        )
+        assert success is False
+        assert "File is empty" in output
+
+    def test_empty_capture_skips_data_not_available(self, tmp_path):
+        """Offline mode: the empty capture must fall through to the
+        'Data not available in SOSreport' SKIPPED, not produce a
+        verdict from nothing."""
+        engine, rule = _quorum_engine_and_rule()
+        sos = _sos_base_with_quorum(tmp_path)
+        (sos / "sos_commands" / "corosync" / "corosync-quorumtool_-s").write_text("")
+
+        nodes = {"node1": {"preferred_method": "sosreport", "sosreport_path": str(sos)}}
+        results = engine.run_check(rule, nodes)
+
+        assert results[0].status == CheckStatus.SKIPPED, (
+            "an empty capture is 'data not available', never a verdict"
+        )
+        assert "Data not available in SOSreport" in results[0].message
+
+    def test_empty_capture_falls_through_to_alternates(self, tmp_path):
+        """An empty primary capture advances the chain - a usable
+        alternate still wins."""
+        engine, rule = _quorum_engine_and_rule()
+        sos = _sos_base_with_quorum(tmp_path)
+        (sos / "sos_commands" / "corosync" / "corosync-quorumtool_-s").write_text("")
+        # CHK_CLUSTER_QUORUM has no alternates; emulate one on the rule
+        rule.source_definitions["sos_path_alternates"] = [
+            "sos_commands/corosync/corosync-quorumtool_-s.alt"
+        ]
+        (sos / "sos_commands" / "corosync" / "corosync-quorumtool_-s.alt").write_text(
+            QUORUMTOOL_OUTPUT
+        )
+
+        nodes = {"node1": {"preferred_method": "sosreport", "sosreport_path": str(sos)}}
+        results = engine.run_check(rule, nodes)
+
+        assert results[0].status == CheckStatus.PASSED, (
+            "the chain must advance past the empty capture to the alternate"
+        )

@@ -108,3 +108,35 @@ class TestExecuteCommandCibFallback:
         monkeypatch.setattr(engine, "_execute_command_raw", fake_raw)
         ok, _ = engine._execute_command("crm_mon -1", "node1", "ssh")
         assert ok
+
+
+class TestF9MultiPcsPipelines:
+    """F9 (external audit 2026-12-16): the transform replaced only the
+    FIRST matching pcs subcommand. A pipeline like 'pcs property ...;
+    pcs status ...; pcs stonith config' rewrote only 'pcs property' -
+    'pcs stonith config' hit the stopped stack, printed nothing and
+    produced a false FAILED 'No STONITH/fencing resources configured'
+    exactly when the cluster is down."""
+
+    def test_every_matching_subcommand_is_transformed(self):
+        result = _transform("pcs property list; pcs status resources; pcs stonith config")
+        assert result is not None
+        assert result.count(f"-f {RulesEngine.CIB_PATH}") == 2, (
+            "both transformable subcommands must be rewritten"
+        )
+        assert f"pcs -f {RulesEngine.CIB_PATH} property list" in result
+        assert f"pcs -f {RulesEngine.CIB_PATH} stonith config" in result
+
+    def test_unsupported_subcommand_stays_untouched(self):
+        result = _transform("pcs property list; pcs status resources")
+        assert result is not None
+        assert "pcs status" in result, "pcs status cannot run against a file and stays as-is"
+
+    def test_single_command_still_works(self):
+        result = _transform("pcs stonith config")
+        assert result == f"pcs -f {RulesEngine.CIB_PATH} stonith config"
+
+    def test_repeated_subcommand_all_replaced(self):
+        result = _transform("pcs property X | grep a; pcs property Y | grep b")
+        assert result is not None
+        assert result.count(f"-f {RulesEngine.CIB_PATH}") == 2

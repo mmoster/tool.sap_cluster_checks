@@ -71,17 +71,20 @@ class ExecutionMixin:
             "pcs constraint",
         ]
 
+        # F9 (external audit 2026-12-16): replace EVERY matching
+        # subcommand. The old loop returned after the first match, so a
+        # pipeline like 'pcs property ...; pcs status ...; pcs stonith
+        # config' rewrote only 'pcs property' - 'pcs stonith config'
+        # still hit the stopped stack, printed nothing and produced a
+        # false FAILED 'No STONITH/fencing resources configured' exactly
+        # when the cluster is down.
+        transformed = None
         for pcs_cmd in pcs_offline_cmds:
             if pcs_cmd in cmd:
-                # Insert -f cib.xml after 'pcs'
-                # Handle: pcs property -> pcs -f /path/cib.xml property
-                # Also handle: pcs resource config -> pcs -f /path/cib.xml resource config
-                transformed = cmd.replace(
-                    pcs_cmd, f"pcs -f {self.CIB_PATH} {pcs_cmd.split()[1]}", 1
-                )
-                return transformed
+                cmd = cmd.replace(pcs_cmd, f"pcs -f {self.CIB_PATH} {pcs_cmd.split()[1]}")
+                transformed = cmd
 
-        return None  # Command cannot be transformed
+        return transformed  # None when nothing can be transformed
 
     def _execute_command_raw(
         self,
@@ -471,6 +474,7 @@ class ExecutionMixin:
                 "File not found" in output
                 or "No files matching" in output
                 or "No sosreport directory" in output
+                or "File is empty" in output
             ):
                 # Missing file in sosreport = data not collected, not an error
                 # (same for a missing per-node report directory, a C7
