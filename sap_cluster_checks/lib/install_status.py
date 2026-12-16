@@ -246,7 +246,8 @@ class InstallStatusMixin:
                 if "SAPHana" in content:
                     status["hana_resources"] = True
             except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                logger.debug("pcs status parse for HANA resources failed: %s", e)
+                # M4: the block covers STONITH and HANA resources
+                logger.debug("pcs status parse for stonith/HANA resources failed: %s", e)
         # Check systemctl output for service status
         systemctl_output = sos_path / "sos_commands/systemd/systemctl_list-units_--all"
         if systemctl_output.exists():

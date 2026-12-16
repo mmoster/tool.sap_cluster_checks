@@ -689,9 +689,11 @@ def _open_pdf_if_possible(pdf_file) -> None:
             )
         elif system == "Windows":
             os.startfile(str(pdf_file))  # pylint: disable=no-member
-        print("  Opening PDF...")
-    except Exception:
-        pass  # Silently ignore if can't open
+    except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+        logger.debug("opening PDF viewer failed: %s", e)
+        print(f"  [INFO] Could not open the PDF automatically ({e}) - {pdf_file}")
+        return
+    print("  Opening PDF...")
 
 
 def _build_parser() -> argparse.ArgumentParser:

@@ -224,7 +224,8 @@ class SOSReportDiscoveryMixin:
                             dirname,
                             candidate,
                         )
-            except OSError:
+            except OSError as e:  # noqa: BLE001 - E1-Rest: visible below
+                logger.debug("hostname source read failed: %s", e)
                 hostname = None
         if not hostname:
             match = re.match(r"^sosreport-(.+?)-\d{5,}-", dirname)
@@ -253,7 +254,8 @@ class SOSReportDiscoveryMixin:
         ):
             try:
                 content = collector.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            except OSError as e:  # noqa: BLE001 - E1-Rest: visible below
+                logger.debug("crm_report collector read failed: %s", e)
                 continue
             match = re.search(r'REPORT_TARGET="([^"]+)"', content) or re.search(
                 r'REPORT_MASTER="([^"]+)"', content

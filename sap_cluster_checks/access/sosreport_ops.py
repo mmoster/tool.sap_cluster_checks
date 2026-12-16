@@ -30,6 +30,11 @@ from .. import executor  # unified SSH/SCP executor (pools below use 'pool')
 
 logger = logging.getLogger(__name__)
 
+# Where sos report writes on the nodes by default (its --tmp-dir). The
+# remote listings and parsing all key off this path (M5: was hardcoded
+# six times, silently assuming sos's default tmpdir).
+REMOTE_SOS_DIR = "/var/tmp"
+
 
 def _safe_label(value: str) -> str:
     """Sanitize a remote-derived cluster name for a 'sos report --label'.
@@ -46,7 +51,7 @@ def _safe_label(value: str) -> str:
 
 def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
     """
-    Check which nodes have SOSreports available in /var/tmp.
+    Check which nodes have SOSreports available in REMOTE_SOS_DIR.
 
     Args:
         nodes: List of node hostnames to check
@@ -65,7 +70,7 @@ def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
         try:
             success, output = executor.run_ssh(
                 hostname,
-                "ls -t /var/tmp/sosreport-*.tar.xz /var/tmp/sosreport-*.tar.gz 2>/dev/null | head -1",
+                f"ls -t {REMOTE_SOS_DIR}/sosreport-*.tar.xz {REMOTE_SOS_DIR}/sosreport-*.tar.gz 2>/dev/null | head -1",
                 user=ssh_user,
                 timeout=30,
             )
@@ -73,7 +78,8 @@ def check_sosreports_on_nodes(nodes: list, ssh_user: str = "root") -> dict:
             if success and output.strip():
                 return (hostname, output.strip())
             return (hostname, None)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+            logger.debug("ssh probe to %s failed: %s", hostname, e)
             return (hostname, None)
 
     results = {}
@@ -149,8 +155,10 @@ def create_sosreports(
             if success:
                 # Extract the generated filename from output
                 for line in output.split("\n"):
-                    if "/var/tmp/sosreport-" in line and (".tar.xz" in line or ".tar.gz" in line):
-                        match = re.search(r"(/var/tmp/sosreport-[^\s]+\.tar\.[xg]z)", line)
+                    if f"{REMOTE_SOS_DIR}/sosreport-" in line and (
+                        ".tar.xz" in line or ".tar.gz" in line
+                    ):
+                        match = re.search(rf"({REMOTE_SOS_DIR}/sosreport-[^\s]+\.tar\.[xg]z)", line)
                         if match:
                             return (hostname, True, f"Created: {match.group(1)}")
                 return (hostname, True, "SOSreport created successfully")
@@ -235,7 +243,8 @@ def check_sos_sap_extensions(hostname: str, ssh_user: str = "root") -> dict:
         else:
             result["reachable"] = False
 
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+        logger.debug("extension check probe failed: %s", e)
         result["reachable"] = False
 
     return result
@@ -565,7 +574,7 @@ def create_and_fetch_sosreports(
 
     Args:
         seed_node: A cluster node to start discovery from
-        output_dir: Directory to save sosreports (default: ./sosreports)
+        output_dir: Directory to save sosreports (default: <cwd>/results/sosreports)
         ssh_user: SSH user for connecting to nodes (default: root)
         configure_extensions: If True, configure SAP extensions; if None, prompt
         interactive: If True, prompt user for confirmations
@@ -607,7 +616,8 @@ def create_and_fetch_sosreports(
         try:
             success, output = executor.run_ssh(hostname, "echo ok", user=ssh_user, timeout=15)
             return (hostname, success and "ok" in output)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+            logger.debug("ssh probe to %s raised: %s", hostname, e)
             return (hostname, False)
 
     with ThreadPoolExecutor(max_workers=min(len(cluster_nodes), 5)) as pool:
@@ -706,8 +716,10 @@ def create_and_fetch_sosreports(
             if success:
                 # Extract the generated filename from output
                 for line in output.split("\n"):
-                    if "/var/tmp/sosreport-" in line and (".tar.xz" in line or ".tar.gz" in line):
-                        match = re.search(r"(/var/tmp/sosreport-[^\s]+\.tar\.[xg]z)", line)
+                    if f"{REMOTE_SOS_DIR}/sosreport-" in line and (
+                        ".tar.xz" in line or ".tar.gz" in line
+                    ):
+                        match = re.search(rf"({REMOTE_SOS_DIR}/sosreport-[^\s]+\.tar\.[xg]z)", line)
                         if match:
                             return (hostname, True, match.group(1))
                 return (hostname, True, "Created successfully (path unknown)")
@@ -728,7 +740,7 @@ def create_and_fetch_sosreports(
             hostname, success, result = future.result()
             status = "\u2713" if success else "\u2717"
             print(f"  [{hostname}] {status} {result}")
-            if success and result.startswith("/var/tmp/"):
+            if success and result.startswith(REMOTE_SOS_DIR + "/"):
                 created_reports[hostname] = result
 
     print()
@@ -833,7 +845,7 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
         config_path: Path to the configuration file
         cluster_name: Name of the cluster to fetch sosreports from
         nodes: List of specific node hostnames (alternative to cluster_name)
-        output_dir: Directory to save sosreports (default: ./sosreports)
+        output_dir: Directory to save sosreports (default: <cwd>/results/sosreports)
         ssh_user: SSH user for connecting to nodes (default: root)
         auto_create: If True, automatically create missing sosreports without prompting
         interactive: If True, prompt user for missing sosreports; if False, skip missing
@@ -884,7 +896,8 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
                             hostname, "echo ok", user=ssh_user, timeout=15
                         )
                         return (hostname, success and "ok" in output)
-                    except Exception:
+                    except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+                        logger.debug("ssh probe to %s raised: %s", hostname, e)
                         return (hostname, False)
 
                 with ThreadPoolExecutor(max_workers=min(len(discovery["nodes"]), 5)) as pool:

@@ -40,8 +40,8 @@ def _show_suggest_tips(config_path: Path):
     try:
         with open(status_file, "r", encoding="utf-8") as f:
             status = yaml.safe_load(f) or {}
-    except Exception:
-        print("\nCould not read last run status.")
+    except Exception as e:  # noqa: BLE001 - E1-Rest: reason kept
+        print(f"\nCould not read last run status: {e}")
         return
 
     failed_steps = status.get("failed_steps", [])

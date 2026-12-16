@@ -242,7 +242,8 @@ class SSHDiscoveryMixin:
                     cluster_name = output.strip()
                     if cluster_name and cluster_name != "(null)":
                         return cluster_name
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+                logger.debug("cluster name command failed: %s", e)
                 continue
 
         return None
@@ -671,7 +672,8 @@ class SSHDiscoveryMixin:
                 )
                 if not success:
                     return nodes
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+                logger.debug("remote corosync.conf read failed: %s", e)
                 return nodes
         else:
             # Local read
@@ -681,7 +683,8 @@ class SSHDiscoveryMixin:
                     content = corosync_conf.read_text(encoding="utf-8")
                 else:
                     return nodes
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+                logger.debug("local corosync.conf read failed: %s", e)
                 return nodes
 
         # Parse corosync.conf for node names
@@ -753,7 +756,8 @@ class SSHDiscoveryMixin:
                         cluster_name = name
                         print(f"  Cluster name: {cluster_name}")
                         break
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
+                logger.debug("local cluster name command failed: %s", e)
                 continue
 
         # Discover cluster nodes locally
@@ -1029,8 +1033,8 @@ class SSHDiscoveryMixin:
                 if tmp_path:
                     try:
                         os.unlink(tmp_path)
-                    except OSError:
-                        pass
+                    except OSError as e:  # noqa: BLE001 - E1-Rest: visible below
+                        logger.debug("cib tmp file cleanup failed: %s", e)
 
         if hana_info:
             sid = hana_info.get("sid", "")
@@ -1168,8 +1172,9 @@ class SSHDiscoveryMixin:
                 inventory=self.config.ansible_inventory_path,
             )
             return bool(success and "SUCCESS" in output)
-        except ValueError:
+        except ValueError as e:
             # rejected host/inventory from the config: no ansible access
+            logger.debug("ansible ping to %s rejected: %s", hostname, e)
             return False
         except Exception as e:  # noqa: BLE001 - E1-Rest: visible above
             logger.debug("ansible ping to %s failed: %s", hostname, e)

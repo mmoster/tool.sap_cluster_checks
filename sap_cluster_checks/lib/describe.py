@@ -263,8 +263,17 @@ def _print_check(check_id, rules_path, dispatch_path=None) -> int:
                 notes.append(f"inline input, {len(lines)} line(s)")
             elif "input_file" in case:
                 notes.append(f"input_file {case['input_file']}")
+            # M5 (five-pillar review): --describe used to show only
+            # status + message_contains - the CI contract also pins
+            # severity, parsed values and message absences
+            if "severity" in expect:
+                notes.append(f"severity {expect['severity']}")
+            for key, value in (expect.get("parsed") or {}).items():
+                notes.append(f"parsed[{key}] == {value!r}")
             for needle in expect.get("message_contains", []):
                 notes.append(f"message contains {needle!r}")
+            for needle in expect.get("not_message_contains", []):
+                notes.append(f"message lacks {needle!r}")
             note = "; ".join(notes)
             print(f"    {case.get('case', '?'):<34} -> {expect.get('status', '?')}")
             if note:

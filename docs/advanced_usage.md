@@ -98,6 +98,15 @@ export SAP_HA_CHECK_REUSE_CONFIG=1
 SAP_HA_CHECK_REUSE_CONFIG=1 ./sap_cluster_checks.py -f
 ```
 
+### Environment Variables
+
+| Variable | Effect |
+|---|---|
+| `SAP_HA_CHECK_REUSE_CONFIG` | Reuse the saved access config (see above; accepts `1`, `true`, `yes`) |
+| `SAP_HC_RECORD` | Record every SSH/SCP/ansible/local call to this JSONL file (secrets redacted) - used to build the replay corpora (`tests/fixtures/ssh_replay/`) |
+| `ANSIBLE_INVENTORY` | Inventory path for the ansible access discovery, tried when no configured inventory is found |
+| `USER` | Fallback SSH user for probes without an explicit user (before `root`) |
+
 | Flag / Variable | Behavior |
 |-----------------|----------|
 | *(default)* | Fresh discovery every run |

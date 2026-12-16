@@ -117,10 +117,14 @@ def print_changes_since_last_run(config_dir, current_report) -> None:
     unreadable baseline degrades to a first-run notice.
     """
     if not current_report:
+        # M4: cron mails the stdout - a debug-only skip was invisible.
+        # The other skip cases below print; these two align with them.
+        print("\n  No analysis YAML from this run - nothing to compare.")
         logger.debug("drift report skipped: no analysis YAML (report step disabled?)")
         return
     current_report = Path(current_report)
     if not current_report.exists():
+        print(f"\n  [WARN] analysis YAML {current_report} not found - no drift comparison.")
         logger.debug("drift report skipped: analysis YAML %s not found", current_report)
         return
 

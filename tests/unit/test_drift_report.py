@@ -112,10 +112,16 @@ class TestPrintChangesSinceLastRun:
         print_changes_since_last_run(tmp_path, current)
         assert "No changes versus the previous run." in capsys.readouterr().out
 
-    def test_missing_current_report_is_silent(self, tmp_path, capsys):
+    def test_missing_current_report_prints_a_notice(self, tmp_path, capsys):
+        """M4: cron mails the stdout - the skip cases print a notice
+        now instead of being debug-only."""
         print_changes_since_last_run(tmp_path, None)
+        out = capsys.readouterr().out
+        assert "No analysis YAML from this run" in out
+
         print_changes_since_last_run(tmp_path, tmp_path / "does-not-exist.yaml")
-        assert capsys.readouterr().out == ""
+        out = capsys.readouterr().out
+        assert "not found - no drift comparison" in out
 
     def test_unreadable_baseline_degrades_to_warning(self, tmp_path, capsys):
         baseline = tmp_path / "20261214_063000_clu1.yaml"

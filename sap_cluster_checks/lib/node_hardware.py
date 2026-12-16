@@ -9,9 +9,12 @@ The parsers are pure functions so they can be unit tested without a
 cluster; the collectors glue them to a data source.
 """
 
+import logging
 import re
 from pathlib import Path
 from typing import Callable, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 # lscpu summary lines we parse, by label
 _LSCPU_FIELDS = {
@@ -92,7 +95,8 @@ def collect_from_sosreport(sos_path) -> Optional[Dict]:
             lscpu_text = lscpu_file.read_text(errors="replace")
         if meminfo_file.is_file():
             meminfo_text = meminfo_file.read_text(errors="replace")
-    except OSError:
+    except OSError as e:  # noqa: BLE001 - E1-Rest: visible below
+        logger.debug("hardware file read failed: %s", e)
         return None
 
     return build_hardware_info(lscpu_text, meminfo_text)

@@ -22,7 +22,8 @@ class TestSuggestTips:
         status.write_text("failed_steps: [config]\n")
         status.chmod(0o000)
         ia._show_suggest_tips(tmp_path / "config.yaml")
-        assert "Could not read last run status." in capsys.readouterr().out
+        # M4: the message carries the reason
+        assert "Could not read last run status:" in capsys.readouterr().out
 
     def test_first_failing_step_with_rhel_major_from_saved_config(
         self, tmp_path, monkeypatch, capsys
