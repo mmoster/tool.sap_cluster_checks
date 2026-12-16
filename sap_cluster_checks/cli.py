@@ -694,7 +694,14 @@ def _open_pdf_if_possible(pdf_file) -> None:
         pass  # Silently ignore if can't open
 
 
-def main():
+def _build_parser() -> argparse.ArgumentParser:
+    """The CLI parser (M2, five-pillar review: verbatim out of main -
+    main is action orchestration only).
+
+    Adding an action means: one add_argument here plus its handler in
+    main(). The no-input fallback lists its actions explicitly, so a
+    new action MUST be added there too (test_cli_coverage pins the
+    ones that matter)."""
     parser = argparse.ArgumentParser(
         description="SAP Pacemaker Cluster Health Check Tool",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1021,6 +1028,11 @@ Examples:
         help="Scan current directory for sosreports, inventory files, and former results; interactive setup",
     )
 
+    return parser
+
+
+def main():
+    parser = _build_parser()
     args = parser.parse_args()
     if args.rule_input and not args.try_rule:
         parser.error("--rule-input requires --try-rule")
@@ -1216,8 +1228,7 @@ Examples:
                 # Filter out skipped steps
                 if skip_steps:
                     failed_steps = [s for s in failed_steps if s not in skip_steps]
-                    if skip_steps:
-                        print(f"Skipping: {', '.join(skip_steps)}\n")
+                    print(f"Skipping: {', '.join(skip_steps)}\n")
 
                 if not failed_steps:
                     print("No failing steps found!")
@@ -1274,7 +1285,7 @@ Examples:
     if args.fetch_sosreports is not None:
         # Check what was provided: cluster name or node names
         fetch_args = args.fetch_sosreports
-        auto_create = getattr(args, "create_sosreports", False)
+        auto_create = args.create_sosreports
 
         if not fetch_args:
             # No arguments - use cluster from -C if provided
@@ -1315,7 +1326,7 @@ Examples:
     # Handle collect-sosreports action (new comprehensive workflow)
     if args.collect_sosreports:
         seed_node = args.collect_sosreports
-        configure_ext = getattr(args, "configure_extensions", None)
+        configure_ext = args.configure_extensions
 
         downloaded = create_and_fetch_sosreports(
             seed_node=seed_node,
@@ -1442,10 +1453,6 @@ Examples:
             pdf_packages = {
                 "fpdf2": "fpdf",  # PDF generation library (import name differs)
             }
-            recommended_packages = {
-                "PyYAML": "yaml",  # YAML report serialization
-                "paramiko": "paramiko",  # SSH access to cluster nodes
-            }
             missing_required = []
             missing_recommended = []
             for pkg_name, import_name in pdf_packages.items():
@@ -1453,11 +1460,10 @@ Examples:
                     __import__(import_name)
                 except ImportError:
                     missing_required.append(pkg_name)
-            for pkg_name, import_name in recommended_packages.items():
-                try:
-                    __import__(import_name)
-                except ImportError:
-                    missing_recommended.append(pkg_name)
+            # M2 (five-pillar review): the 'recommended' probe listed
+            # PyYAML (a hard dependency, imported at module level -
+            # cannot fail) and paramiko (never imported by the tool).
+            # Only fpdf2 is genuinely optional-and-required-for-PDF.
 
             print("\n  [INFO] PDF report cannot be created - missing packages")
             print("  " + "-" * 50)
@@ -1472,7 +1478,7 @@ Examples:
             generate_pdf = False
 
     # --reuse-config flag sets the env var so discover_access.py picks it up
-    if getattr(args, "reuse_config", False):
+    if args.reuse_config:
         os.environ["SAP_HA_CHECK_REUSE_CONFIG"] = "1"
 
     health_check = ClusterHealthCheck(

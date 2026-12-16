@@ -4,6 +4,13 @@
 
 ### Changed
 
+- M2: cli.main() lost its 325-line inline parser (moved verbatim into
+  _build_parser) and three dead branches: a tautological nested
+  'if skip_steps' inside 'if skip_steps', a package probe recommending
+  PyYAML (a hard dependency - cannot be missing) and paramiko (never
+  imported by the tool), and getattr defaults on attributes the parser
+  always sets. installation.py's guide text moved to data files (939 ->
+  413 lines; see below for the full list of M2 items shipped so far).
 - M3: the four direct subprocess calls in access discovery
   (ansible-inventory, hostname, ansible machine-id, ansible ping) go
   through the executor now: config-sourced hosts and inventory paths

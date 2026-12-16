@@ -1143,7 +1143,6 @@ class TestRunFlowPaths:
         # make the probe imports fail without uninstalling anything:
         # a None entry in sys.modules makes __import__ raise ImportError
         monkeypatch.setitem(sys.modules, "fpdf", None)
-        monkeypatch.setitem(sys.modules, "paramiko", None)
         monkeypatch.setattr("sap_cluster_checks.report_generator.is_pdf_available", lambda: False)
         monkeypatch.setattr(
             cli.ClusterHealthCheck,
@@ -1156,8 +1155,11 @@ class TestRunFlowPaths:
         assert exc.value.code == 0
         out = capsys.readouterr().out
         assert "Required (for PDF):   fpdf2" in out
-        assert "Recommended:          paramiko" in out
-        assert "pip install fpdf2 paramiko" in out
+        # M2: no phantom recommendations - PyYAML is a hard dependency
+        # (cannot be missing here) and paramiko is never imported by the
+        # tool at all
+        assert "Recommended" not in out
+        assert "pip install fpdf2" in out
 
 
 class TestVerbosityLogLevels:
