@@ -318,3 +318,15 @@ class TestManyAccessibleNodes:
         assert ok is True
         out = capsys.readouterr().out
         assert "and" in out and "more" in out, "the >10-nodes summary line renders (truncated list)"
+
+
+def test_export_ansible_vars_empty_config_degrades_not_crashes(tmp_path, capsys):
+    """F14 (external audit 2026-12-16): a 0-byte config crashed with an
+    AttributeError in export_ansible_vars (the show_config guard from
+    review round 2 E3 existed; this handler was missed)."""
+    from sap_cluster_checks.access.config_display import export_ansible_vars
+
+    cfg = tmp_path / "cluster_access_config.yaml"
+    cfg.write_text("")
+    assert export_ansible_vars(cfg, "whatever") is False
+    assert "not found in configuration" in capsys.readouterr().out

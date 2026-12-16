@@ -590,6 +590,12 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         self._hana_db_status = {}
         self._install_results = []
         self._hana_nodes = {}
+        # F16 (external audit 2026-12-16): the report paths belong to
+        # the run too - a rerun that aborts before the report step left
+        # run 1's paths in place, and the menu rendered stale data as
+        # current
+        self.last_pdf_file = None
+        self.last_report_yaml = None
         # P2: the run-scoped install-status probe cache
         self._install_status_cache = {}
         # SAP workload detection belongs to the run (reruns detect afresh)
@@ -1285,6 +1291,10 @@ def _action_fetch_sosreports(args, ctx):
         if config_path.exists():
             with open(config_path, "r", encoding="utf-8") as f:
                 config = yaml.safe_load(f)
+            # F14 (external audit 2026-12-16): None for an empty file -
+            # degrade to 'not a cluster name', never an AttributeError
+            if not isinstance(config, dict):
+                config = {}
             clusters = config.get("clusters", {})
             if arg in clusters:
                 downloaded = fetch_sosreports(

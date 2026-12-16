@@ -41,3 +41,22 @@ def test_custom_mode(tmp_path):
     p = tmp_path / "shared.yaml"
     write_protected(str(p), "x", mode=0o640)
     assert stat.S_IMODE(os.stat(p).st_mode) == 0o640
+
+
+def test_write_refuses_to_follow_symlinks(tmp_path):
+    """F19 (external audit 2026-12-16): a planted
+    results/last_run_status.yaml -> ~/.bashrc symlink was truncated and
+    chmod'd 0600. O_NOFOLLOW refuses to write through it (the recording
+    path in executor.py has had this posture for a while)."""
+    import pytest
+
+    target = tmp_path / "precious.txt"
+    target.write_text("original content\n")
+    link = tmp_path / "link.yaml"
+    link.symlink_to(target)
+
+    with pytest.raises(OSError):
+        write_protected(str(link), "attacker data\n")
+
+    assert target.read_text() == "original content\n", "the symlink target must not be touched"
+    assert link.is_symlink()

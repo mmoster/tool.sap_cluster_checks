@@ -930,6 +930,12 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
         with open(config_path, "r", encoding="utf-8") as f:
             config = yaml.safe_load(f)
 
+        # F14 (external audit 2026-12-16): safe_load returns None for an
+        # empty file (half-written by power loss or a full disk); any
+        # non-mapping must degrade to 'no clusters', never an
+        # AttributeError traceback
+        if not isinstance(config, dict):
+            config = {}
         clusters = config.get("clusters", {})
         if cluster_name not in clusters:
             print(f"[ERROR] Cluster '{cluster_name}' not found in configuration.", file=sys.stderr)

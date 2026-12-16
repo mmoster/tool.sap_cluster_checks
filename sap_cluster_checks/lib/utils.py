@@ -102,7 +102,14 @@ def write_protected(path, data, mode: int = 0o600):
     creation via os.open and is forced with os.fchmod so pre-existing
     files are tightened too.
     """
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    # F19 (external audit 2026-12-16): O_NOFOLLOW refuses to write
+    # through a planted symlink (results/last_run_status.yaml ->
+    # ~/.bashrc would be truncated and chmod'd 0600) - the recording
+    # path in executor.py has had this for a while. getattr for
+    # portability; the OSError propagates loudly (E1) instead of
+    # silently clobbering the target.
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, mode)
     try:
         os.fchmod(fd, mode)
         if isinstance(data, str):

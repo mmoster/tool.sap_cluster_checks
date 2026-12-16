@@ -377,6 +377,10 @@ def export_ansible_vars(config_path: Path, cluster_name: str, output_file: str =
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
+    # F14 (external audit 2026-12-16): None for an empty file, non-mapping
+    # for a corrupt one - degrade to 'no clusters', never a traceback
+    if not isinstance(config, dict):
+        config = {}
     clusters = config.get("clusters", {})
 
     if cluster_name not in clusters:

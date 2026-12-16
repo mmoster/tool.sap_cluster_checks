@@ -53,8 +53,17 @@ def _link_escapes(member: tarfile.TarInfo) -> bool:
         return False
     if target.startswith("/"):
         return True
-    base = posixpath.dirname(member.name.replace("\\", "/"))
-    resolved = posixpath.normpath(posixpath.join(base, target))
+    if member.islnk():
+        # F15 (external audit 2026-12-16): tar resolves HARDLINK targets
+        # against the extraction ROOT, not against the member's own
+        # directory (that rule is for symlinks only). A member
+        # 'sosreport-x/h' with linkname '../evil' escaped validation and
+        # created a hardlink aliasing a file outside the extraction dir,
+        # breaking the module's stated contract.
+        resolved = posixpath.normpath(target)
+    else:
+        base = posixpath.dirname(member.name.replace("\\", "/"))
+        resolved = posixpath.normpath(posixpath.join(base, target))
     return resolved.startswith("..") or resolved == "/" or posixpath.isabs(resolved)
 
 

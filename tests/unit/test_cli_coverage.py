@@ -1338,3 +1338,17 @@ class TestActionTable:
             cli.main()
         assert exc.value.code == 2
         assert "non-interactive" in capsys.readouterr().err
+
+
+def test_reset_run_state_clears_report_paths(tmp_path):
+    """F16 (external audit 2026-12-16): the report paths belong to the
+    run - a rerun that aborts before the report step left run 1's paths
+    in place, and the menu rendered stale data as current."""
+    from sap_cluster_checks.cli import ClusterHealthCheck
+
+    check = ClusterHealthCheck(config_dir=str(tmp_path))
+    check.last_pdf_file = "/old/report.pdf"
+    check.last_report_yaml = "/old/report.yaml"
+    check.reset_run_state()
+    assert check.last_pdf_file is None
+    assert check.last_report_yaml is None

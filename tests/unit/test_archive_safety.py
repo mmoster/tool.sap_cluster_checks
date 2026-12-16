@@ -310,3 +310,52 @@ def test_extraction_defaults_base_dir_to_archive_directory(tmp_path):
     assert (subdir / "sosreport-a-1" / "version.txt").exists(), (
         "the archive must extract next to itself when base_dir is omitted"
     )
+
+
+def _add_hardlink(tf, name, target):
+    info = tarfile.TarInfo(name)
+    info.type = tarfile.LNKTYPE
+    info.linkname = target
+    tf.addfile(info)
+
+
+class TestF15HardlinkEscape:
+    """F15 (external audit 2026-12-16): tar resolves HARDLINK targets
+    against the extraction ROOT, not against the member's directory
+    (that rule is for symlinks). A hardlink with linkname '../evil'
+    escaped validation while the module's contract promises 'rejects
+    anything that writes outside'. No hardlink test existed."""
+
+    def test_escaping_hardlink_is_rejected(self, tmp_path):
+        def build(tf):
+            _add_file(tf, "sosreport-x/sos_commands/some_cmd")
+            _add_hardlink(tf, "sosreport-x/h", "../evil")
+
+        ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "hl-escape.tar.gz", build))
+        assert ok is False
+        assert "link" in reason.lower() or ".." in reason
+
+    def test_hardlink_rooted_in_archive_is_accepted(self):
+        """A legitimate hardlink whose target names an archive member
+        (rooted at the extraction root, as tar does) must pass."""
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hl-ok.tar.gz"
+            with tarfile.open(path, "w:gz") as tf:
+                _add_file(tf, "sosreport-x/etc/hosts")
+                _add_hardlink(tf, "sosreport-x/hardlink", "sosreport-x/etc/hosts")
+            ok, reason = validate_sosreport_archive(str(path))
+            assert ok is True, reason
+
+    def test_symlink_rule_unchanged(self, tmp_path):
+        """Symlinks keep the dirname-based resolution (a relative target
+        inside the member's directory stays fine)."""
+
+        def build(tf):
+            _add_file(tf, "sosreport-x/sos_commands/data")
+            _add_symlink(tf, "sosreport-x/sos_commands/link", "data")
+
+        ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "sl-ok.tar.gz", build))
+        assert ok is True, reason

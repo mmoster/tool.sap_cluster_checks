@@ -960,3 +960,25 @@ def test_create_sosreports_cluster_name_sanitizing_to_empty_uses_base_options(
     assert "None" not in captured["hana-03"], "'sos report None' must never run"
     assert "sos report --batch --all-logs" in captured["hana-03"]
     assert "--label" not in captured["hana-03"]
+
+
+def test_fetch_sosreports_empty_config_degrades_not_crashes(tmp_path, capsys):
+    """F14 (external audit 2026-12-16): safe_load returns None for a
+    0-byte config (power loss, disk full); .get() crashed with an
+    AttributeError. Any half-written config must degrade to an honest
+    error message."""
+    from pathlib import Path
+
+    from sap_cluster_checks.access.sosreport_ops import fetch_sosreports
+
+    cfg = tmp_path / "cluster_access_config.yaml"
+    cfg.write_text("")  # 0-byte
+    result = fetch_sosreports(Path(str(cfg)), cluster_name="whatever")
+    assert result == []
+    assert "not found in configuration" in capsys.readouterr().err
+
+    # A corrupt (non-mapping) config degrades the same way
+    cfg.write_text("- just\n- a\n- list\n")
+    result = fetch_sosreports(Path(str(cfg)), cluster_name="whatever")
+    assert result == []
+    assert "not found in configuration" in capsys.readouterr().err

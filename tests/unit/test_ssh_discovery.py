@@ -66,6 +66,10 @@ def test_discover_ansible_inventory_from_cfg(tmp_path, monkeypatch):
 
 def test_discover_ansible_inventory_from_default_location(tmp_path, monkeypatch):
     monkeypatch.delenv("ANSIBLE_INVENTORY", raising=False)
+    # F12 (external audit 2026-12-16): without clearing the cfg locations
+    # this test read the operator's real ~/.ansible.cfg and failed on
+    # any machine whose cfg points to an existing inventory
+    monkeypatch.setattr(AccessDiscovery, "ANSIBLE_CFG_LOCATIONS", [])
     default_inv = tmp_path / "default-hosts"
     default_inv.write_text("hana-03\n")
 
