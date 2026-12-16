@@ -20,18 +20,10 @@ logger = logging.getLogger(__name__)
 class ScopesMixin:
     """Aggregates per-node results per the rule's validation scope."""
 
-    def run_check(self, rule: RuleDefinition, nodes: Dict[str, dict]) -> List[CheckResult]:
-        """
-        Run a check across nodes based on scope.
-
-        Scope modes:
-        - per_node: Check each node independently (default)
-        - any_node: Pass if at least one node passes
-        - all_nodes_equal: All nodes must return the same parsed values
-        - cluster: Run only on one node (cluster-wide info)
-        """
-        results = []
-
+    def _scope_filter_skip(self, rule: RuleDefinition):
+        """Topology and workload filters (engine-level safety nets):
+        returns a one-SKIPPED-result list when the rule does not apply
+        to this cluster, None to run it. Verbatim from run_check."""
         # Check topology_filter - skip if rule specifies a topology that
         # doesn't match the detected topology (engine-level safety net)
         if rule.topology_filter and self._detected_topology:
@@ -71,61 +63,68 @@ class ScopesMixin:
                         node=None,
                     )
                 ]
+        return None
 
-        scope = rule.validation_logic.get("scope", "per_node")
-        compare_keys = rule.validation_logic.get("compare_keys", [])
+    def _run_cluster_scope(self, rule: RuleDefinition, nodes: Dict[str, dict]) -> List[CheckResult]:
+        """cluster scope: one node represents the cluster.
 
-        # For 'cluster' scope, only run on first accessible node
-        # If cluster_retry_if is set and the parsed field has a value, try the next node
-        # (e.g., hdbnsutil_failed on majority maker → retry on a real HANA node)
-        if scope == "cluster":
-            retry_key = rule.validation_logic.get("cluster_retry_if")
-            fallback_result = None
-            first_degraded = None
-            for node_name, node_info in nodes.items():
-                method = node_info.get("preferred_method")
-                if method:
-                    user = node_info.get("ssh_user") or node_info.get("ansible_user")
-                    # Use node's specific sosreport_path if available, otherwise fall back to sosreport_directory
-                    sos_base = node_info.get("sosreport_path") or self.access_config.get(
-                        "sosreport_directory"
-                    )
-                    result = self._run_check_on_node(rule, node_name, method, user, sos_base)
-                    result.node = f"{node_name} (cluster)"
-                    # Check if result is incomplete and we should try next node
-                    if retry_key and fallback_result is None:
-                        parsed = result.details.get("parsed", {}) if result.details else {}
-                        if parsed.get(retry_key):
-                            fallback_result = result
-                            continue  # Try next node
-                    # A SKIPPED/ERROR on this node is not a cluster
-                    # verdict (review round 2, C8): sosreport nodes can
-                    # individually lack the archive, and live collection
-                    # can fail on one host while a peer answers fine.
-                    # Fail over to the next node; if every node is
-                    # degraded, the first degraded result reports below -
-                    # never a misleading 'no accessible node' skip.
-                    if result.status in (CheckStatus.SKIPPED, CheckStatus.ERROR):
-                        if first_degraded is None:
-                            first_degraded = result
-                        continue
-                    return [result]
-            if fallback_result:
-                return [fallback_result]
-            if first_degraded:
-                return [first_degraded]
-            # No accessible node
-            return [
-                CheckResult(
-                    check_id=rule.check_id,
-                    description=rule.description,
-                    status=CheckStatus.SKIPPED,
-                    severity=Severity[rule.severity],
-                    message="No accessible node for cluster check",
-                    node=None,
+        cluster_retry_if tries the next node when the parsed field has
+        a value (e.g. hdbnsutil_failed on a majority maker); a SKIPPED
+        or ERROR node fails over (review round 2, C8) - if every node
+        is degraded, the first degraded result reports. Verbatim from
+        run_check."""
+        retry_key = rule.validation_logic.get("cluster_retry_if")
+        fallback_result = None
+        first_degraded = None
+        for node_name, node_info in nodes.items():
+            method = node_info.get("preferred_method")
+            if method:
+                user = node_info.get("ssh_user") or node_info.get("ansible_user")
+                # Use node's specific sosreport_path if available, otherwise fall back to sosreport_directory
+                sos_base = node_info.get("sosreport_path") or self.access_config.get(
+                    "sosreport_directory"
                 )
-            ]
+                result = self._run_check_on_node(rule, node_name, method, user, sos_base)
+                result.node = f"{node_name} (cluster)"
+                # Check if result is incomplete and we should try next node
+                if retry_key and fallback_result is None:
+                    parsed = result.details.get("parsed", {}) if result.details else {}
+                    if parsed.get(retry_key):
+                        fallback_result = result
+                        continue  # Try next node
+                # A SKIPPED/ERROR on this node is not a cluster
+                # verdict (review round 2, C8): sosreport nodes can
+                # individually lack the archive, and live collection
+                # can fail on one host while a peer answers fine.
+                # Fail over to the next node; if every node is
+                # degraded, the first degraded result reports below -
+                # never a misleading 'no accessible node' skip.
+                if result.status in (CheckStatus.SKIPPED, CheckStatus.ERROR):
+                    if first_degraded is None:
+                        first_degraded = result
+                    continue
+                return [result]
+        if fallback_result:
+            return [fallback_result]
+        if first_degraded:
+            return [first_degraded]
+        # No accessible node
+        return [
+            CheckResult(
+                check_id=rule.check_id,
+                description=rule.description,
+                status=CheckStatus.SKIPPED,
+                severity=Severity[rule.severity],
+                message="No accessible node for cluster check",
+                node=None,
+            )
+        ]
 
+    def _fan_out_nodes(self, rule: RuleDefinition, nodes: Dict[str, dict]) -> List[CheckResult]:
+        """Run the rule on every node (thread pool), honoring
+        hana_nodes_only exclusions, skip_standby and access-method
+        skips. Verbatim from run_check."""
+        results = []
         # Get nodes excluded from HANA by constraints (app servers or majority makers)
         hana_excluded_nodes = set()
         if rule.hana_nodes_only:
@@ -229,174 +228,216 @@ class ScopesMixin:
                         )
                     )
 
-        # Handle scope-specific logic
-        if scope == "any_node":
-            # Pass if at least one node passed
-            passed = [r for r in results if r.status == CheckStatus.PASSED]
-            if passed:
-                return [
-                    CheckResult(
-                        check_id=rule.check_id,
-                        description=rule.description,
-                        status=CheckStatus.PASSED,
-                        severity=Severity[rule.severity],
-                        message=f"Passed on {len(passed)}/{len(results)} node(s)",
-                        details={"passed_nodes": [r.node for r in passed]},
-                        node=None,
-                    )
-                ]
+        return results
+
+    def _aggregate_any_node(self, rule: RuleDefinition, results: list) -> List[CheckResult]:
+        """any_node scope: pass when at least one node passed.
+        Verbatim from run_check."""
+        # Pass if at least one node passed
+        passed = [r for r in results if r.status == CheckStatus.PASSED]
+        if passed:
             return [
                 CheckResult(
                     check_id=rule.check_id,
                     description=rule.description,
-                    status=CheckStatus.FAILED,
+                    status=CheckStatus.PASSED,
                     severity=Severity[rule.severity],
-                    message="Failed on all nodes",
-                    details={"results": [{"node": r.node, "message": r.message} for r in results]},
+                    message=f"Passed on {len(passed)}/{len(results)} node(s)",
+                    details={"passed_nodes": [r.node for r in passed]},
                     node=None,
                 )
             ]
+        return [
+            CheckResult(
+                check_id=rule.check_id,
+                description=rule.description,
+                status=CheckStatus.FAILED,
+                severity=Severity[rule.severity],
+                message="Failed on all nodes",
+                details={"results": [{"node": r.node, "message": r.message} for r in results]},
+                node=None,
+            )
+        ]
+
+    def _compare_all_nodes(
+        self, rule: RuleDefinition, results: list, compare_keys: list
+    ) -> List[CheckResult]:
+        """all_nodes_equal scope: compare parsed values across nodes.
+
+        SAP HANA package differences on majority makers are expected
+        (INFO); everything else is a mismatch. Appends the comparison
+        verdict to the per-node results. Verbatim from run_check."""
+        # All nodes must have the same values for compare_keys
+        passed_results = [r for r in results if r.status == CheckStatus.PASSED]
+        if len(passed_results) < 2:
+            return results  # Not enough nodes to compare
+
+        # Get values to compare
+        if not compare_keys:
+            # Use all parsed keys
+            compare_keys = list(passed_results[0].details.get("parsed", {}).keys())
+
+        # Compare values across nodes
+        mismatches = []
+        reference_node = passed_results[0].node
+        reference_values = passed_results[0].details.get("parsed", {})
+
+        for result in passed_results[1:]:
+            node_values = result.details.get("parsed", {})
+            for key in compare_keys:
+                ref_val = reference_values.get(key)
+                node_val = node_values.get(key)
+                if ref_val != node_val:
+                    mismatches.append(
+                        {
+                            "key": key,
+                            "node": result.node,
+                            "expected": ref_val,
+                            "actual": node_val,
+                        }
+                    )
+
+        if mismatches:
+            # SAP HANA package keys - differences in these on majority maker nodes are expected
+            sap_hana_package_keys = {
+                "sap_hana_ha_version",
+                "resource_agents_sap_hana",
+                "resource_agents_sap_hana_scaleout",
+                "saphanasr_version",
+            }
+
+            # Build detailed message about differences
+            missing_packages = []  # Package exists on some nodes but not others
+            version_diffs = []  # Same package, different versions
+            critical_mismatches = []  # Non-SAP-HANA package mismatches (always report)
+            sap_hana_mismatches = []  # SAP HANA package mismatches (may be expected on majority maker)
+
+            for m in mismatches:
+                key = m["key"]
+                expected = m.get("expected")
+                actual = m.get("actual")
+                is_sap_hana_pkg = key in sap_hana_package_keys
+
+                if expected is None and actual is not None:
+                    # Package only on this node (extra package)
+                    msg = f"{key}: only on {m['node']} ({actual})"
+                    missing_packages.append(msg)
+                    if is_sap_hana_pkg:
+                        sap_hana_mismatches.append(m)
+                    else:
+                        critical_mismatches.append(m)
+                elif expected is not None and actual is None:
+                    # Package missing on this node
+                    msg = f"{key}: missing on {m['node']} (reference: {expected})"
+                    missing_packages.append(msg)
+                    if is_sap_hana_pkg:
+                        sap_hana_mismatches.append(m)
+                    else:
+                        critical_mismatches.append(m)
+                elif expected != actual:
+                    # Different versions
+                    msg = f"{key}: {m['node']} has {actual} (reference: {expected})"
+                    version_diffs.append(msg)
+                    if is_sap_hana_pkg:
+                        sap_hana_mismatches.append(m)
+                    else:
+                        critical_mismatches.append(m)
+
+            # Build version_table for structured rendering (e.g., PDF comparison table)
+            # Maps each mismatched key to {node: version_string}
+            version_table = {}
+            for m in mismatches:
+                key = m["key"]
+                if key not in version_table:
+                    ref_val = reference_values.get(key)
+                    version_table[key] = {reference_node: ref_val if ref_val else "not installed"}
+                actual = m.get("actual")
+                version_table[key][m["node"]] = actual if actual else "not installed"
+
+            # Determine status: if only SAP HANA package differences, it's INFO (expected for majority maker)
+            only_sap_hana_diffs = len(critical_mismatches) == 0 and len(sap_hana_mismatches) > 0
+
+            # Build concise message listing only which packages differ
+            diff_keys = sorted(set(m["key"] for m in mismatches))
+            pkg_short_names = {
+                "pacemaker_version": "pacemaker",
+                "corosync_version": "corosync",
+                "sap_hana_ha_version": "sap-hana-ha",
+                "resource_agents_sap_hana": "resource-agents-sap-hana",
+                "resource_agents_sap_hana_scaleout": "res-agents-sap-hana-scaleout",
+                "saphanasr_version": "SAPHanaSR",
+            }
+            diff_names = [pkg_short_names.get(k, k) for k in diff_keys]
+
+            if only_sap_hana_diffs:
+                message = f"Differs: {', '.join(diff_names)} (expected for MajorityMaker)"
+                results.append(
+                    CheckResult(
+                        check_id=rule.check_id,
+                        description=rule.description,
+                        status=CheckStatus.PASSED,
+                        severity=Severity.INFO,
+                        message=message,
+                        details={
+                            "mismatches": mismatches,
+                            "reference_node": reference_node,
+                            "majority_maker_expected": True,
+                            "version_table": version_table,
+                        },
+                        node="(comparison)",
+                    )
+                )
+            else:
+                message = f"Differs across nodes: {', '.join(diff_names)}"
+                # Add a comparison failure result
+                results.append(
+                    CheckResult(
+                        check_id=rule.check_id,
+                        description=rule.description,
+                        status=CheckStatus.FAILED,
+                        severity=Severity[rule.severity],
+                        message=message,
+                        details={
+                            "mismatches": mismatches,
+                            "reference_node": reference_node,
+                            "version_table": version_table,
+                        },
+                        node="(comparison)",
+                    )
+                )
+
+        return results
+
+    def run_check(self, rule: RuleDefinition, nodes: Dict[str, dict]) -> List[CheckResult]:
+        """
+        Run a check across nodes based on scope.
+
+        Scope modes:
+        - per_node: Check each node independently (default)
+        - any_node: Pass if at least one node passes
+        - all_nodes_equal: All nodes must return the same parsed values
+        - cluster: Run only on one node (cluster-wide info)
+
+        M2 (five-pillar review): each scope strategy lives in its own
+        method, unit-testable without a full engine - the monolith had
+        complexity 76.
+        """
+        skipped = self._scope_filter_skip(rule)
+        if skipped is not None:
+            return skipped
+
+        scope = rule.validation_logic.get("scope", "per_node")
+        compare_keys = rule.validation_logic.get("compare_keys", [])
+
+        if scope == "cluster":
+            return self._run_cluster_scope(rule, nodes)
+
+        results = self._fan_out_nodes(rule, nodes)
+
+        if scope == "any_node":
+            return self._aggregate_any_node(rule, results)
 
         if scope == "all_nodes_equal":
-            # All nodes must have the same values for compare_keys
-            passed_results = [r for r in results if r.status == CheckStatus.PASSED]
-            if len(passed_results) < 2:
-                return results  # Not enough nodes to compare
-
-            # Get values to compare
-            if not compare_keys:
-                # Use all parsed keys
-                compare_keys = list(passed_results[0].details.get("parsed", {}).keys())
-
-            # Compare values across nodes
-            mismatches = []
-            reference_node = passed_results[0].node
-            reference_values = passed_results[0].details.get("parsed", {})
-
-            for result in passed_results[1:]:
-                node_values = result.details.get("parsed", {})
-                for key in compare_keys:
-                    ref_val = reference_values.get(key)
-                    node_val = node_values.get(key)
-                    if ref_val != node_val:
-                        mismatches.append(
-                            {
-                                "key": key,
-                                "node": result.node,
-                                "expected": ref_val,
-                                "actual": node_val,
-                            }
-                        )
-
-            if mismatches:
-                # SAP HANA package keys - differences in these on majority maker nodes are expected
-                sap_hana_package_keys = {
-                    "sap_hana_ha_version",
-                    "resource_agents_sap_hana",
-                    "resource_agents_sap_hana_scaleout",
-                    "saphanasr_version",
-                }
-
-                # Build detailed message about differences
-                missing_packages = []  # Package exists on some nodes but not others
-                version_diffs = []  # Same package, different versions
-                critical_mismatches = []  # Non-SAP-HANA package mismatches (always report)
-                sap_hana_mismatches = []  # SAP HANA package mismatches (may be expected on majority maker)
-
-                for m in mismatches:
-                    key = m["key"]
-                    expected = m.get("expected")
-                    actual = m.get("actual")
-                    is_sap_hana_pkg = key in sap_hana_package_keys
-
-                    if expected is None and actual is not None:
-                        # Package only on this node (extra package)
-                        msg = f"{key}: only on {m['node']} ({actual})"
-                        missing_packages.append(msg)
-                        if is_sap_hana_pkg:
-                            sap_hana_mismatches.append(m)
-                        else:
-                            critical_mismatches.append(m)
-                    elif expected is not None and actual is None:
-                        # Package missing on this node
-                        msg = f"{key}: missing on {m['node']} (reference: {expected})"
-                        missing_packages.append(msg)
-                        if is_sap_hana_pkg:
-                            sap_hana_mismatches.append(m)
-                        else:
-                            critical_mismatches.append(m)
-                    elif expected != actual:
-                        # Different versions
-                        msg = f"{key}: {m['node']} has {actual} (reference: {expected})"
-                        version_diffs.append(msg)
-                        if is_sap_hana_pkg:
-                            sap_hana_mismatches.append(m)
-                        else:
-                            critical_mismatches.append(m)
-
-                # Build version_table for structured rendering (e.g., PDF comparison table)
-                # Maps each mismatched key to {node: version_string}
-                version_table = {}
-                for m in mismatches:
-                    key = m["key"]
-                    if key not in version_table:
-                        ref_val = reference_values.get(key)
-                        version_table[key] = {
-                            reference_node: ref_val if ref_val else "not installed"
-                        }
-                    actual = m.get("actual")
-                    version_table[key][m["node"]] = actual if actual else "not installed"
-
-                # Determine status: if only SAP HANA package differences, it's INFO (expected for majority maker)
-                only_sap_hana_diffs = len(critical_mismatches) == 0 and len(sap_hana_mismatches) > 0
-
-                # Build concise message listing only which packages differ
-                diff_keys = sorted(set(m["key"] for m in mismatches))
-                pkg_short_names = {
-                    "pacemaker_version": "pacemaker",
-                    "corosync_version": "corosync",
-                    "sap_hana_ha_version": "sap-hana-ha",
-                    "resource_agents_sap_hana": "resource-agents-sap-hana",
-                    "resource_agents_sap_hana_scaleout": "res-agents-sap-hana-scaleout",
-                    "saphanasr_version": "SAPHanaSR",
-                }
-                diff_names = [pkg_short_names.get(k, k) for k in diff_keys]
-
-                if only_sap_hana_diffs:
-                    message = f"Differs: {', '.join(diff_names)} (expected for MajorityMaker)"
-                    results.append(
-                        CheckResult(
-                            check_id=rule.check_id,
-                            description=rule.description,
-                            status=CheckStatus.PASSED,
-                            severity=Severity.INFO,
-                            message=message,
-                            details={
-                                "mismatches": mismatches,
-                                "reference_node": reference_node,
-                                "majority_maker_expected": True,
-                                "version_table": version_table,
-                            },
-                            node="(comparison)",
-                        )
-                    )
-                else:
-                    message = f"Differs across nodes: {', '.join(diff_names)}"
-                    # Add a comparison failure result
-                    results.append(
-                        CheckResult(
-                            check_id=rule.check_id,
-                            description=rule.description,
-                            status=CheckStatus.FAILED,
-                            severity=Severity[rule.severity],
-                            message=message,
-                            details={
-                                "mismatches": mismatches,
-                                "reference_node": reference_node,
-                                "version_table": version_table,
-                            },
-                            node="(comparison)",
-                        )
-                    )
+            return self._compare_all_nodes(rule, results, compare_keys)
 
         return results
