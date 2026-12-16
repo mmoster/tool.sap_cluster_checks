@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v3.6.2 (2026-12-16)
+
+Patch release: CHK_HANA_LANDSCAPE no longer passes on empty output.
 
 ### Fixed
 

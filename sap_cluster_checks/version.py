@@ -40,6 +40,8 @@ development, splits lib/steps.py, and gives the interactive startup
 the crm_mon cluster-name fallback.
 v3.6.1 makes CHK_HANA_SR_DETAIL fail on a missing or non-active
 replication status and stops the phantom cluster node 'with'.
+v3.6.2 makes CHK_HANA_LANDSCAPE fail CRITICAL on a missing landscape
+status.
 """
 
-__version__ = "3.6.1"
+__version__ = "3.6.2"
