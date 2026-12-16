@@ -20,12 +20,28 @@ from .. import executor
 
 logger = logging.getLogger(__name__)
 
+
 # Node names from 'pcs status nodes': only the words after a status
 # label. Splitting every line into words let 'Standby with resource(s)
 # running:' contribute the phantom node 'with' (valid hostname shape)
 # whenever crm_node -l failed and this fallback ran.
 # B1: messages starting like this mean "could not determine" (probe or
 # transport failure) - callers must not report the cluster as stopped
+def _filter_plausible_hostnames(lines, source: str) -> list:
+    """S4 (review round 2): discovery output is remote-controlled - only
+    plausible hostnames enter the cluster node list or the saved config.
+    THE shared filter (M1.12, five-pillar review): three hand-synced
+    copies existed and the rejected-warning had already diverged in
+    wording."""
+    from ..executor import valid_hostname
+
+    nodes = [n.strip() for n in lines if n.strip() and valid_hostname(n.strip())]
+    rejected = [n.strip() for n in lines if n.strip() and not valid_hostname(n.strip())]
+    if rejected:
+        logger.warning("%s contained implausible node names - excluded: %r", source, rejected)
+    return nodes
+
+
 UNDETERMINABLE_SERVICES_PREFIX = "Could not check service status"
 
 
@@ -709,15 +725,7 @@ class SSHDiscoveryMixin:
 
         # S4 (review round 2): the content is remote-controlled - only
         # plausible hostnames enter the saved config
-        from ..executor import valid_hostname
-
-        rejected = [n for n in nodes if not valid_hostname(n)]
-        if rejected:
-            logger.warning(
-                "corosync.conf contained implausible node names - excluded: %r",
-                rejected,
-            )
-        return [n for n in nodes if valid_hostname(n)]
+        return _filter_plausible_hostnames(nodes, "corosync.conf")
 
     def discover_cluster_nodes_local(self) -> tuple:
         """
@@ -785,24 +793,10 @@ class SSHDiscoveryMixin:
                 if success and output.strip():
                     # S4 (review round 2): the output is
                     # remote-controlled - only plausible hostnames
-                    # enter the cluster node list
-                    from ..executor import valid_hostname
-
-                    nodes = [
-                        n.strip()
-                        for n in output.strip().split("\n")
-                        if n.strip() and valid_hostname(n)
-                    ]
-                    rejected = [
-                        n.strip()
-                        for n in output.strip().split("\n")
-                        if n.strip() and not valid_hostname(n)
-                    ]
-                    if rejected:
-                        logger.warning(
-                            "Node discovery output contained implausible names - excluded: %r",
-                            rejected,
-                        )
+                    # enter the cluster node list (the shared filter)
+                    nodes = _filter_plausible_hostnames(
+                        output.strip().split("\n"), "Node discovery output"
+                    )
                     if nodes:
                         cluster_nodes = nodes
                         logger.debug("Found cluster nodes via: %s...", cmd[:40])
@@ -931,24 +925,10 @@ class SSHDiscoveryMixin:
                 if success and output.strip():
                     # S4 (review round 2): the output is
                     # remote-controlled - only plausible hostnames
-                    # enter the cluster node list
-                    from ..executor import valid_hostname
-
-                    nodes = [
-                        n.strip()
-                        for n in output.strip().split("\n")
-                        if n.strip() and valid_hostname(n)
-                    ]
-                    rejected = [
-                        n.strip()
-                        for n in output.strip().split("\n")
-                        if n.strip() and not valid_hostname(n)
-                    ]
-                    if rejected:
-                        logger.warning(
-                            "Node discovery output contained implausible names - excluded: %r",
-                            rejected,
-                        )
+                    # enter the cluster node list (the shared filter)
+                    nodes = _filter_plausible_hostnames(
+                        output.strip().split("\n"), "Node discovery output"
+                    )
                     if nodes:
                         cluster_nodes = nodes
                         logger.debug("Found cluster nodes via: %s...", cmd[:40])
