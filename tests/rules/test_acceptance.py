@@ -2,7 +2,7 @@
 
 The review unit for a check extension is the rule YAML: specification
 (parser, expectations) and evidence (acceptance cases) in one file
-(reviewability design, docs/superpowers/specs/2026-12-15-reviewability-design.md).
+(reviewability design).
 This module is the CI side of that contract: it feeds each case's
 input through the REAL loader, parser, and validation logic and
 asserts the expected outcome - a reviewer reads the YAML, CI proves

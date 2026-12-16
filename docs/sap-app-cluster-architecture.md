@@ -2,8 +2,8 @@
 
 Status: extension seam in place (2026-12-11); first rule set PREPARED as
 YAML drafts with Red Hat documentation-derived acceptance cases
-(2026-12-15, docs/superpowers/specs/2026-12-15-ascs-ers-rules-design.md -
-not enabled, waiting for an ASCS/ERS test system and four decisions).
+(2026-12-15 - not enabled, waiting for an ASCS/ERS test system and
+four decisions).
 This document is the map for that work. Ground truth for the
 SAP application cluster side is the Red Hat documentation set:
 

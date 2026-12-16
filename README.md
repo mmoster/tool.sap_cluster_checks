@@ -153,9 +153,6 @@ Full topic: `sap-hc --describe cron`.
 | [docs/test_sequence.md](docs/test_sequence.md) | Execution order, phases, gates |
 | [docs/sap-app-cluster-architecture.md](docs/sap-app-cluster-architecture.md) | ASCS/ERS extension architecture |
 
-Blog posts: [cluster health check](docs/BLOG_CLUSTER_HEALTHCHECK.md),
-[how-to](docs/BLOG_HOWTO.md), [SAP HA deep dive](docs/BLOG_SAP_HA_HEALTH_CHECK.md).
-
 ## Supported Platforms and Testing
 
 - RHEL for SAP Solutions 8.x, 9.x, 10.x (SLES is **not** supported)

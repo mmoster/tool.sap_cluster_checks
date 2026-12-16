@@ -36,8 +36,13 @@ docs/SAP_Cluster_Health_Check_Training.pptx
 docs/SAP_Cluster_Health_Check_Training.pdf
 docs/BLOG_SAP_HA_HEALTH_CHECK.md
 docs/BLOG_HOWTO.md
+docs/BLOG_CLUSTER_HEALTHCHECK.md
 docs/inject_into_template.py
 docs/generate_training_pptx.js
+
+# Internal working documents (design specs, program plans) - kept
+# outside the repository, never tracked
+docs/superpowers/
 
 # Build artifacts (wheels/sdist attach to GitHub Releases, never git)
 dist/

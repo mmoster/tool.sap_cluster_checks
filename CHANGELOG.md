@@ -322,8 +322,7 @@ v3.3.1, 1555 now.
   tests/rules/fixtures/<CHECK_ID>/). tests/rules/test_acceptance.py
   executes every case through the real loader, parser, and
   validation logic with a stubbed executor. The acceptance gate is
-  active: an enabled rule without cases fails CI (design:
-  docs/superpowers/specs/2026-12-15-reviewability-design.md)
+  active: an enabled rule without cases fails CI (reviewability design)
 - `sap-hc --describe <CHECK_ID>` renders the acceptance cases with
   their expected outcomes, so specification and evidence are
   visible by running the tool itself - no repository access needed
