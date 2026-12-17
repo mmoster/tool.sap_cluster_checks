@@ -55,25 +55,37 @@ def _angi_trace() -> TraceConfig:
     )
 
 
-def _angi_sudoers(sid: str) -> List[SudoersEntry]:
+def _common_sudoers(
+    sid: str,
+    crm_attrs: str,
+    hook_helper_example: str,
+    hook_helper_desc: str,
+) -> List[SudoersEntry]:
+    """THE shared sudoers entries (M1.9, five-pillar review): _angi_sudoers
+    and _legacy_sudoers hand-synced byte-identical F3/F4-anchored regexes
+    (requiretty, crm_attribute, hookHelper); only the description/example
+    cosmetics differ per architecture.
+
+    F3/F4 (external audit 2026-12-16): every pattern is anchored to the
+    sidadm and this SID's attributes now. The old unanchored forms
+    matched ANY user's Defaults/grant for ANY hana_<sid> - deleting
+    every sidadm line from the captured sudoers still validated clean
+    (always-PASS exactly on the broken configs this check exists to
+    catch), while the exact 'ALL=(ALL)' requirement CRITICIZED the
+    valid 'ALL=(root)' style. Cmnd_Alias forms cannot name the sidadm
+    on their own line, so they additionally require a sidadm grant
+    line (also_requires) - an alias definition without a grant is not
+    a permission.
+    """
     sid_lower = sid.lower()
-    # F3/F4 (external audit 2026-12-16): every pattern is anchored to the
-    # sidadm and this SID's attributes now. The old unanchored forms
-    # matched ANY user's Defaults/grant for ANY hana_<sid> - deleting
-    # every sidadm line from the captured sudoers still validated clean
-    # (always-PASS exactly on the broken configs this check exists to
-    # catch), while the exact 'ALL=(ALL)' requirement CRITICIZED the
-    # valid 'ALL=(root)' style. Cmnd_Alias forms cannot name the sidadm
-    # on their own line, so they additionally require a sidadm grant
-    # line (also_requires) - an alias definition without a grant is not
-    # a permission.
+    grant = rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:"
     return [
         SudoersEntry(
             # Match both styles:
             #   Defaults:s4dadm !requiretty          (direct user style)
             #   Defaults!ALIAS1, ALIAS2 !requiretty  (Cmnd_Alias style)
             line_pattern=rf"(Defaults:\s*{sid_lower}adm\s+.*!requiretty|Defaults!\s*\w+.*!requiretty)",
-            also_requires=rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:",
+            also_requires=grant,
             description="Disable requiretty for sidadm",
             example_line=f"Defaults:{sid_lower}adm !requiretty",
         ),
@@ -86,22 +98,31 @@ def _angi_sudoers(sid: str) -> List[SudoersEntry]:
             #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_site_srHook_*
             #   Cmnd_Alias S4D_CMDS = /usr/sbin/crm_attribute -n hana_s4d_*
             line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*crm_attribute\s+-n\s+hana_(?:\*|{sid_lower}_)|Cmnd_Alias\s+\w+.*crm_attribute.*hana_(?:\*|{sid_lower}_))",
-            also_requires=rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:",
-            description="Allow crm_attribute for hana_* attributes",
-            example_line=f"{sid_lower}adm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_*",
+            also_requires=grant,
+            description=f"Allow crm_attribute for {crm_attrs} attributes",
+            example_line=f"{sid_lower}adm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n {crm_attrs}",
         ),
         SudoersEntry(
             # Match both styles (run-as user is any '(ALL)'/'(root)'
             # style, F4; the alias form requires a sidadm grant):
-            #   s4dadm ALL=(ALL) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper
-            #   Cmnd_Alias FENCE = /usr/bin/SAPHanaSR-hookHelper --sid=S4D --case=*
+            #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/SAPHanaSR-hookHelper
+            #   Cmnd_Alias FENCE = /usr/sbin/SAPHanaSR-hookHelper --sid=S4D --case=*
             line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*SAPHanaSR-hookHelper|Cmnd_Alias\s+\w+\s*=\s*/usr/(?:s?bin)/SAPHanaSR-hookHelper)",
-            also_requires=rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:",
-            description="Allow SAPHanaSR-hookHelper (required when action_on_lost=fence)",
-            example_line=f"{sid_lower}adm ALL=(ALL) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper",
+            also_requires=grant,
+            description=hook_helper_desc,
+            example_line=hook_helper_example,
             is_optional=True,
         ),
     ]
+
+
+def _angi_sudoers(sid: str) -> List[SudoersEntry]:
+    return _common_sudoers(
+        sid,
+        crm_attrs="hana_*",
+        hook_helper_example=f"{sid.lower()}adm ALL=(ALL) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper",
+        hook_helper_desc="Allow SAPHanaSR-hookHelper (required when action_on_lost=fence)",
+    )
 
 
 _ANGI_PROVIDER_FILES = [
@@ -142,45 +163,15 @@ def _legacy_trace() -> TraceConfig:
 
 
 def _legacy_sudoers(sid: str) -> List[SudoersEntry]:
-    sid_lower = sid.lower()
-    # F3/F4 (external audit 2026-12-16): anchored like _angi_sudoers -
-    # sidadm user, this SID's attributes, any '(ALL)'/'(root)' run-as
+    # F3/F4 (external audit 2026-12-16): anchored via the shared builder
+    # - sidadm user, this SID's attributes, any '(ALL)'/'(root)' run-as
     # style, and Cmnd_Alias forms only with a sidadm grant line.
-    return [
-        SudoersEntry(
-            # Match both styles:
-            #   Defaults:s4dadm !requiretty          (direct user style)
-            #   Defaults!ALIAS1, ALIAS2 !requiretty  (Cmnd_Alias style)
-            line_pattern=rf"(Defaults:\s*{sid_lower}adm\s+.*!requiretty|Defaults!\s*\w+.*!requiretty)",
-            also_requires=rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:",
-            description="Disable requiretty for sidadm",
-            example_line=f"Defaults:{sid_lower}adm !requiretty",
-        ),
-        SudoersEntry(
-            # Match multiple sudoers styles (run-as user is any
-            # '(ALL)'/'(root)' style; attributes are the wildcard or
-            # this SID):
-            #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_*
-            #   s4dadm ALL=(root) NOPASSWD: ..., /usr/sbin/crm_attribute -n hana_s4d_*
-            #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_site_srHook_*
-            #   Cmnd_Alias S4D_CMDS = /usr/sbin/crm_attribute -n hana_s4d_*
-            line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*crm_attribute\s+-n\s+hana_(?:\*|{sid_lower}_)|Cmnd_Alias\s+\w+.*crm_attribute.*hana_(?:\*|{sid_lower}_))",
-            also_requires=rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:",
-            description=f"Allow crm_attribute for hana_{sid_lower}_* attributes",
-            example_line=f"{sid_lower}adm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_{sid_lower}_*",
-        ),
-        SudoersEntry(
-            # Match both styles (run-as user is any '(ALL)'/'(root)'
-            # style, F4; the alias form requires a sidadm grant):
-            #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/SAPHanaSR-hookHelper
-            #   Cmnd_Alias FENCE = /usr/sbin/SAPHanaSR-hookHelper --sid=S4D --case=*
-            line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*SAPHanaSR-hookHelper|Cmnd_Alias\s+\w+\s*=\s*/usr/(?:s?bin)/SAPHanaSR-hookHelper)",
-            also_requires=rf"{sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:",
-            description="Allow SAPHanaSR-hookHelper",
-            example_line=f"{sid_lower}adm ALL=(ALL) NOPASSWD: /usr/sbin/SAPHanaSR-hookHelper *",
-            is_optional=True,
-        ),
-    ]
+    return _common_sudoers(
+        sid,
+        crm_attrs=f"hana_{sid.lower()}_*",
+        hook_helper_example=f"{sid.lower()}adm ALL=(ALL) NOPASSWD: /usr/sbin/SAPHanaSR-hookHelper *",
+        hook_helper_desc="Allow SAPHanaSR-hookHelper",
+    )
 
 
 _LEGACY_PROVIDER_FILES = [
