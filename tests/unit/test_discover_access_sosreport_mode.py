@@ -5,7 +5,7 @@ cluster detection and selection, alias resolution, missing-node
 handling, the live-preferred access check, live hardware collection,
 and the saved config - only ran on real archives. These tests build
 sosreport trees on disk and stub the SSH probe, so the whole path runs
-offline (STATUS.md listed it as offline-untestable; it is not).
+offline (an earlier state doc listed it as offline-untestable; it is not).
 """
 
 from pathlib import Path

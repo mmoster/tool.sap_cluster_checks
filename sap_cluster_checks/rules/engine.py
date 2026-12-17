@@ -10,7 +10,7 @@ get_rhel_major) from models.py. The implementation lives in focused
 mixins - loading (loader.py), sosreport machinery (sosreport.py),
 per-node execution (execution.py), scope aggregation (scopes.py), and
 the custom_check handlers (handlers/) - each readable on its own;
-see STATUS.md's architecture map.
+see docs/architecture.md.
 """
 
 import logging

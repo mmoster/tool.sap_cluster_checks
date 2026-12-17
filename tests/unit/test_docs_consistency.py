@@ -261,18 +261,29 @@ def test_release_references_match_package_version():
         )
 
 
-def test_status_file_release_matches_package_version():
-    """STATUS.md is the AI/contributor orientation file - its release
-    line must match version.py so tools never read a stale state."""
+def test_architecture_map_paths_exist():
+    """docs/architecture.md is the module map - every path in its table
+    must exist on disk (REVIEW_CLAUDE_STATUS 2026-12-17: the old
+    STATUS.md map could rot silently; this pin cannot)."""
     import re as _re
 
-    from sap_cluster_checks.version import __version__
+    text = (REPO_ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
+    first_cells = _re.findall(r"^\|\s*`([^`]+)`", text, _re.MULTILINE)
+    assert len(first_cells) >= 25, "the architecture map lost its table?"
 
-    status = (REPO_ROOT / "STATUS.md").read_text(encoding="utf-8")
-    m = _re.search(r"Current release:\*\* v(\d+\.\d+\.\d+)", status)
-    assert m, "STATUS.md needs a '**Current release:** vX.Y.Z (date)' line"
-    assert m.group(1) == __version__, (
-        f"STATUS.md says release {m.group(1)} but the package version is "
-        f"{__version__} - refresh STATUS.md at the release (it is the "
-        "orientation file for AI tools and contributors)"
-    )
+    def resolve(token):
+        if "*" in token:
+            return None
+        if token.startswith(("sap_cluster_checks/", "schema/")):
+            return REPO_ROOT / token
+        # lib/, access/, rules/, report/, report_generator.py, executor.py
+        return REPO_ROOT / "sap_cluster_checks" / token
+
+    missing = []
+    for token in first_cells:
+        # comma-separated cells name several modules - check each part
+        for part in [t.strip() for t in token.split(",")]:
+            path = resolve(part)
+            if path is not None and not path.exists():
+                missing.append(part)
+    assert not missing, f"architecture.md names modules that do not exist: {missing}"

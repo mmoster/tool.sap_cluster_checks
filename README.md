@@ -144,7 +144,8 @@ Full topic: `sap-hc --describe cron`.
 
 | Document | Content |
 |---|---|
-| [STATUS.md](STATUS.md) | Current state, architecture map, recent changes, improvement pointers (CI-pinned) |
+| [AGENTS.md](AGENTS.md) | Agent guidance: conventions, the read-only rule, report filename contract |
+| [docs/architecture.md](docs/architecture.md) | Module map (CI-pinned: every listed path exists) |
 | `sap-hc --describe` | All checks and topics, rendered from the installed rules |
 | [docs/command_reference.md](docs/command_reference.md) | Commands collected per category |
 | [docs/advanced_usage.md](docs/advanced_usage.md) | Saved configuration, audit mode, PDF colors, platform matrix |

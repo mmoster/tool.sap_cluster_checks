@@ -32,6 +32,27 @@ pip install -e .[test]
 Requirements: Python >= 3.9. The only runtime dependency is PyYAML;
 `fpdf2` is optional (PDF reports) via `pip install -e .[pdf]`.
 
+## Project philosophy
+
+Four rules shape most code decisions here:
+
+- **Read-only operation, always.** The tool never modifies Pacemaker,
+  Corosync, or SAP HANA configuration, and never writes to analyzed
+  SOSreport archives. Suggestions are advisory text; remediation is
+  done by the administrator, never automated.
+- **Declarative rules over hardcoded checks.** Health checks are YAML
+  (`rules/health_checks/CHK_*.yaml`); Python is the engine. Every rule
+  separates data collection, parsing, and validation - the identical
+  validation runs against live systems and offline SOSreports.
+- **Fail safe and degrade gracefully.** Missing data is SKIPPED with a
+  reason, never a crash or a false FAILED; broad exception catching is
+  acceptable at error boundaries so one broken check cannot take down
+  a run.
+- **Honest status reporting.** A check never reports PASSED when it
+  could not validate anything; edge states (partially running,
+  standby, offline) are modeled explicitly, never collapsed into a
+  binary good/bad.
+
 ## Running the tests
 
 The test suite must pass before a pull request can be merged:
@@ -45,6 +66,11 @@ ruff check .        # lint
 New health checks and bug fixes require test coverage. Unit tests replay
 captured cluster outputs (SSH fixtures / SOSreport corpora), so no live
 cluster is needed to run the suite.
+
+Known flake guards (do not "fix" these in tests): the PDF header
+clock is frozen in the rerender-identity test; analysis YAML filenames
+carry second granularity, so two-run tests sleep 1.1 s; `monkeypatch`
+must own environment variables that `main()` writes.
 
 ## Adding or changing health checks
 
@@ -92,6 +118,17 @@ before pushing:
 pip install pre-commit
 pre-commit install
 ```
+
+## Output files
+
+Default output directory is `./results/` (gitignored). The naming has
+one hard rule: **state files need stable names because the tool reads
+them back on later runs** - `cluster_access_config.yaml` and
+`last_run_status.yaml` are never timestamped. Everything else carries
+timestamps: report YAMLs and PDFs
+(`{YYYYMMDD_HHMMSS}_{cluster}_hc_{hash8}.yaml`,
+`{YYYYMMDD}_health_check_report_{cluster}_{HHMM}_hc_{hash8}.pdf`) and
+the write-only config reference snapshots (`{ts}_{cluster}_config.yaml`).
 
 ## Output streams and logging
 
