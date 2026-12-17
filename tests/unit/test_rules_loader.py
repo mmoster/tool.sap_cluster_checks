@@ -83,6 +83,44 @@ class TestLoadRulesEdges:
             "one broken rule file must not take down rule loading"
         )
 
+    def test_unknown_custom_check_is_skipped_not_loaded(self, tmp_path, caplog):
+        """R-5 (re-review 2026-12-17): a misspelled custom_check name used
+        to load fine and pass VACUOUSLY at run time - resolve_handler
+        returned None, the rule carries no expectations to fail, and
+        match_mode 'all' with zero failed expectations reads as PASSED.
+        The loader must skip it with a named reason, like the unknown
+        severity."""
+        import logging
+
+        rules_dir = tmp_path / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "CHK_GHOST.yaml").write_text(
+            "check_id: CHK_GHOST\ndescription: broken handler name\n"
+            "validation_logic:\n  custom_check: no_such_handler\n"
+        )
+        (rules_dir / "CHK_GOOD.yaml").write_text(VALID_RULE)
+
+        engine = RulesEngine(rules_path=str(rules_dir))
+        with caplog.at_level(logging.WARNING, logger="sap_cluster_checks.rules.loader"):
+            rules = engine.load_rules()
+
+        assert [r.check_id for r in rules] == ["CHK_TEST_ONE"], (
+            "a rule whose custom_check resolves to no handler must not load"
+        )
+        assert "unknown custom_check" in caplog.text
+        assert "detection" in caplog.text, "the warning names the registered handlers"
+
+    def test_registered_custom_check_still_loads(self, tmp_path):
+        rules_dir = tmp_path / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "CHK_DETECT.yaml").write_text(
+            "check_id: CHK_DETECT\ndescription: detection rule\n"
+            "validation_logic:\n  type: detection\n"
+        )
+        engine = RulesEngine(rules_path=str(rules_dir))
+        rules = engine.load_rules()
+        assert [r.check_id for r in rules] == ["CHK_DETECT"]
+
     def test_list_rules_summarizes_loaded_rules(self):
         import contextlib
         import io

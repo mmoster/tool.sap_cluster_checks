@@ -3,7 +3,8 @@
 ## Unreleased
 
 Wrong-verdict window of the 2026-12-17 re-review (C2, v3.10.1):
-F-1, F-2, F-3, F-13.
+F-1, F-2, F-3, F-13. Security hardening window: R-1, R-2, R-3, R-4,
+R-5.
 
 ### Fixed
 
@@ -28,6 +29,33 @@ F-1, F-2, F-3, F-13.
   longer reads the workstation's /etc/sysconfig/sbd - both local-file
   fallbacks run only when a discovered node is local (the tool running
   on a cluster node).
+- R-1: archive validation rejects members whose path traverses a
+  previously-seen symlink member (and hardlinks to a symlink member).
+  A symlink chain ("a/b/l -> ../..", "a/b/l/s -> ../..",
+  "a/b/l/s/pwn") was accepted by the validator - only GNU tar's
+  deferred-symlink behaviour kept the file inside the extraction
+  root. Plain symlinks without nested members stay allowed (real
+  sosreports contain them).
+- R-2: secret redaction covers dict keys, JSON members and XML
+  nvpair attributes. A string value under a secret-shaped key
+  ({"passwd": "s3cret"}) is replaced wholesale - only "passwd=x" text
+  was masked before; '"passwd": "x"' and name="passwd" value="x"
+  forms were invisible to the assignment regex. Non-string values
+  under secret-shaped keys keep their type (hacluster_password is a
+  bool in install status).
+- R-3: the crm_report collector hostname (REPORT_TARGET/REPORT_MASTER,
+  the last fallback for sos 4.x label-named archives) passes
+  valid_hostname - a hostile archive can no longer smuggle an
+  injection-shaped value into the saved config as a node key. An
+  invalid REPORT_TARGET falls through to REPORT_MASTER.
+- R-4: a search pattern that raises (invalid regex, say) no longer
+  fails open. The parse error is logged, and every expectation on the
+  errored key fails closed ("Could not parse '<key>': ...") instead of
+  evaluating the None - not_exists/ne/not_in used to PASS vacuously.
+  Plain missing data keeps its normal operator semantics.
+- R-5: the loader skips rules whose custom_check name resolves to no
+  registered handler (with a warning naming the registered handlers).
+  Such rules used to load and pass vacuously at run time.
 
 ## v3.10.1 (2026-12-17)
 

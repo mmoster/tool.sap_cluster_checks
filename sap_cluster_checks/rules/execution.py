@@ -213,9 +213,14 @@ class ExecutionMixin:
                         parsed[name] = match.group(group) if group <= len(match.groups()) else None
                 else:
                     parsed[name] = None
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - error boundary: one broken pattern must not kill the run
                 parsed[name] = None
                 parsed[f"{name}_error"] = str(e)
+                # R-4 (re-review 2026-12-17): the parse error was
+                # silently swallowed - expectations then evaluated the
+                # None (not_exists PASSED vacuously, fail-open). Log it;
+                # evaluate_expectation fails closed on _error keys.
+                logger.warning("search pattern %r failed to parse: %s", name, e)
 
         return parsed
 

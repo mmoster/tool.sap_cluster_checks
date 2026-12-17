@@ -249,6 +249,8 @@ class SOSReportDiscoveryMixin:
         REPORT_TARGET/REPORT_MASTER - the node the report was collected
         on. Returns None when no collector file exists.
         """
+        from ..executor import valid_hostname
+
         for collector in sorted(
             Path(item_path).glob("sos_commands/pacemaker/crm_report*/collector")
         ):
@@ -257,11 +259,24 @@ class SOSReportDiscoveryMixin:
             except OSError as e:  # noqa: BLE001 - E1-Rest: visible below
                 logger.debug("crm_report collector read failed: %s", e)
                 continue
-            match = re.search(r'REPORT_TARGET="([^"]+)"', content) or re.search(
-                r'REPORT_MASTER="([^"]+)"', content
-            )
-            if match:
-                return match.group(1).split(".")[0]
+            for source in ("REPORT_TARGET", "REPORT_MASTER"):
+                match = re.search(rf'{source}="([^"]+)"', content)
+                if not match:
+                    continue
+                candidate = match.group(1).split(".")[0]
+                # R-3 (re-review 2026-12-17): the collector file is
+                # remote-controlled archive content - the same S4 rule
+                # as every other hostname source. A hostile archive
+                # must not smuggle an injection-shaped value into the
+                # saved config (it becomes an SSH target later).
+                if valid_hostname(candidate):
+                    return candidate
+                if candidate:
+                    logger.warning(
+                        "crm_report collector carries implausible %s %r - ignored",
+                        source,
+                        candidate,
+                    )
         return None
 
     def _check_sosreport_extended_data(self, sosreports: Dict[str, str]) -> None:

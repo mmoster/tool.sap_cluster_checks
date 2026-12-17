@@ -11,6 +11,7 @@ from typing import Dict, List
 
 import yaml
 
+from .handlers import CUSTOM_CHECK_HANDLERS, resolve_handler
 from .models import RuleDefinition
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,23 @@ class RulesLoadingMixin:
                         "Skip %s: empty expectations (add expectations or mark "
                         "type: detection / custom_check)",
                         rule_file.name,
+                    )
+                    continue
+                # R-5 (re-review 2026-12-17): an unknown custom_check
+                # name used to load fine and pass VACUOUSLY at run
+                # time - resolve_handler returned None, the rule has no
+                # expectations to fail, and match_mode 'all' with zero
+                # failed expectations reads as PASSED. Same treatment
+                # as the unknown severity: skip at load, with a named
+                # reason and the registered handlers.
+                if rule.validation_logic.get("custom_check") and (
+                    resolve_handler(rule.validation_logic) is None
+                ):
+                    logger.warning(
+                        "Skip %s: unknown custom_check %r (registered: %s)",
+                        rule_file.name,
+                        rule.validation_logic["custom_check"],
+                        ", ".join(sorted(CUSTOM_CHECK_HANDLERS)),
                     )
                     continue
                 self.rules.append(rule)

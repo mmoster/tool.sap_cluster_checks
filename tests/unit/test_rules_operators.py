@@ -62,6 +62,49 @@ class TestNotExistsOperator:
         assert passed is False
 
 
+class TestParseErrorFailsClosed:
+    """R-4 (re-review 2026-12-17): a search pattern that raised (invalid
+    regex) leaves parsed[key] = None plus a {key}_error companion. The
+    absence-shaped operators used to evaluate the None and PASS
+    vacuously - fail closed instead: the check could not validate
+    anything about this key. Missing data (no _error companion) keeps
+    its normal operator semantics."""
+
+    def test_not_exists_on_errored_key_fails(self):
+        passed, msg, _ = _evaluate(
+            {"key": None, "key_error": "invalid regex"},
+            {"key": "key", "operator": "not_exists"},
+        )
+        assert passed is False
+        assert "Could not parse 'key'" in msg
+        assert "invalid regex" in msg
+
+    def test_ne_on_errored_key_fails(self):
+        passed, msg, _ = _evaluate(
+            {"key": None, "key_error": "boom"},
+            {"key": "key", "operator": "ne", "value": "x"},
+        )
+        assert passed is False
+
+    def test_not_in_on_errored_key_fails(self):
+        passed, msg, _ = _evaluate(
+            {"key": None, "key_error": "boom"},
+            {"key": "key", "operator": "not_in", "value": ["x"]},
+        )
+        assert passed is False
+
+    def test_exists_false_on_errored_key_fails(self):
+        passed, msg, _ = _evaluate(
+            {"key": None, "key_error": "boom"},
+            {"key": "key", "operator": "exists", "value": False},
+        )
+        assert passed is False
+
+    def test_missing_data_without_error_keeps_semantics(self):
+        passed, _, _ = _evaluate({"key": None}, {"key": "key", "operator": "not_exists"})
+        assert passed is True, "a plain absent key still passes not_exists"
+
+
 class TestEqOperator:
     def test_string_equality(self):
         passed, msg, pass_msg = _evaluate(

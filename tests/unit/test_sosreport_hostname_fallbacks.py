@@ -81,3 +81,29 @@ def test_no_hostname_sources_means_not_discovered(tmp_path, capsys):
     found = _Discovery(str(tmp_path)).discover_sosreports()
 
     assert found == {}
+
+
+def test_hostile_collector_value_is_rejected(tmp_path, caplog):
+    """R-3 (re-review 2026-12-17): the collector file is remote-controlled
+    archive content. An injection-shaped REPORT_TARGET (path separator,
+    shell metachars, leading dash for ssh options) must not become a
+    node key - it is an SSH target later."""
+    d = _make_sosreport(tmp_path, "sosreport-node1-label-2026-09-14-abcdefg")
+    _add_crm_report_collector(d, "host; rm -rf /")
+
+    found = _Discovery(str(tmp_path)).discover_sosreports()
+
+    assert found == {}, "an implausible collector hostname must yield no node"
+
+
+def test_collector_with_invalid_target_falls_through_to_master(tmp_path):
+    """REPORT_TARGET invalid -> the REPORT_MASTER line may still hold the
+    node name; only a fully implausible pair yields nothing."""
+    d = _make_sosreport(tmp_path, "sosreport-node1-label-2026-09-14-abcdefg")
+    crm = d / "sos_commands" / "pacemaker" / "crm_report"
+    crm.mkdir(parents=True)
+    (crm / "collector").write_text('REPORT_MASTER="node1"\nREPORT_TARGET="host; rm -rf /"\n')
+
+    found = _Discovery(str(tmp_path)).discover_sosreports()
+
+    assert list(found.keys()) == ["node1"]

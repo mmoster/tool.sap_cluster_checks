@@ -359,3 +359,63 @@ class TestF15HardlinkEscape:
 
         ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "sl-ok.tar.gz", build))
         assert ok is True, reason
+
+
+class TestR1SymlinkChain:
+    """R-1 (re-review 2026-12-17): a member path that traverses a
+    previously-seen symlink member was accepted by the validator. Every
+    member looks rooted when resolved textually, but on disk tar
+    resolves the path through the symlink - with 'a/b/l -> ../..',
+    'a/b/l/s -> ../..', 'a/b/l/s/pwn' the file escapes the extraction
+    root unless GNU tar's deferred-symlink handling happens to block
+    it. The validator must reject the chain itself."""
+
+    def test_symlink_chain_traversal_is_rejected(self, tmp_path):
+        def build(tf):
+            _add_file(tf, "sosreport-x/version.txt", b"sos\n")
+            _add_symlink(tf, "sosreport-x/a/b/l", "../../..")
+            _add_symlink(tf, "sosreport-x/a/b/l/s", "../../..")
+            _add_file(tf, "sosreport-x/a/b/l/s/pwn", b"escaped\n")
+
+        ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "chain.tar.gz", build))
+        assert ok is False
+        assert "traverses a symlink" in reason
+
+    def test_file_below_a_safe_symlink_is_rejected_too(self, tmp_path):
+        """Even an inward-pointing symlink as a DIRECTORY component must
+        not carry members: tar resolves them through the link, which is
+        not what the textual check sees."""
+
+        def build(tf):
+            _add_file(tf, "sosreport-x/version.txt", b"sos\n")
+            _add_symlink(tf, "sosreport-x/sos_commands/link", ".")
+            _add_file(tf, "sosreport-x/sos_commands/link/data", b"x")
+
+        ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "below.tar.gz", build))
+        assert ok is False
+        assert "traverses a symlink" in reason
+
+    def test_hardlink_to_a_symlink_member_is_rejected(self, tmp_path):
+        """A hardlink whose target is a symlink member aliases the
+        symlink itself - same escape, one hop later."""
+
+        def build(tf):
+            _add_file(tf, "sosreport-x/version.txt", b"sos\n")
+            _add_symlink(tf, "sosreport-x/sos_commands/link", "../..")
+            _add_hardlink(tf, "sosreport-x/h", "sosreport-x/sos_commands/link")
+
+        ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "hl-to-sl.tar.gz", build))
+        assert ok is False
+        assert "traverses a symlink" in reason
+
+    def test_plain_symlink_without_children_still_passes(self, tmp_path):
+        """sos archives DO contain symlinks (e.g. sos_commands helpers);
+        only members NESTED BELOW one are rejected."""
+
+        def build(tf):
+            _add_file(tf, "sosreport-x/version.txt", b"sos\n")
+            _add_file(tf, "sosreport-x/sos_commands/pacemaker/pcs_config", b"x")
+            _add_symlink(tf, "sosreport-x/sos_commands/current", "../version.txt")
+
+        ok, reason = validate_sosreport_archive(_make_tar(tmp_path, "sl-alone.tar.gz", build))
+        assert ok is True, reason

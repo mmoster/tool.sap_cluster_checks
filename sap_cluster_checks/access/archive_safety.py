@@ -11,6 +11,12 @@ extraction directory:
 - character and block device nodes (sosreports never contain them)
 - symlinks with absolute targets or targets escaping the extraction
   root
+- members whose path traverses a previously-seen symlink member: on
+  disk tar resolves the path through the symlink, so a crafted chain
+  ('a/b/l -> ../..', 'a/b/l/s -> ../..', 'a/b/l/s/pwn') would leave
+  the extraction root even though every member looks rooted when
+  resolved textually (R-1, re-review 2026-12-17). Hardlinks to a
+  symlink member are rejected for the same reason.
 
 FIFO members are allowed: real sosreports contain them (the systemd
 plugin captures `run/systemd/sessions/*.ref` as FIFOs) and extracting
@@ -90,6 +96,17 @@ def validate_sosreport_archive(archive_path: str) -> tuple:
             top_levels = set()
             count = 0
             total_size = 0
+            # R-1 (re-review 2026-12-17): normalized paths of SYMLINK
+            # members seen so far, in archive order. A member whose path
+            # traverses one of them is rejected: the validator resolves
+            # member names textually, but on disk tar resolves them
+            # through the symlink - a chain ('a/b/l -> ../..',
+            # 'a/b/l/s -> ../..', 'a/b/l/s/pwn') was accepted by the
+            # validator and only GNU tar's deferred-symlink behaviour
+            # kept the file inside the extraction root. No real sosreport
+            # nests members below a symlinked directory (sos does not
+            # follow symlinked dirs when collecting).
+            symlink_paths = set()
             for member in tf:
                 count += 1
                 if count > MAX_MEMBERS:
@@ -101,6 +118,7 @@ def validate_sosreport_archive(archive_path: str) -> tuple:
                         f"uncompressed size exceeds {MAX_UNCOMPRESSED} bytes (at member {count})",
                     )
                 name = member.name
+                norm = posixpath.normpath(name.replace("\\", "/"))
 
                 if _member_escapes(name):
                     return (False, f"member path escapes the extraction directory: {name!r}")
@@ -111,6 +129,25 @@ def validate_sosreport_archive(archive_path: str) -> tuple:
                     )
                 if member.ischr() or member.isblk():
                     return (False, f"device node not allowed in a sosreport: {name!r}")
+
+                traversed = None
+                parts = norm.split("/")
+                for i in range(1, len(parts)):
+                    if "/".join(parts[:i]) in symlink_paths:
+                        traversed = "/".join(parts[:i])
+                        break
+                if traversed is None and member.islnk() and member.linkname:
+                    # a hardlink to a symlink member aliases the symlink
+                    # itself - same traversal, one hop later
+                    if posixpath.normpath(member.linkname.replace("\\", "/")) in symlink_paths:
+                        traversed = posixpath.normpath(member.linkname.replace("\\", "/"))
+                if traversed is not None:
+                    return (
+                        False,
+                        f"member path traverses a symlink ({traversed!r}): {name!r}",
+                    )
+                if member.issym():
+                    symlink_paths.add(norm)
 
                 components = name.replace("\\", "/").split("/")
                 first = components[0]

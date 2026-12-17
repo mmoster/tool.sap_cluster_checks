@@ -67,6 +67,16 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
 
     actual = parsed.get(key)
 
+    # R-4 (re-review 2026-12-17): a pattern that RAISED (invalid regex,
+    # for example) leaves parsed[key] = None plus a {key}_error companion.
+    # Absence-shaped operators (not_exists, ne, not_in, ...) would pass
+    # vacuously on the None - fail closed instead: the check could not
+    # validate anything about this key. Missing data has NO _error
+    # companion and keeps its normal operator semantics.
+    parse_error = parsed.get(f"{key}_error")
+    if parse_error:
+        return False, f"Could not parse '{key}': {parse_error}", None
+
     # Support template variables: ${key} is replaced with parsed[key]
     def replace_var(match: Any) -> str:
         var_name = match.group(1)

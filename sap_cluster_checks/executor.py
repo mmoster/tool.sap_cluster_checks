@@ -106,6 +106,17 @@ _SECRET_RE = re.compile(
     rf"(?i)\b({_SECRET_KEY_GROUP})"
     r"\s*[=:]\s*(\"[^\"]*\"|'[^']*'|\S+)"
 )
+# R-2 (re-review 2026-12-17): quoted-key and XML forms the plain
+# assignment regex cannot see. JSON members ('"passwd": "x"') fail the
+# plain regex because the quote sits between key and colon; XML
+# nvpair attributes ('name="passwd" value="x"') hide the value behind
+# the unrelated 'value' key.
+_SECRET_JSON_MEMBER_RE = re.compile(
+    rf"(?i)[\"']({_SECRET_KEY_GROUP})[\"'](\s*:\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+)
+_SECRET_XML_NVPAIR_RE = re.compile(
+    rf"(?i)(name\s*=\s*[\"'])({_SECRET_KEY_GROUP})([\"']\s+value\s*=\s*[\"'])[^\"']*[\"']"
+)
 
 
 def is_secret_key(key: str) -> bool:
@@ -166,7 +177,12 @@ def _active_recording_path():
 
 def _redact_secrets(text: str) -> str:
     """Mask credential-looking assignments before anything hits disk."""
-    return _SECRET_RE.sub(lambda m: f"{m.group(1)}=REDACTED", text)
+    text = _SECRET_RE.sub(lambda m: f"{m.group(1)}=REDACTED", text)
+    text = _SECRET_JSON_MEMBER_RE.sub(lambda m: f'"{m.group(1)}"{m.group(2)}"REDACTED"', text)
+    text = _SECRET_XML_NVPAIR_RE.sub(
+        lambda m: f'{m.group(1)}{m.group(2)}{m.group(3)}REDACTED"', text
+    )
+    return text
 
 
 def redact_secrets(text: str) -> str:
@@ -179,14 +195,26 @@ def redact_secrets_deep(obj):
     """Redact credential-looking strings throughout a nested structure.
 
     Applies _redact_secrets to every string in dicts, lists, and tuples;
-    other types pass through unchanged. Used at the report seams (YAML
+    other types pass through unchanged. A STRING value under a
+    secret-shaped key (is_secret_key) is the secret itself and is
+    replaced wholesale (R-2, re-review 2026-12-17: {'passwd': 's3cret'}
+    used to pass unchanged - the assignment regex only sees
+    'passwd=x' text). Non-string values under secret-shaped keys keep
+    their type: 'hacluster_password' is a bool in install status, and
+    a bool cannot leak a credential. Used at the report seams (YAML
     dump, PDF render) so generated files stay clean by enforcement,
     not by convention.
     """
     if isinstance(obj, str):
         return _redact_secrets(obj)
     if isinstance(obj, dict):
-        return {k: redact_secrets_deep(v) for k, v in obj.items()}
+        redacted = {}
+        for k, v in obj.items():
+            if isinstance(v, str) and is_secret_key(k):
+                redacted[k] = "REDACTED"
+            else:
+                redacted[k] = redact_secrets_deep(v)
+        return redacted
     if isinstance(obj, (list, tuple)):
         converted = [redact_secrets_deep(v) for v in obj]
         return tuple(converted) if isinstance(obj, tuple) else converted

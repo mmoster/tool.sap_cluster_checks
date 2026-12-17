@@ -29,6 +29,20 @@ class TestRedactSecrets:
     def test_clean_content_untouched(self):
         assert executor.redact_secrets(CLEAN_FENCE_OUTPUT) == CLEAN_FENCE_OUTPUT
 
+    def test_json_member_masked(self):
+        """R-2: '"passwd": "x"' hides behind the quote between key and
+        colon - the plain assignment regex cannot see it."""
+        out = executor.redact_secrets('{"username": "admin", "passwd": "Sup3rS3cret"}')
+        assert "Sup3rS3cret" not in out
+        assert '"passwd": "REDACTED"' in out
+
+    def test_xml_nvpair_masked(self):
+        """R-2: XML attribute pairs ('name="passwd" value="x"') hide the
+        value behind the unrelated 'value' key."""
+        out = executor.redact_secrets('<nvpair id="fence-ipmi" name="passwd" value="Sup3rS3cret"/>')
+        assert "Sup3rS3cret" not in out
+        assert 'name="passwd" value="REDACTED"' in out
+
 
 class TestRedactSecretsDeep:
     def test_walks_nested_structures(self):
@@ -52,6 +66,28 @@ class TestRedactSecretsDeep:
     def test_tuples_preserved(self):
         out = executor.redact_secrets_deep(("passwd=a", 1))
         assert isinstance(out, tuple) and "passwd=REDACTED" == out[0]
+
+    def test_secret_dict_key_value_replaced(self):
+        """R-2 (re-review 2026-12-17): {'passwd': 's3cret'} passed
+        unchanged - only 'passwd=x' TEXT was masked. The value under a
+        secret-shaped key is the secret itself."""
+        out = executor.redact_secrets_deep(
+            {
+                "stonith": {"passwd": "s3cret", "params": {"password": "p", "ip": "10.0.0.5"}},
+                "cluster": "hana2",
+            }
+        )
+        assert out["stonith"]["passwd"] == "REDACTED"
+        assert out["stonith"]["params"]["password"] == "REDACTED"
+        assert out["stonith"]["params"]["ip"] == "10.0.0.5"
+        assert out["cluster"] == "hana2"
+
+    def test_secret_keyed_bool_keeps_its_type(self):
+        """hacluster_password is a bool in install status - a bool
+        cannot leak a credential and the status icons read it."""
+        out = executor.redact_secrets_deep({"hacluster_password": True, "token": None})
+        assert out["hacluster_password"] is True
+        assert out["token"] is None
 
 
 class TestYamlDumpSeam:
