@@ -74,6 +74,171 @@ def determine_needed_steps(status: dict) -> list:
     return steps_needed
 
 
+# THE step ladder (M2, five-pillar review): ordered renderers, one per
+# installation step. The first {step_num} in each text is formatted by
+# the loop; the packages step interpolates the missing-package list and
+# the stonith/hana steps embed the shared guide blocks.
+def _step_subscription(step_num, status):
+    return f"""
+STEP {step_num}: REGISTER SUBSCRIPTION (both nodes)
+---------------------------------------------------------------
+  # Register system and attach SAP subscription
+  subscription-manager register
+  subscription-manager attach --pool=<SAP_POOL_ID>
+
+  # Enable High Availability repository (RHEL 9)
+  subscription-manager repos --enable=rhel-9-for-x86_64-highavailability-rpms
+"""
+
+
+def _step_firewall(step_num, status):
+    return f"""
+STEP {step_num}: CONFIGURE FIREWALL (both nodes)
+---------------------------------------------------------------
+  # Allow High Availability traffic through the firewall
+  firewall-cmd --permanent --add-service=high-availability
+  firewall-cmd --reload
+
+  # Verify
+  firewall-cmd --list-services | grep high-availability
+"""
+
+
+def _step_packages(step_num, status):
+    missing = status["missing_packages"]
+    pkg_list = " ".join(missing) if missing else "pacemaker pcs fence-agents-all sap-hana-ha"
+    return f"""
+STEP {step_num}: INSTALL CLUSTER PACKAGES (both nodes)
+---------------------------------------------------------------
+  # Install required packages
+  dnf install -y {pkg_list}
+
+  # SAP resource agent package (install ONE):
+  dnf install -y sap-hana-ha  # RHEL 9/10, Scale-Up & Scale-Out (required for RHEL 10)
+  # Legacy alternatives (RHEL 8/9 only):
+  #   dnf install -y resource-agents-sap-hana           # legacy Scale-Up
+  #   dnf install -y resource-agents-sap-hana-scaleout  # legacy Scale-Out
+
+  # Verify installation
+  rpm -q pacemaker corosync pcs sap-hana-ha
+"""
+
+
+def _step_hacluster(step_num, status):
+    return f"""
+STEP {step_num}: SET HACLUSTER PASSWORD (both nodes)
+---------------------------------------------------------------
+  # Set password for hacluster user (use SAME password on all nodes)
+  passwd hacluster
+
+  # Verify the user exists
+  id hacluster
+"""
+
+
+def _step_pcsd(step_num, status):
+    return f"""
+STEP {step_num}: START PCSD DAEMON (both nodes)
+---------------------------------------------------------------
+  # Enable and start pcsd service
+  systemctl enable --now pcsd.service
+
+  # Verify pcsd is running
+  systemctl status pcsd
+"""
+
+
+def _step_authenticate(step_num, status):
+    return f"""
+STEP {step_num}: AUTHENTICATE NODES (one node only)
+---------------------------------------------------------------
+  # Authenticate cluster nodes (RHEL 9 syntax: pcs host auth)
+  pcs host auth node1 node2 -u hacluster
+
+  # Enter the hacluster password when prompted
+  # This creates /etc/corosync/corosync.conf on successful auth
+"""
+
+
+def _step_cluster_setup(step_num, status):
+    return f"""
+STEP {step_num}: CREATE CLUSTER (one node only)
+---------------------------------------------------------------
+  # Create the cluster (replace my_cluster with your cluster name)
+  pcs cluster setup my_cluster node1 node2
+
+  # This generates /etc/corosync/corosync.conf on all nodes
+"""
+
+
+def _step_cluster_start(step_num, status):
+    return f"""
+STEP {step_num}: START CLUSTER (one node only)
+---------------------------------------------------------------
+  NOTE: If 'pcs status' shows "Connection to cluster failed: Connection
+        refused" - the cluster needs to be STARTED or CREATED first!
+
+  # Start the cluster on all nodes
+  pcs cluster start --all
+
+  # Verify cluster is running
+  pcs cluster status
+  pcs status
+
+  # If cluster doesn't exist yet, create it first:
+  pcs cluster setup <cluster_name> <node1> <node2>
+
+  # Monitor in real-time
+  watch pcs status
+"""
+
+
+def _step_stonith(step_num, status):
+    return f"""
+STEP {step_num}: CONFIGURE STONITH/FENCING (one node only)
+---------------------------------------------------------------
+
+  OPTION A: Production cluster - Configure real STONITH device
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  IMPORTANT: STONITH is REQUIRED for production SAP HANA clusters!
+
+  # Example: IPMI/iLO fencing
+  pcs stonith create fence_node1 fence_ipmilan \\
+      ipaddr=<IPMI_IP> login=<USER> passwd=<PASS> \\
+      lanplus=1 pcmk_host_list=node1
+
+  # Example: Cloud fencing (Azure)
+  pcs stonith create fence_azure fence_azure_arm ...
+
+  # Verify fencing
+  pcs stonith status
+
+{STONITH_OPTION_B}
+"""
+
+
+def _step_hana(step_num, status):
+    return f"""
+STEP {step_num}: CONFIGURE SAP HANA RESOURCES (one node only)
+---------------------------------------------------------------
+{SAPHANA_RESOURCES}
+"""
+
+
+STEP_SECTIONS = (
+    ("subscription", _step_subscription),
+    ("firewall", _step_firewall),
+    ("packages", _step_packages),
+    ("hacluster", _step_hacluster),
+    ("pcsd", _step_pcsd),
+    ("authenticate", _step_authenticate),
+    ("cluster_setup", _step_cluster_setup),
+    ("cluster_start", _step_cluster_start),
+    ("stonith", _step_stonith),
+    ("hana", _step_hana),
+)
+
+
 class InstallGuideMixin:
     """Mixin providing installation guide printing for ClusterHealthCheck."""
 
@@ -197,154 +362,10 @@ class InstallGuideMixin:
 
         step_num = 1
 
-        if "subscription" in steps_needed:
-            print(f"""
-STEP {step_num}: REGISTER SUBSCRIPTION (both nodes)
----------------------------------------------------------------
-  # Register system and attach SAP subscription
-  subscription-manager register
-  subscription-manager attach --pool=<SAP_POOL_ID>
-
-  # Enable High Availability repository (RHEL 9)
-  subscription-manager repos --enable=rhel-9-for-x86_64-highavailability-rpms
-""")
-            step_num += 1
-
-        if "firewall" in steps_needed:
-            print(f"""
-STEP {step_num}: CONFIGURE FIREWALL (both nodes)
----------------------------------------------------------------
-  # Allow High Availability traffic through the firewall
-  firewall-cmd --permanent --add-service=high-availability
-  firewall-cmd --reload
-
-  # Verify
-  firewall-cmd --list-services | grep high-availability
-""")
-            step_num += 1
-
-        if "packages" in steps_needed:
-            missing = status["missing_packages"]
-            pkg_list = (
-                " ".join(missing) if missing else "pacemaker pcs fence-agents-all sap-hana-ha"
-            )
-            print(f"""
-STEP {step_num}: INSTALL CLUSTER PACKAGES (both nodes)
----------------------------------------------------------------
-  # Install required packages
-  dnf install -y {pkg_list}
-
-  # SAP resource agent package (install ONE):
-  dnf install -y sap-hana-ha  # RHEL 9/10, Scale-Up & Scale-Out (required for RHEL 10)
-  # Legacy alternatives (RHEL 8/9 only):
-  #   dnf install -y resource-agents-sap-hana           # legacy Scale-Up
-  #   dnf install -y resource-agents-sap-hana-scaleout  # legacy Scale-Out
-
-  # Verify installation
-  rpm -q pacemaker corosync pcs sap-hana-ha
-""")
-            step_num += 1
-
-        if "hacluster" in steps_needed:
-            print(f"""
-STEP {step_num}: SET HACLUSTER PASSWORD (both nodes)
----------------------------------------------------------------
-  # Set password for hacluster user (use SAME password on all nodes)
-  passwd hacluster
-
-  # Verify the user exists
-  id hacluster
-""")
-            step_num += 1
-
-        if "pcsd" in steps_needed:
-            print(f"""
-STEP {step_num}: START PCSD DAEMON (both nodes)
----------------------------------------------------------------
-  # Enable and start pcsd service
-  systemctl enable --now pcsd.service
-
-  # Verify pcsd is running
-  systemctl status pcsd
-""")
-            step_num += 1
-
-        if "authenticate" in steps_needed:
-            print(f"""
-STEP {step_num}: AUTHENTICATE NODES (one node only)
----------------------------------------------------------------
-  # Authenticate cluster nodes (RHEL 9 syntax: pcs host auth)
-  pcs host auth node1 node2 -u hacluster
-
-  # Enter the hacluster password when prompted
-  # This creates /etc/corosync/corosync.conf on successful auth
-""")
-            step_num += 1
-
-        if "cluster_setup" in steps_needed:
-            print(f"""
-STEP {step_num}: CREATE CLUSTER (one node only)
----------------------------------------------------------------
-  # Create the cluster (replace my_cluster with your cluster name)
-  pcs cluster setup my_cluster node1 node2
-
-  # This generates /etc/corosync/corosync.conf on all nodes
-""")
-            step_num += 1
-
-        if "cluster_start" in steps_needed:
-            print(f"""
-STEP {step_num}: START CLUSTER (one node only)
----------------------------------------------------------------
-  NOTE: If 'pcs status' shows "Connection to cluster failed: Connection
-        refused" - the cluster needs to be STARTED or CREATED first!
-
-  # Start the cluster on all nodes
-  pcs cluster start --all
-
-  # Verify cluster is running
-  pcs cluster status
-  pcs status
-
-  # If cluster doesn't exist yet, create it first:
-  pcs cluster setup <cluster_name> <node1> <node2>
-
-  # Monitor in real-time
-  watch pcs status
-""")
-            step_num += 1
-
-        if "stonith" in steps_needed:
-            print(f"""
-STEP {step_num}: CONFIGURE STONITH/FENCING (one node only)
----------------------------------------------------------------
-
-  OPTION A: Production cluster - Configure real STONITH device
-  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  IMPORTANT: STONITH is REQUIRED for production SAP HANA clusters!
-
-  # Example: IPMI/iLO fencing
-  pcs stonith create fence_node1 fence_ipmilan \\
-      ipaddr=<IPMI_IP> login=<USER> passwd=<PASS> \\
-      lanplus=1 pcmk_host_list=node1
-
-  # Example: Cloud fencing (Azure)
-  pcs stonith create fence_azure fence_azure_arm ...
-
-  # Verify fencing
-  pcs stonith status
-
-{STONITH_OPTION_B}
-""")
-            step_num += 1
-
-        if "hana" in steps_needed:
-            print(f"""
-STEP {step_num}: CONFIGURE SAP HANA RESOURCES (one node only)
----------------------------------------------------------------
-{SAPHANA_RESOURCES}
-""")
-            step_num += 1
+        for key, render_step in STEP_SECTIONS:
+            if key in steps_needed:
+                print(render_step(step_num, status))
+                step_num += 1
 
         print("-" * 63)
         print(" After completing these steps, rerun the health check:")
