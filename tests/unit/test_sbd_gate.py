@@ -21,7 +21,11 @@ def _check(rules_rc=None, nodes=None, local_sbd=False, monkeypatch=None):
     else:
         check.rules_engine = SimpleNamespace(get_cluster_resources_config=lambda: rules_rc)
     check.access_config = SimpleNamespace(nodes=nodes or {})
-    if not local_sbd:
+    if local_sbd:
+        # pretend the machine running the tool has its own SBD config -
+        # only a LOCAL cluster node may make that open the gate (F-13)
+        monkeypatch.setattr(Path, "exists", lambda self: str(self) == "/etc/sysconfig/sbd")
+    else:
         # the local-node probe must not fire on the test workstation
         monkeypatch.setattr(Path, "exists", lambda self: str(self) != "/etc/sysconfig/sbd")
     return check
@@ -70,3 +74,29 @@ def test_gate_closed_without_any_sbd_signal(monkeypatch):
         monkeypatch=monkeypatch,
     )
     assert check._detect_sbd_fencing_in_use() is False
+
+
+def test_gate_ignores_workstation_sbd_in_ssh_mode(monkeypatch):
+    """F-13 (re-review 2026-12-17): in SSH mode the workstation is not a
+    cluster node. Its own /etc/sysconfig/sbd (a leftover dev install,
+    say) used to open the gate and run CHK_SBD_WATCHDOG against
+    wrong-host data."""
+    check = _check(
+        rules_rc={"stonith": {"raw": ""}},
+        nodes={"node1": {"preferred_method": "ssh"}},
+        local_sbd=True,
+        monkeypatch=monkeypatch,
+    )
+    assert check._detect_sbd_fencing_in_use() is False
+
+
+def test_gate_uses_local_sbd_when_a_node_is_local(monkeypatch):
+    """F-13: local mode runs ON a cluster node - its /etc/sysconfig/sbd
+    is real cluster data and still opens the gate."""
+    check = _check(
+        rules_rc={"stonith": {"raw": ""}},
+        nodes={"node1": {"preferred_method": "local"}},
+        local_sbd=True,
+        monkeypatch=monkeypatch,
+    )
+    assert check._detect_sbd_fencing_in_use() is True

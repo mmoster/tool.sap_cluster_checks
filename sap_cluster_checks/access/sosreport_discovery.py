@@ -363,6 +363,14 @@ class SOSReportDiscoveryMixin:
             if pcs_status.exists():
                 try:
                     content = pcs_status.read_text()
+                    # F-3 (re-review 2026-12-17): positive markers decide
+                    # FIRST. pcs status can carry error/warning lines while
+                    # the cluster itself runs (crm_mon start-up warnings,
+                    # resource errors) - the old generic 'error:' check
+                    # ran first and reported a healthy capture as
+                    # 'cluster NOT running'.
+                    if "Cluster name:" in content or "nodes configured" in content:
+                        return (True, "pcs status shows cluster was running")
                     # Check for connection failure messages
                     if (
                         "Connection to cluster failed" in content
@@ -371,9 +379,6 @@ class SOSReportDiscoveryMixin:
                         return (False, "pcs status shows cluster connection failed")
                     if "error:" in content.lower() and "cluster" in content.lower():
                         return (False, "pcs status shows cluster error")
-                    # If we have normal cluster output, it was running
-                    if "Cluster name:" in content or "nodes configured" in content:
-                        return (True, "pcs status shows cluster was running")
                 except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
                     logger.debug("pcs status cluster-running probe failed: %s", e)
         # Check crm_mon output
@@ -381,13 +386,13 @@ class SOSReportDiscoveryMixin:
         if crm_mon.exists():
             try:
                 content = crm_mon.read_text()
+                # F-3: positive markers first (see the pcs branch above)
+                if "nodes configured" in content.lower() or "online" in content.lower():
+                    return (True, "crm_mon shows cluster was running")
                 if "Connection to cluster failed" in content or "Could not connect" in content:
                     return (False, "crm_mon shows cluster connection failed")
                 if "error:" in content.lower() and "cluster" in content.lower():
                     return (False, "crm_mon shows cluster error")
-                # Normal output indicates cluster was running
-                if "nodes configured" in content.lower() or "online" in content.lower():
-                    return (True, "crm_mon shows cluster was running")
             except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
                 logger.debug("crm_mon cluster-running probe failed: %s", e)
         # Check systemd service status if available

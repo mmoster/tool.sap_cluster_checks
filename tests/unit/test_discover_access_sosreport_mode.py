@@ -245,6 +245,48 @@ class TestMultipleClusters:
             "every cluster gets its own merge - clusters 2..N used to get no CIB config at all"
         )
 
+    def test_analyze_all_alias_resolution_keeps_nodes_per_cluster(self, tmp_path, monkeypatch):
+        """F-2 (re-review 2026-12-17): 'Analyze all clusters' + alias
+        resolution used to write the MERGED sosreport list into the
+        FIRST cluster's entry, so the first cluster absorbed every node
+        of every cluster (and, via the per-cluster hardware
+        intersection, every node's hardware) - the 6f713e1/F11
+        regression path. Each cluster keeps only its own members,
+        renamed to the corosync names."""
+        sos_dir = tmp_path / "sos"
+        conf_a = _corosync("clu-a", ["app-db1"])
+        _sos(
+            sos_dir,
+            "sosreport-aws-i-111-1",
+            "aws-i-111",
+            {
+                "etc/corosync/corosync.conf": conf_a,
+                "sos_commands/networking/ip_-o_addr": "2: eth0 inet 10.1.1.1/24\n",
+                "etc/hosts": "10.1.1.1 app-db1.example.com app-db1\n",
+            },
+        )
+        _sos(
+            sos_dir,
+            "sosreport-b1-1",
+            "b1",
+            {"etc/corosync/corosync.conf": _corosync("clu-b", ["b1"])},
+        )
+
+        disc = _discovery(tmp_path, monkeypatch, sos_dir)
+        monkeypatch.setattr(
+            disc, "prompt_cluster_selection", lambda c, default_cluster=None: "__all__"
+        )
+        config = disc.discover_all()
+
+        assert config.clusters["clu-a"]["nodes"] == ["app-db1"], (
+            "clu-a keeps its own member under the corosync name"
+        )
+        assert config.clusters["clu-b"]["nodes"] == ["b1"], (
+            "clu-b must not absorb clu-a's nodes - the first cluster "
+            "used to receive every node of every cluster"
+        )
+        assert set(config.nodes) == {"app-db1", "b1"}
+
     def test_hosts_file_preselects_the_matching_cluster(self, tmp_path, monkeypatch, two_clusters):
         hosts = tmp_path / "hosts.txt"
         hosts.write_text("# cli hosts\nb1\n")

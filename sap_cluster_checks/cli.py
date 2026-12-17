@@ -244,7 +244,16 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                 sos_path = info.get("sosreport_path")
                 if sos_path and (Path(sos_path) / "etc" / "sysconfig" / "sbd").exists():
                     return True
-        return Path("/etc/sysconfig/sbd").exists()
+        # F-13 (re-review 2026-12-17): the local /etc/sysconfig/sbd is
+        # cluster data only when a node is local. In SSH mode this
+        # workstation is not a cluster node - its own SBD config (a dev
+        # install, say) must not open the gate and run
+        # CHK_SBD_WATCHDOG against wrong-host data.
+        local_node = any(
+            info.get("preferred_method") == "local"
+            for info in (self.access_config.nodes.values() if self.access_config else [])
+        )
+        return local_node and Path("/etc/sysconfig/sbd").exists()
 
     def _debug_print(self, message: str):
         """Log a debug message (shown with -vv/--debug; legacy name kept).

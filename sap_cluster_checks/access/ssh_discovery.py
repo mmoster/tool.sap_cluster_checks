@@ -44,6 +44,35 @@ def _filter_plausible_hostnames(lines, source: str) -> list:
 
 UNDETERMINABLE_SERVICES_PREFIX = "Could not check service status"
 
+# systemctl is-active states (pacemaker/corosync probes). Output that
+# does not carry two of these lines is NOT a service-state answer -
+# transport errors, sudo denials and shell noise must not become a
+# 'Cluster is NOT running' verdict (F-1, re-review 2026-12-17).
+SYSTEMCTL_IS_ACTIVE_STATES = frozenset(
+    {"active", "inactive", "failed", "activating", "deactivating", "unknown"}
+)
+
+
+def parse_systemctl_is_active(output: str):
+    """Parse 'systemctl is-active <unit> <unit>' output into service states.
+
+    Returns (first_active, second_active) or None when the output is not
+    two systemctl state lines. The F6 fix (audit 2026-12-16) achieved this
+    with '|| true', which made sudo denials ('sudo: a password is
+    required' goes to stderr, stdout stays empty) exit 0 with empty
+    output - both services looked 'inactive' and a RUNNING cluster got
+    'Cluster is NOT running' plus start advice (C2-6). Without '|| true'
+    the stopped cluster exits non-zero again, so the parse validates the
+    output instead of trusting the exit code: valid state lines are a
+    verdict (even on failure), everything else is undeterminable.
+    """
+    lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
+    if len(lines) < 2:
+        return None
+    if lines[0] not in SYSTEMCTL_IS_ACTIVE_STATES or lines[1] not in SYSTEMCTL_IS_ACTIVE_STATES:
+        return None
+    return lines[0] == "active", lines[1] == "active"
+
 
 PCS_STATUS_NODES_FILTER = (
     "sed -nE 's/^[[:space:]]*(Online|Standby|Standby with resource\\(s\\) running|"
@@ -641,13 +670,17 @@ class SSHDiscoveryMixin:
             ssh_user = user or "root"
             # executor.run_ssh adds the remote 'sudo ' prefix for non-root
             # users (cluster commands need root)
-            # F6 (external audit 2026-12-16): '|| true' makes the command
-            # exit 0 whenever the transport works. systemctl is-active
-            # exits non-zero when NO unit is active, so the fully-stopped
+            # F6 (external audit 2026-12-16): systemctl is-active exits
+            # non-zero when NO unit is active, so the fully-stopped
             # cluster looked like a transport failure and landed in the
-            # B1 'could not check' branch - 'Cluster is NOT running' was
-            # unreachable. Transport failures still exit 255/timeout.
-            cmd = "systemctl is-active pacemaker corosync 2>/dev/null || true"
+            # B1 'could not check' branch. F-1 (re-review 2026-12-17):
+            # the '|| true' answer to that made sudo denials exit 0 with
+            # empty output - a RUNNING cluster read as 'NOT running'.
+            # The command keeps its natural exit code now and
+            # parse_systemctl_is_active decides verdict vs undeterminable
+            # from the output itself: transport failures still exit
+            # 255/timeout, sudo denials yield empty stdout.
+            cmd = "systemctl is-active pacemaker corosync 2>/dev/null"
             try:
                 success, output = executor.run_ssh(
                     host,
@@ -656,41 +689,39 @@ class SSHDiscoveryMixin:
                     connect_timeout=self.SSH_TIMEOUT,
                     timeout=self.SSH_TIMEOUT + 2,
                 )
-                if not success:
-                    # B1: a transport failure (timeout, auth) must not
-                    # become "Cluster is NOT running" - the executor's
-                    # error text would be parsed as systemctl output and
-                    # a healthy cluster would get start advice.
-                    logger.debug("service status probe failed on %s: %s", host, output.strip())
+                # B1: only parseable systemctl output is a verdict; a
+                # transport failure's error text, a sudo denial's empty
+                # stdout and other noise must not count units as
+                # 'inactive' (a healthy cluster would get start advice).
+                parsed = parse_systemctl_is_active(output)
+                if parsed is None:
+                    logger.debug("service status probe on %s returned no states: %s", host, output)
                     return (
                         False,
                         False,
                         f"Could not check service status on {host}: {output.strip()}",
                     )
-                lines = output.strip().split("\n")
-                pacemaker_active = len(lines) > 0 and lines[0].strip() == "active"
-                corosync_active = len(lines) > 1 and lines[1].strip() == "active"
+                pacemaker_active, corosync_active = parsed
             except Exception as e:  # noqa: BLE001 - undeterminable, reason kept
                 logger.debug("service status probe failed on %s: %s", host, e)
                 return (False, False, f"Could not check service status on {host}: {e}")
         else:
-            # Local check (hardcoded trusted pipeline) - F6: '|| true' as
-            # in the SSH branch above
+            # Local check (hardcoded trusted pipeline) - same F-1
+            # semantics as the SSH branch above
             try:
                 success, output = executor.run_local_shell(
-                    "systemctl is-active pacemaker corosync 2>/dev/null || true",
+                    "systemctl is-active pacemaker corosync 2>/dev/null",
                     timeout=5,
                 )
-                if not success:
-                    logger.debug("local service status probe failed: %s", output.strip())
+                parsed = parse_systemctl_is_active(output)
+                if parsed is None:
+                    logger.debug("local service status probe returned no states: %s", output)
                     return (
                         False,
                         False,
                         f"Could not check service status locally: {output.strip()}",
                     )
-                lines = output.strip().split("\n")
-                pacemaker_active = len(lines) > 0 and lines[0].strip() == "active"
-                corosync_active = len(lines) > 1 and lines[1].strip() == "active"
+                pacemaker_active, corosync_active = parsed
             except Exception as e:  # noqa: BLE001 - undeterminable, reason kept
                 logger.debug("local service status probe failed: %s", e)
                 return (False, False, f"Could not check service status locally: {e}")

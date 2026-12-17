@@ -105,3 +105,66 @@ class TestResourceConfigCaching:
         second = engine.get_cluster_resources_config()
         assert first == {"available": False}
         assert second == {"available": False}
+
+
+class TestF13LiveCibFallbackOnlyForLocalNodes:
+    """F-13 (re-review 2026-12-17): get_cluster_resources_config fell
+    back to CIBParser.from_live_system() unconditionally - in SSH mode
+    that parses the WORKSTATION's own cib.xml as the cluster's CIB
+    (wrong-host data feeding report and rules). The fallback runs only
+    when a discovered node is local."""
+
+    def test_ssh_only_never_reads_the_workstation_cib(self, monkeypatch):
+        import sap_cluster_checks.rules.engine as engine_mod
+
+        class _NoLocalFallback:
+            @classmethod
+            def from_live_system(cls):
+                raise AssertionError("the workstation's cib must not be read when no node is local")
+
+        monkeypatch.setattr(engine_mod, "CIBParser", _NoLocalFallback)
+        engine = RulesEngine(access_config={"nodes": {"hana-03": {"preferred_method": "ssh"}}})
+        assert engine.get_cluster_resources_config() == {"available": False}
+
+    def test_sosreport_only_never_reads_the_workstation_cib(self, tmp_path, monkeypatch):
+        import sap_cluster_checks.rules.engine as engine_mod
+
+        sos = tmp_path / "sosreport-x"
+        sos.mkdir()
+
+        class _NoLocalFallback:
+            @classmethod
+            def from_sosreport(cls, sos_path):
+                return None
+
+            @classmethod
+            def from_live_system(cls):
+                raise AssertionError("the workstation's cib must not be read when no node is local")
+
+        monkeypatch.setattr(engine_mod, "CIBParser", _NoLocalFallback)
+        engine = RulesEngine(
+            access_config={
+                "nodes": {"hana-03": {"preferred_method": "sosreport", "sosreport_path": str(sos)}}
+            }
+        )
+        assert engine.get_cluster_resources_config() == {"available": False}
+
+    def test_local_node_still_uses_the_live_cib(self, monkeypatch):
+        import sap_cluster_checks.rules.engine as engine_mod
+
+        class _LiveParser:
+            @classmethod
+            def from_live_system(cls):
+                return cls
+
+            @classmethod
+            def is_available(cls):
+                return True
+
+            @classmethod
+            def get_report_summary(cls):
+                return {"available": True, "source": "live"}
+
+        monkeypatch.setattr(engine_mod, "CIBParser", _LiveParser)
+        engine = RulesEngine(access_config={"nodes": {"hana-03": {"preferred_method": "local"}}})
+        assert engine.get_cluster_resources_config() == {"available": True, "source": "live"}

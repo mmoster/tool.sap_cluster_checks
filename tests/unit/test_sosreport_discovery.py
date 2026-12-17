@@ -350,6 +350,48 @@ def test_was_cluster_running_sosreport_all_sources(tmp_path):
     )
 
 
+def test_was_cluster_running_error_line_with_positive_markers(tmp_path):
+    """F-3 (re-review 2026-12-17): pcs status and crm_mon output can
+    carry error/warning lines while the cluster runs (crm_mon start-up
+    warnings, resource errors). The generic 'error:' check ran before
+    the positive markers and reported a healthy capture as 'cluster
+    NOT running', so discovery warned about incomplete data for a
+    cluster that was up when captured."""
+    disc = _Discovery()
+
+    noisy_pcs = _probe_tree(
+        tmp_path,
+        "n-1",
+        {
+            "sos_commands/pacemaker/pcs_status": (
+                "Cluster name: s4h\n"
+                "  * ERROR: cluster connection re-established after warning\n"
+                "2 nodes configured\n"
+            )
+        },
+    )
+    assert disc.was_cluster_running_in_sosreport(noisy_pcs) == (
+        True,
+        "pcs status shows cluster was running",
+    )
+
+    noisy_crm = _probe_tree(
+        tmp_path,
+        "n-2",
+        {
+            "sos_commands/pacemaker/crm_mon_-1": (
+                "2 nodes configured\n"
+                "  error: cluster is in maintenance mode\n"
+                "Online: [ hana-03 hana-04 ]\n"
+            )
+        },
+    )
+    assert disc.was_cluster_running_in_sosreport(noisy_crm) == (
+        True,
+        "crm_mon shows cluster was running",
+    )
+
+
 def test_get_cluster_name_from_sosreport_sources(tmp_path):
     disc = _Discovery()
 

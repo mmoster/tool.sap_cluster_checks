@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+Wrong-verdict window of the 2026-12-17 re-review (C2, v3.10.1):
+F-1, F-2, F-3, F-13.
+
+### Fixed
+
+- F-1: a sudo denial no longer reports "Cluster is NOT running" plus
+  start advice on a running cluster. `systemctl is-active` keeps its
+  natural exit code (the F6 `|| true` made sudo denials exit 0 with
+  empty stdout, which parsed as both services inactive); the service
+  probe now decides verdict vs undeterminable from the output itself -
+  two valid systemctl state lines are a verdict, everything else
+  (transport errors, sudo denials, noise) stays "could not check".
+- F-2: "Analyze all clusters" + hostname-alias resolution no longer
+  writes every cluster's nodes into the FIRST cluster's entry. Each
+  cluster keeps only its own members, renamed to the corosync names
+  (the first cluster also absorbed every node's live hardware through
+  the per-cluster intersection).
+- F-3: an `error:`/`ERROR:` line in a captured pcs status or crm_mon
+  output no longer reports "Cluster was NOT running when captured" for
+  a cluster that was up - positive markers ("Cluster name:", "nodes
+  configured") now decide before the generic error check.
+- F-13: the resource-config fallback no longer parses the
+  workstation's own cib.xml in SSH/sosreport mode, and the SBD gate no
+  longer reads the workstation's /etc/sysconfig/sbd - both local-file
+  fallbacks run only when a discovered node is local (the tool running
+  on a cluster node).
+
 ## v3.10.1 (2026-12-17)
 
 Patch release: the last behavior-neutral consolidations of the

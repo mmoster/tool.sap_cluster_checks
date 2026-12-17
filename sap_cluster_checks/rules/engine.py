@@ -295,8 +295,13 @@ class RulesEngine(
                     break
                 parser = None
 
-        # Fall back to live system cib.xml
-        if not parser:
+        # Fall back to the live system ONLY when a node is local:
+        # F-13 (re-review 2026-12-17) - in SSH mode the workstation is
+        # not part of the cluster, and its own cib.xml (a leftover dev
+        # install, say) would be parsed as the cluster's CIB -
+        # wrong-host data driving report and rules.
+        local_node = any(info.get("preferred_method") == "local" for info in nodes.values())
+        if not parser and local_node:
             parser = CIBParser.from_live_system()
 
         if not parser or not parser.is_available():

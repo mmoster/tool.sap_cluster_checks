@@ -283,6 +283,14 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                 # When resolved, register under the corosync name (what pacemaker uses)
                 # and drop the /etc/hostname duplicate to avoid running checks twice
                 resolved_aliases = {}
+                # F-2 (re-review 2026-12-17): old-name -> corosync-name
+                # mapping so every cluster's node list can be renamed
+                # per cluster below; the old code wrote the MERGED
+                # sosreport list into the FIRST cluster's entry, so the
+                # first cluster absorbed every node of every cluster
+                # (and via the per-cluster hardware intersection every
+                # node's hardware too - the 6f713e1/F11 regression path).
+                alias_renames = {}
                 if missing_sosreports:
                     resolved_aliases = self._resolve_sosreport_aliases(
                         sosreports, missing_sosreports
@@ -298,10 +306,22 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                             sosreports[corosync_name] = sos_path
                             if primary_name in sosreports and primary_name != corosync_name:
                                 del sosreports[primary_name]
+                                alias_renames[primary_name] = corosync_name
                         # Remove resolved nodes from missing set
                         missing_sosreports -= set(resolved_aliases.keys())
                         # Update cluster nodes list to use corosync names
-                        if cluster_name and cluster_name in self.config.clusters:
+                        if per_cluster_merged:
+                            # --all: each cluster keeps only its OWN
+                            # members, renamed to the corosync names
+                            for cname, src in clusters.items():
+                                cinfo = self.config.clusters.get(cname)
+                                if not cinfo:
+                                    continue
+                                src_nodes = src.get("nodes", {}) or {}
+                                cinfo["nodes"] = [
+                                    alias_renames.get(node, node) for node in src_nodes
+                                ]
+                        elif cluster_name and cluster_name in self.config.clusters:
                             self.config.clusters[cluster_name]["nodes"] = list(sosreports.keys())
 
                 if missing_sosreports:

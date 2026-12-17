@@ -789,14 +789,18 @@ def test_check_cluster_services_running_remote_stopped_is_a_verdict(tmp_path, mo
     non-zero when NO unit is active, so the executor reported
     success=False and the B1 branch answered 'could not check' - the
     fully-stopped cluster landed in the undeterminable branch and
-    'Cluster is NOT running' was unreachable. The command exits 0 via
-    '|| true' now; only transport failures stay undeterminable."""
+    'Cluster is NOT running' was unreachable. F-1 (re-review
+    2026-12-17): the '|| true' answer made sudo denials exit 0 with
+    empty output, so a RUNNING cluster read as 'NOT running'. The
+    parse now decides: valid systemctl state lines are a verdict even
+    on a non-zero exit, everything else is undeterminable."""
     disc = _discovery(tmp_path)
     captured = {}
 
     def fake_ssh(host, cmd, **kwargs):
         captured["cmd"] = cmd
-        return True, "inactive\ninactive"
+        # realistic executor state: transport fine, systemctl exits 3
+        return False, "inactive\ninactive"
 
     monkeypatch.setattr(ssh_mod.executor, "run_ssh", fake_ssh)
     assert disc.check_cluster_services_running("hana-03", "root") == (
@@ -804,20 +808,54 @@ def test_check_cluster_services_running_remote_stopped_is_a_verdict(tmp_path, mo
         False,
         "Cluster is NOT running (pacemaker and corosync are stopped)",
     )
-    assert "|| true" in captured["cmd"], (
-        "without '|| true' the both-stopped case exits non-zero and is "
-        "indistinguishable from a transport failure"
+    assert "|| true" not in captured["cmd"], (
+        "'|| true' swallows sudo denials into exit 0 with empty output - "
+        "a running cluster then reads as 'NOT running' (C2-6)"
     )
 
 
+def test_check_cluster_services_running_remote_sudo_denied_is_undeterminable(tmp_path, monkeypatch):
+    """F-1: sudo denied behind the executor's 'sudo ' prefix writes its
+    complaint to stderr and leaves stdout empty. With '|| true' that
+    exited 0 and both services read 'inactive' - a running cluster got
+    'Cluster is NOT running' plus start advice (a B1/F6-class wrong
+    verdict through a new path)."""
+    disc = _discovery(tmp_path)
+
+    def fake_ssh(host, cmd, **kwargs):
+        return True, ""
+
+    monkeypatch.setattr(ssh_mod.executor, "run_ssh", fake_ssh)
+    pm, cs, msg = disc.check_cluster_services_running("hana-03", "labuser")
+    assert msg.startswith("Could not check service status on hana-03"), (
+        "empty systemctl output must stay undeterminable, not 'NOT running'"
+    )
+
+
+def test_check_cluster_services_running_remote_transport_error_is_undeterminable(
+    tmp_path, monkeypatch
+):
+    """F-1: a transport failure's error text (rc 255, stderr appended)
+    is not systemctl output - no verdict about the cluster state."""
+    disc = _discovery(tmp_path)
+
+    def fake_ssh(host, cmd, **kwargs):
+        return False, "ssh: connect to host hana-03 port 22: Connection timed out"
+
+    monkeypatch.setattr(ssh_mod.executor, "run_ssh", fake_ssh)
+    pm, cs, msg = disc.check_cluster_services_running("hana-03", "root")
+    assert msg.startswith("Could not check service status on hana-03")
+    assert "Connection timed out" in msg
+
+
 def test_check_cluster_services_running_local_stopped_is_a_verdict(tmp_path, monkeypatch):
-    """F6: the local branch carries the same '|| true' guarantee."""
+    """F6: the local branch carries the same verdict guarantee."""
     disc = _discovery(tmp_path)
     captured = {}
 
     def fake_shell(cmd, timeout=None):
         captured["cmd"] = cmd
-        return True, "inactive\ninactive"
+        return False, "inactive\ninactive"
 
     monkeypatch.setattr(ssh_mod.executor, "run_local_shell", fake_shell)
     assert disc.check_cluster_services_running() == (
@@ -825,4 +863,4 @@ def test_check_cluster_services_running_local_stopped_is_a_verdict(tmp_path, mon
         False,
         "Cluster is NOT running (pacemaker and corosync are stopped)",
     )
-    assert "|| true" in captured["cmd"]
+    assert "|| true" not in captured["cmd"]
