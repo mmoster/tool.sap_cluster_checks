@@ -35,6 +35,20 @@ design with a unique cluster_id.
 - Report filenames always carry the cluster name and the cluster_id:
   `{YYYYMMDD_HHMMSS}_{cluster}_hc_{hash8}.yaml` and
   `{YYYYMMDD}_health_check_report_{cluster}_{HHMM}_hc_{hash8}.pdf`.
+- HANA System Replication status is always visible, stored in the
+  analysis YAML (the single source of the PDF and of `--show-config`):
+  replication status, topology, configured replication/operation mode,
+  data source and a per-site table (Site, Role, Replication Mode,
+  Operation Mode, HANA Instances - the old "Mode" column printed the
+  operation mode). Source hierarchy: the database's own answer
+  (CHK_HANA_SR_DETAIL / hdbnsutil) first; without it (typical for
+  sosreport analysis) the HA/DR hook's srHook attributes and node site
+  attributes in the CIB, labeled "cluster view - may lag the database".
+  Values no source determined read "not determinable" instead of
+  hiding the section or claiming "Database Running: No".
+- `--show-config` shows the replication status and the site roles of
+  the node headings from the cluster's newest analysis report (matched
+  by cluster_id).
 
 ### Removed
 
