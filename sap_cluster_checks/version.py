@@ -66,6 +66,11 @@ architectures (M1.9), the M1.12 rule-of-three remainders (steps,
 detection), the interactive choice tables, and the drift report's
 duplicate-key guard. Cancelled prompts print one uniform note - the
 only user-visible change.
+v3.11.0 works through the 2026-12-17 re-review and the multi-cluster
+work instruction: wrong-verdict, security and display fixes; single
+cluster per run with a unique cluster_id (report filenames
+{ts}_{cluster}_hc_{hash8}); the HANA System Replication status in the
+YAML report and PDF, 'not determinable' where no source answers.
 """
 
-__version__ = "3.10.1"
+__version__ = "3.11.0"

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## v3.11.0 (2026-12-17)
+
+Minor release: the 2026-12-17 re-review (C2) windows and the
+multi-cluster work instruction. Behavior changes: report filenames,
+`-C` resolution, cron exit 2 for several clusters without `-C`, the
+removed "analyze all" option, and the System Replication section.
+Full suite 1931 green; live hana-03/04 40/0/1/0.
 
 Wrong-verdict window of the 2026-12-17 re-review (C2, v3.10.1):
 F-1, F-2, F-3, F-13. Security hardening window: R-1, R-2, R-3, R-4,

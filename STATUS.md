@@ -5,7 +5,7 @@
 > (tests/unit/test_docs_consistency.py) so this file cannot drift
 > silently. Full history: [CHANGELOG.md](CHANGELOG.md).
 
-**Current release:** v3.10.1 (2026-12-17)
+**Current release:** v3.11.0 (2026-12-17)
 
 ## What this is
 
