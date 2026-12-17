@@ -129,6 +129,26 @@ def generate_health_check_report(  # pylint: disable=redefined-outer-name
     return output_path
 
 
+def default_report_output(yaml_path: str, cluster_info: dict) -> str:
+    """N8 (follow-up review 2026-12-17): the re-render default output -
+    next to the input YAML (the results directory), named by the
+    writer's scheme (cluster name + cluster_id). The old default was a
+    CWD-relative 'health_check_report_<ts>.pdf'."""
+    from datetime import datetime
+    from pathlib import Path
+
+    from .lib.menu import pdf_filename
+
+    return str(
+        Path(yaml_path).parent
+        / pdf_filename(
+            cluster_info.get("cluster_name") or "unknown",
+            now=datetime.now(),
+            cluster_id=cluster_info.get("cluster_id"),
+        )
+    )
+
+
 def generate_report_from_yaml(
     yaml_path: str, output_path: str = None, verbose: bool = False
 ) -> str:
@@ -157,6 +177,10 @@ def generate_report_from_yaml(
     summary = data.pop("summary", {})
     install_status = data.pop("install_status", None)
     cluster_info = data  # everything else IS the cluster info
+
+    if output_path is None:
+        # N8: see default_report_output
+        output_path = default_report_output(yaml_path, cluster_info)
 
     return generate_health_check_report(
         results,
@@ -338,6 +362,13 @@ Examples:
         parser.print_help()
         print("\nError: Please provide a YAML report file or use --demo")
         sys.exit(1)
+
+    if args.yaml_report and not args.output:
+        # N8 (follow-up review 2026-12-17): the default output lands
+        # next to the input YAML (the results directory) with the
+        # writer's naming - computed AFTER the --cluster/--nodes
+        # overrides above
+        args.output = default_report_output(args.yaml_report, cluster_info)
 
     output = generate_health_check_report(
         results, summary, cluster_info, args.output, install_status

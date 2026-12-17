@@ -404,6 +404,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         # 2026-12-17); resolve to the entry key, then read the display
         # name from the entry.
         cluster_config = {}
+        cluster_key = None
         if self.access_config and hasattr(self.access_config, "clusters"):
             cluster_key = resolve_cluster_key(self.access_config.clusters, cluster_name)
             if cluster_key and cluster_key != "ambiguous":
@@ -519,6 +520,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             hana_db_status=self._report_hana_db_status(cluster_config),
             # Cluster info
             cluster_name=cluster_name,
+            cluster_id=cluster_key,
             cluster_type=cluster_type,
             nodes=node_list,
             majority_makers=majority_makers,

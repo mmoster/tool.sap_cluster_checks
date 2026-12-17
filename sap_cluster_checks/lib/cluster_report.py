@@ -113,6 +113,10 @@ class ClusterReportData:
     # CLUSTER INFORMATION
     # =========================================================================
     cluster_name: str = "Unknown"
+    # N8 (follow-up review 2026-12-17): the cluster_id travels in the
+    # YAML so a re-render (--report / python -m report_generator) can
+    # reproduce the writer's filename without guessing from the name
+    cluster_id: str = None
     cluster_type: str = "Scale-Up"  # Scale-Up or Scale-Out
     nodes: List[str] = None
     majority_makers: List[str] = None

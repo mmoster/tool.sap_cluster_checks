@@ -234,3 +234,43 @@ class TestReportActionWithoutFpdf2:
         err = capsys.readouterr().err
         assert "fpdf2" in err
         assert "Traceback" not in err
+
+
+class TestN8ReportOutputDefault:
+    def test_re_render_lands_next_to_the_yaml(self, tmp_path):
+        """N8 (follow-up review 2026-12-17): without -o the re-render
+        wrote 'health_check_report_<ts>.pdf' into the CURRENT directory.
+        It belongs next to the analysis YAML, named by the writer's
+        scheme (cluster name + cluster_id)."""
+        import glob
+
+        from sap_cluster_checks.report_generator import generate_report_from_yaml
+
+        src = tmp_path / "results"
+        src.mkdir()
+        yaml_file = src / "20261217_160728_hana2_cluster_hc_ee3fe9bd.yaml"
+        yaml_file.write_text(
+            "version: '2.0'\n"
+            "cluster_name: hana2_cluster\n"
+            "cluster_id: hana2_cluster-ee3fe9bd\n"
+            "nodes: [hana-03]\n"
+            "results: []\n"
+            "summary: {total: 0, passed: 0, failed: 0, skipped: 0, errors: 0,"
+            " critical_count: 0, warning_count: 0}\n"
+        )
+        out = generate_report_from_yaml(str(yaml_file))
+        assert str(src) in str(out), "the PDF lands next to the input YAML"
+        assert "_hc_ee3fe9bd.pdf" in str(out), "the writer's naming scheme applies"
+        assert glob.glob(str(src / "*_health_check_report_*_hc_ee3fe9bd.pdf")), out
+
+    def test_report_yaml_carries_the_cluster_id(self):
+        """The analysis YAML stores cluster_id so a re-render (or any
+        consumer) can reproduce the filename without guessing from the
+        name."""
+        from sap_cluster_checks.lib.cluster_report import ClusterReportData
+
+        restored = ClusterReportData.from_dict(
+            {"cluster_name": "hana2", "cluster_id": "hana2-ee3fe9bd"}
+        )
+        assert restored.cluster_id == "hana2-ee3fe9bd"
+        assert restored.to_dict()["cluster_id"] == "hana2-ee3fe9bd"
