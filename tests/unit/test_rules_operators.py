@@ -641,3 +641,20 @@ class TestFailureSeverityAggregation:
             "an expectation without its own severity inherits the rule's "
             "CRITICAL and still reports CRITICAL"
         )
+
+
+class TestR12InvalidRegexFailsClosed:
+    def test_invalid_regex_value_fails_visibly(self):
+        """R-12: an invalid regex in the rule value raised re.error in
+        the worker - it fails the expectation with a named reason now."""
+        passed, msg, _ = _evaluate(
+            {"key": "x"}, {"key": "key", "operator": "regex", "value": "[invalid"}
+        )
+        assert passed is False
+        assert "Invalid regex" in msg
+
+    def test_valid_regex_unchanged(self):
+        passed, _, _ = _evaluate(
+            {"key": "active"}, {"key": "key", "operator": "regex", "value": "act.*"}
+        )
+        assert passed is True

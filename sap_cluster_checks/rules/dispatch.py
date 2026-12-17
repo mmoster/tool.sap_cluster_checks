@@ -111,10 +111,22 @@ class CheckDispatch:
             return False
 
         for step_name, step_data in data.get("steps", {}).items():
+            # F-17 (re-review 2026-12-17): a wrong manifest shape (steps
+            # as a list, a step as a scalar) raised AttributeError deep
+            # in the loop instead of the load_error path
+            if not isinstance(step_data, dict):
+                self.load_error = f"{path} step '{step_name}' is not a mapping"
+                return False
             phases = []
             for phase_data in step_data.get("phases", []):
+                if not isinstance(phase_data, dict):
+                    self.load_error = f"{path} step '{step_name}' has a malformed phase"
+                    return False
                 checks = []
                 for chk in phase_data.get("checks", []):
+                    if not isinstance(chk, dict):
+                        self.load_error = f"{path} step '{step_name}' has a malformed check entry"
+                        return False
                     checks.append(
                         DispatchCheckEntry(
                             check_id=chk.get("check_id"),

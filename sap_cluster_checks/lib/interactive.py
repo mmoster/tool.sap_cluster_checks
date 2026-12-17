@@ -44,6 +44,14 @@ def _show_suggest_tips(config_path: Path):
         print(f"\nCould not read last run status: {e}")
         return
 
+    # R-11 (re-review 2026-12-17): a top-level LIST in the status file
+    # crashed with AttributeError - it must degrade to the unreadable
+    # branch like every other malformed shape
+    if not isinstance(status, dict):
+        print(f"\nLast run status is malformed (a {type(status).__name__}, not a mapping) -")
+        print("  rerun the health check to regenerate it.")
+        return
+
     failed_steps = status.get("failed_steps", [])
     if not failed_steps:
         print("\nAll steps passed in the last run - no troubleshooting suggestions needed.")

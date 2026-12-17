@@ -142,7 +142,15 @@ def evaluate_expectation(parsed: dict, expectation: dict) -> Tuple[bool, str, Op
         if not isinstance(expected, str):
             passed = False
         else:
-            passed = bool(re.search(expected, actual)) if actual is not None else False
+            # R-12 (re-review 2026-12-17): an invalid regex in the rule
+            # value raised re.error in the worker thread - fail the
+            # expectation visibly instead (fail-closed like every other
+            # malformed input)
+            try:
+                passed = bool(re.search(expected, actual)) if actual is not None else False
+            except re.error:
+                passed = False
+                message = f"Invalid regex in rule value: {expected}"
     elif operator == "gt":
         passed = _num_cmp(actual, expected, ">")
     elif operator == "lt":

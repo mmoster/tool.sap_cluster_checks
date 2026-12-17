@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- F-12: `--update` verifies the import reports the TARGET tag's version
+  (read from the merged tree) - a stale or shadowing installation
+  printed "Upgrade complete" with the old version.
+- R-9: `build_scp_argv` validates both paths, and the host/user
+  validation requires a plausible hostname (`valid_hostname`) -
+  'host:1234' or 'user@host' in the host field no longer reaches ssh.
+- R-12: an invalid regex in a rule's regex operator fails the
+  expectation with a named reason instead of raising re.error in the
+  worker.
+- R-11: a list-shaped `last_run_status.yaml` degrades to an honest
+  message instead of an AttributeError.
+- F-17: a malformed dispatch manifest (step/phase/check as a scalar)
+  reports a load_error instead of an AttributeError.
 - F-11: the crm_node fallback in `discover_cluster_from_node` uses the
   shared pcs-status node pipeline again - it had drifted to a grep that
   matched the `cluster_name:` line (phantom node) and dropped Standby

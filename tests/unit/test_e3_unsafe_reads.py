@@ -146,3 +146,19 @@ class TestDiscoveryConfigReuseReading:
             assert config is not None
         except Exception as e:
             pytest.fail(f"empty saved config crashed discovery: {type(e).__name__}: {e}")
+
+
+class TestR11MalformedStatusShape:
+    def test_list_shaped_status_degrades_cleanly(self, tmp_path, capsys, monkeypatch):
+        """R-11: a top-level LIST in last_run_status.yaml crashed with
+        AttributeError on [t] - it degrades to the honest message."""
+        status = tmp_path / "last_run_status.yaml"
+        status.write_text("- just\n- a list\n")
+        cfg = tmp_path / "cluster_access_config.yaml"
+        cfg.write_text("clusters: {}\n")
+
+        from sap_cluster_checks.lib.interactive import _show_suggest_tips
+
+        _show_suggest_tips(cfg)
+        out = capsys.readouterr().out
+        assert "malformed" in out.lower()

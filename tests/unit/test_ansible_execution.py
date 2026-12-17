@@ -36,12 +36,17 @@ class TestBuildAnsibleArgvValidation:
             executor.build_ansible_argv(host, "crm_mon -1")
 
     def test_substitution_string_is_inert_in_argv_form(self):
-        # '$(reboot)' has no whitespace/dash, so it passes the target
-        # validation - and that is safe in argv form: no local shell
-        # evaluates it (unlike the previous 'ansible $(reboot) -m shell
-        # ...' string). It only ever fails to match an inventory host.
-        argv = executor.build_ansible_argv("$(reboot)", "true")
-        assert argv[1] == "$(reboot)"  # a literal argv element, never executed
+        # '$(reboot)' has no whitespace/dash, so the pre-R-9 validation
+        # let it through - harmless in argv form (no local shell
+        # evaluates it), but R-9 (re-review 2026-12-17) now rejects it
+        # outright as an implausible hostname: fail at build time, not
+        # at inventory-match time.
+        with pytest.raises(ValueError, match="plausible hostname"):
+            executor.build_ansible_argv("$(reboot)", "true")
+
+        # a real hostname stays a literal argv element, never executed
+        argv = executor.build_ansible_argv("hana-03", "true")
+        assert argv[1] == "hana-03"
 
 
 class TestEngineRoutesThroughExecutor:

@@ -195,3 +195,25 @@ class TestLoadError:
         d = CheckDispatch()
         assert d.load() is True
         assert d.load_error is None
+
+
+class TestF17MalformedManifestShapes:
+    def test_step_as_scalar_is_a_load_error(self, tmp_path):
+        """F-17: a wrong manifest shape raised AttributeError instead of
+        the load_error path."""
+        from sap_cluster_checks.rules.dispatch import CheckDispatch
+
+        bad = tmp_path / "check_dispatch.yaml"
+        bad.write_text("steps:\n  pacemaker: just-a-string\n")
+        d = CheckDispatch(bad)
+        assert d.load() is False
+        assert d.load_error and "not a mapping" in d.load_error
+
+    def test_phase_as_scalar_is_a_load_error(self, tmp_path):
+        from sap_cluster_checks.rules.dispatch import CheckDispatch
+
+        bad = tmp_path / "check_dispatch.yaml"
+        bad.write_text("steps:\n  pacemaker:\n    phases: [oops]\n")
+        d = CheckDispatch(bad)
+        assert d.load() is False
+        assert d.load_error and "malformed phase" in d.load_error

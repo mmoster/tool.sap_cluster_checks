@@ -274,6 +274,12 @@ def _validate_target(host: str, user: str) -> None:
             raise ValueError(f"Invalid {label}: {value!r} (must not start with '-')")
         if any(ch.isspace() or ord(ch) < 32 for ch in value):
             raise ValueError(f"Invalid {label}: {value!r} (whitespace/control characters)")
+        # R-9 (re-review 2026-12-17): the host field accepts ':', '@'
+        # and '/' - weaker than valid_hostname, while every ingestion
+        # site already applies it. A value like 'host:1234' or
+        # 'user@host' silently changes what ssh connects to.
+        if label == "host" and not valid_hostname(value):
+            raise ValueError(f"Invalid {label}: {value!r} (not a plausible hostname)")
 
 
 def _validate_path(value: str, label: str = "path") -> None:
@@ -337,9 +343,13 @@ def build_scp_argv(
     """Build a remote-to-local scp invocation as an argv list (pure).
 
     There is no upload use case in this tool; only downloads are built.
-    Host-key policy mirrors build_ssh_argv.
+    Host-key policy mirrors build_ssh_argv. R-9 (re-review 2026-12-17):
+    the paths come from saved config and cluster data - they run
+    through _validate_path like the inventory paths (M3).
     """
     _validate_target(host, user)
+    _validate_path(remote_path, "remote_path")
+    _validate_path(local_path, "local_path")
     options = SSH_TRUST_NEW_OPTIONS if trust_new_hosts else SSH_BASE_OPTIONS
     return [
         "scp",

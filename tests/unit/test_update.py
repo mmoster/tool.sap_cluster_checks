@@ -348,3 +348,57 @@ class TestDescribeUpdateConfusion:
         out = capsys.readouterr().out
         assert "Already at the release v3.3.0." in out
         assert "--describe update" in out, "points at the documentation"
+
+
+class TestF12VersionVerify:
+    GIT_SHOW_OK = GIT_OK + [
+        (
+            ["show", "bbbb2222:sap_cluster_checks/version.py"],
+            _result(out='__version__ = "3.2.0"\n'),
+        ),
+    ]
+
+    def test_shadowed_installation_reports_incomplete(self, monkeypatch, tmp_path, capsys):
+        """F-12 (re-review 2026-12-17): the success check verified that
+        SOME version imports - a stale installation shadowing the repo
+        printed 'Upgrade complete' with the OLD version. The import must
+        report the target tag's version."""
+        _harness(
+            monkeypatch,
+            tmp_path,
+            self.GIT_SHOW_OK,
+            run_responses=[
+                ([sys_prefix(), "-m", "pip", "show"], _result(rc=1)),
+                ([sys_prefix(), "-c"], _result(out="3.2.0\n")),
+            ],
+        )
+        # the import reports a DIFFERENT (stale) version
+        import sap_cluster_checks.lib.update as um
+
+        monkeypatch.setattr(
+            um,
+            "_run",
+            lambda cmd, cwd=None, timeout=120: SimpleNamespace(
+                returncode=0, stdout="3.1.0\n", stderr=""
+            ),
+        )
+        (tmp_path / "sap_cluster_checks.egg-info").mkdir()
+        assert run_update(assume_yes=True) == 1
+        out = capsys.readouterr().out
+        assert "upgrade incomplete" in out
+        assert "still reports 3.1.0" in out
+        assert "Upgrade complete" not in out
+
+    def test_matching_version_completes(self, monkeypatch, tmp_path, capsys):
+        _harness(
+            monkeypatch,
+            tmp_path,
+            self.GIT_SHOW_OK,
+            run_responses=[
+                ([sys_prefix(), "-m", "pip", "show"], _result(rc=1)),
+                ([sys_prefix(), "-c"], _result(out="3.2.0\n")),
+            ],
+        )
+        (tmp_path / "sap_cluster_checks.egg-info").mkdir()
+        assert run_update(assume_yes=True) == 0
+        assert "Upgrade complete: 3.2.0" in capsys.readouterr().out

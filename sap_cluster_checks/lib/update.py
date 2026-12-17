@@ -185,6 +185,18 @@ def run_update(target: str = "release", assume_yes: bool = False) -> int:
         print(f"  Resolve manually: git merge --ff-only {ref}")
         return 1
 
+    # F-12 (re-review 2026-12-17): the success check verified that
+    # SOME version imports - not that it is the target version. A stale
+    # or shadowing installation printed "Upgrade complete" with the old
+    # version (B4-type false success). The expected version comes from
+    # the tree we just merged to.
+    show = _git(["show", f"{ref_sha}:sap_cluster_checks/version.py"], repo)
+    expected = None
+    if show.returncode == 0:
+        m2 = re.search(r'__version__\s*=\s*"([^"]+)"', show.stdout or "")
+        if m2:
+            expected = m2.group(1)
+
     # B4: a failed reinstall must not print "Upgrade complete" and
     # return 0 - the console script may still be the old one
     if not _reinstall(repo):
@@ -209,6 +221,12 @@ def run_update(target: str = "release", assume_yes: bool = False) -> int:
     if verify.returncode != 0 or not new_version:
         print("warning: could not verify the new version import - check the")
         print("         installation manually (sap-hc --version).")
+        return 1
+    if expected and new_version != expected:
+        print(f"error: upgrade incomplete: the import still reports {new_version},")
+        print(f"       expected {expected} - another installation shadows this one.")
+        print("       Check 'pip show sap-cluster-checks' and reinstall with")
+        print("       'python3 -m pip install -e . --force-reinstall'.")
         return 1
     print(f"\nUpgrade complete: {new_version}  (was {__version__}).")
     return 0
