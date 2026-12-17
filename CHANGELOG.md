@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- S-6: tests for the previously untested core production paths -
+  `run_step`'s phase loop (gate evaluation, rule lookup, result
+  collection, post-phase hook), `post_pacemaker_phase1`'s state
+  extraction, and `install_status._execute_check_cmd`'s ssh/local
+  dispatch through the executor seam.
 - S-1: `INSTALL_STEP_KEYS` exists once (install_checks); run_summary's
   hand copy is gone.
 - S-3: the hadr_provider tests import via
