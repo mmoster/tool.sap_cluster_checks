@@ -209,6 +209,33 @@ def run_rules_parallel(check, rules: list, nodes: dict) -> list:
     return all_results
 
 
+def _lookup_rule(check, check_id: str):
+    """THE dispatch rule lookup (M1.12, five-pillar review): run_step
+    kept three hand-synced next(...) copies of this search."""
+    return next(
+        (r for r in check.rules_engine.rules if r.check_id == check_id),
+        None,
+    )
+
+
+def _append_gate_skip(check, check_id: str, gate: str, severity) -> None:
+    """One SKIPPED result for a check blocked by a closed gate (M1.12,
+    five-pillar review): the phase-level and per-check skip blocks were
+    near-identical hand-synced copies."""
+    rule = _lookup_rule(check, check_id)
+    if rule:
+        check.check_results.append(
+            CheckResult(
+                check_id=check_id,
+                description=rule.description,
+                status=CheckStatus.SKIPPED,
+                severity=severity,
+                message=check.gate_skip_message(gate),
+                node="all",
+            )
+        )
+
+
 def run_step(check, step_name: str) -> bool:
     """Generic dispatch-driven step execution.
 
@@ -255,24 +282,9 @@ def run_step(check, step_name: str) -> bool:
             check._debug_print(f"Phase {phase.phase} skipped: gate '{phase.gate}' is closed")
             # Add SKIPPED results for all checks in this phase
             for chk_entry in phase.checks:
-                rule = next(
-                    (r for r in check.rules_engine.rules if r.check_id == chk_entry.check_id),
-                    None,
-                )
-                if rule:
-                    skip_msg = check.gate_skip_message(phase.gate)
-                    # hana_installed skip is INFO (not applicable), others are WARNING
-                    skip_sev = Severity.INFO if phase.gate == "hana_installed" else Severity.WARNING
-                    check.check_results.append(
-                        CheckResult(
-                            check_id=chk_entry.check_id,
-                            description=rule.description,
-                            status=CheckStatus.SKIPPED,
-                            severity=skip_sev,
-                            message=skip_msg,
-                            node="all",
-                        )
-                    )
+                # hana_installed skip is INFO (not applicable), others are WARNING
+                skip_sev = Severity.INFO if phase.gate == "hana_installed" else Severity.WARNING
+                _append_gate_skip(check, chk_entry.check_id, phase.gate, skip_sev)
             if phase.gate == "hana_installed":
                 print("[SKIP] SAP HANA not installed - skipping HANA-specific checks")
             elif phase.gate == "hana_resource_running":
@@ -287,28 +299,10 @@ def run_step(check, step_name: str) -> bool:
         for chk_entry in phase.checks:
             # Check per-check gate
             if chk_entry.gate and not check._gate_registry.evaluate(chk_entry.gate):
-                rule = next(
-                    (r for r in check.rules_engine.rules if r.check_id == chk_entry.check_id),
-                    None,
-                )
-                if rule:
-                    skip_msg = check.gate_skip_message(chk_entry.gate)
-                    check.check_results.append(
-                        CheckResult(
-                            check_id=chk_entry.check_id,
-                            description=rule.description,
-                            status=CheckStatus.SKIPPED,
-                            severity=Severity.WARNING,
-                            message=skip_msg,
-                            node="all",
-                        )
-                    )
+                _append_gate_skip(check, chk_entry.check_id, chk_entry.gate, Severity.WARNING)
                 continue
 
-            rule = next(
-                (r for r in check.rules_engine.rules if r.check_id == chk_entry.check_id),
-                None,
-            )
+            rule = _lookup_rule(check, chk_entry.check_id)
             if rule:
                 rules_to_run.append(rule)
 
