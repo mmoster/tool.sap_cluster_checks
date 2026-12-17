@@ -256,6 +256,92 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
         )
         return local_node and Path("/etc/sysconfig/sbd").exists()
 
+    def _report_hana_db_status(self, cluster_config: dict):
+        """hana_db_status for the report YAML, with the replication status.
+
+        The YAML is the single source of the PDF, so everything the PDF
+        shows about System Replication is stored here: the live DB/SR
+        probe (when it ran) plus the status the SR checks verified
+        (replication_status_from_results). For a HANA cluster whose DB
+        probe did not run (sosreport analysis, probe failure) the entry
+        still exists - keys nobody determined stay absent/None and the
+        PDF renders them as 'not determinable' instead of hiding the
+        section or claiming 'not running'.
+        """
+        from .lib.hana_status import (
+            cib_sr_hook_summary,
+            cib_sr_topology,
+            parse_cib_sr_hooks,
+            replication_status_from_results,
+        )
+
+        status = dict(self._hana_db_status or {})
+        is_hana = bool(status) or bool((cluster_config or {}).get("sid"))
+        if not is_hana:
+            return None
+        replication = replication_status_from_results(self.check_results)
+        if not replication.get("overall_status") or not status.get("sr_topology"):
+            # Fallback (user decision 2026-12-17): the database itself
+            # did not answer (typical for sosreport analysis). The
+            # HA/DR hook's srHook attributes in the CIB are the
+            # cluster's view of the replication - they can lag the real
+            # database state, but without a DB answer they are the only
+            # source. Stored with its own source label so the report
+            # can never pass it off as the database's status.
+            text, source = self._collect_cib_text()
+            hooks = parse_cib_sr_hooks(text)
+            if hooks:
+                replication["cib_sr_hook"] = hooks
+                replication["cib_status"] = cib_sr_hook_summary(hooks)
+                replication["cib_source"] = source
+            if not status.get("sr_topology"):
+                topology = cib_sr_topology(text, hooks)
+                if topology:
+                    replication["cib_topology"] = topology
+                    replication["cib_source"] = source
+        status["replication_status"] = replication
+        return status
+
+    def _collect_cib_text(self) -> tuple:
+        """(text, source) of CIB-shaped data for the srHook fallback.
+
+        Sosreport nodes: the captured cib.xml (crm_report) and the
+        crm_mon / pcs property outputs. Live nodes: 'cibadmin -Q'
+        through the executor (read-only). First node with data wins.
+        """
+        nodes = (self.access_config.nodes if self.access_config else {}) or {}
+        for node, info in nodes.items():
+            sos_path = info.get("sosreport_path")
+            method = info.get("preferred_method")
+            if sos_path and (method == "sosreport" or getattr(self, "force_offline", False)):
+                base = Path(sos_path)
+                chunks = []
+                for pattern in (
+                    "sos_commands/pacemaker/crm_report*/*/cib.xml",
+                    "sos_commands/pacemaker/crm_mon*",
+                    "sos_commands/pacemaker/pcs_property*",
+                    "sos_commands/pacemaker/pcs_config",
+                ):
+                    for f in sorted(base.glob(pattern)):
+                        try:
+                            if f.is_file() and f.stat().st_size < 20 * 1024 * 1024:
+                                chunks.append(f.read_text(encoding="utf-8", errors="replace"))
+                        except OSError as e:
+                            logger.debug("CIB fallback read failed for %s: %s", f, e)
+                if chunks:
+                    return "\n".join(chunks), f"CIB srHook attributes (sosreport {node})"
+            elif method in ("ssh", "local") and self.rules_engine:
+                try:
+                    ok, out = self.rules_engine._execute_command_raw(  # pylint: disable=protected-access
+                        "cibadmin -Q 2>/dev/null", node, method, info.get("ssh_user")
+                    )
+                except Exception as e:  # noqa: BLE001 - fallback probe, logged
+                    logger.debug("cibadmin fallback probe failed on %s: %s", node, e)
+                    continue
+                if ok and out:
+                    return out, f"CIB srHook attributes (cibadmin -Q on {node})"
+        return "", None
+
     def _debug_print(self, message: str):
         """Log a debug message (shown with -vv/--debug; legacy name kept).
 
@@ -430,7 +516,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             used_cib_xml=data_source_info.get("used_cib_xml", False),
             cluster_running=cluster_running,
             hana_resource_state=self._hana_resource_state,
-            hana_db_status=self._hana_db_status if self._hana_db_status else None,
+            hana_db_status=self._report_hana_db_status(cluster_config),
             # Cluster info
             cluster_name=cluster_name,
             cluster_type=cluster_type,

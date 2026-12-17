@@ -71,6 +71,9 @@ design with a unique cluster_id.
   HANA clone-max from the Clone meta block; without it the display
   says "unknown". Node headings carry "(Primary/Secondary Site)" only
   from the SR topology, never from discovery order.
+- F-10: the report no longer names "hdbnsutil -sr_state" as the SR
+  source when that query never answered (it was set unconditionally
+  for cluster-managed HANA).
 - F-5: menu `[d]` "Delete report files" deletes the analysis YAMLs and
   PDFs the writer produces - it globbed a legacy name the writer never
   writes and deleted nothing. Config snapshots and state files stay.

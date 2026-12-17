@@ -126,7 +126,58 @@ def _landscape(info: dict) -> str:
     return cluster_type_from_clone_max(clone_max)
 
 
-def _print_hana_section(name: str, info: dict) -> None:
+def _latest_report_for(config_dir: Path, cluster_key: str):
+    """Newest analysis YAML of THIS cluster (dict) or None.
+
+    Report filenames carry the cluster_id suffix ('_hc_{hash8}'), so a
+    same-named cluster's report never answers for this one. The YAML is
+    the single source of report data - --show-config reads replication
+    facts from it the same way the PDF does.
+    """
+    from ..report_generator import find_analysis_yamls
+    from .cluster_id import id_suffix
+
+    suffix = id_suffix(cluster_key)
+    if not suffix:
+        return None
+    for path in find_analysis_yamls(config_dir):  # newest first
+        if not path.name.endswith(f"{suffix}.yaml"):
+            continue
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as e:
+            logger.debug("analysis report %s unreadable: %s", path.name, e)
+            continue
+        if isinstance(data, dict):
+            data["_report_file"] = path.name
+            return data
+    return None
+
+
+def _print_replication(report) -> None:
+    """System Replication facts from the cluster's newest analysis
+    report; 'not determinable' when there is none or it lacks them."""
+    from ..report.sections import NOT_DETERMINABLE, replication_overview
+
+    print("\n      # System Replication")
+    if not report:
+        print(f"      replication_status: {NOT_DETERMINABLE} (no analysis report yet)")
+        return
+    overview = replication_overview(report)
+    print(f"      replication_status: {overview['overall_status']}")
+    print(f"      topology: {overview['mapping']}")
+    for site in overview["sites"]:
+        print(
+            f"      site {site['name']}: {site['role']}, "
+            f"replication {site['replication_mode']}, operation {site['op_mode']} "
+            f"({site['hosts']})"
+        )
+    if not overview["sites"]:
+        print(f"      sites: {NOT_DETERMINABLE}")
+    print(f"      source: {overview['source']} (report {report.get('_report_file')})")
+
+
+def _print_hana_section(name: str, info: dict, report: dict = None) -> None:
     """The SAP HANA / cluster configuration section.
 
     M2 (five-pillar review): the SID and no-SID branches were two
@@ -162,8 +213,9 @@ def _print_hana_section(name: str, info: dict) -> None:
     # roles get no suffix, never a false claim.
     from ..report.sections import node_role_label
 
-    node1_label = f"Node 1 {node_role_label(info.get('node1_hostname', ''), info)}".strip()
-    node2_label = f"Node 2 {node_role_label(info.get('node2_hostname', ''), info)}".strip()
+    role_source = report or info
+    node1_label = f"Node 1 {node_role_label(info.get('node1_hostname', ''), role_source)}".strip()
+    node2_label = f"Node 2 {node_role_label(info.get('node2_hostname', ''), role_source)}".strip()
 
     # Node Information
     for label, keys in (
@@ -200,7 +252,7 @@ def _print_hana_section(name: str, info: dict) -> None:
     site1 = info.get("site1_name", "")
     site2 = info.get("site2_name", "")
     if repl_mode or op_mode or sites or site1:
-        print("\n      # System Replication")
+        print("\n      # System Replication (configuration)")
         if repl_mode:
             print(f"      replication_mode: {repl_mode}")
         if op_mode:
@@ -211,6 +263,10 @@ def _print_hana_section(name: str, info: dict) -> None:
             print(f"      site2_name: {site2}")
         elif sites:
             print(f"      sites: {', '.join(sites)}")
+    # The replication STATUS (roles, verified state) for HANA clusters,
+    # from the cluster's newest analysis report
+    if info.get("sid") or info.get("resource_type"):
+        _print_replication(report)
 
     # Resource Names
     resource_name = info.get("resource_name", "")
@@ -332,7 +388,7 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
         for key, info in clusters_to_show.items():
             display = info.get("cluster_name", key)
             _print_cluster_basic(display, info, show_name=not cluster_key)
-            _print_hana_section(display, info)
+            _print_hana_section(display, info, _latest_report_for(config_path.parent, key))
 
             if not config_only:
                 print("\n    To check this cluster:")

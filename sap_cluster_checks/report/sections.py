@@ -115,6 +115,20 @@ def install_completion(install_status: dict) -> tuple:
     return complete, steps_done, missing_steps, unknown_count
 
 
+def _sr_topology_of(cluster_info: dict) -> tuple:
+    """(topology, from_cib): the database's SR topology (hdbnsutil /
+    global.ini) when present, else the CIB-attribute fallback stored in
+    replication_status.cib_topology (cluster view, may lag the
+    database - callers label it)."""
+    db = (cluster_info or {}).get("hana_db_status") or {}
+    if db.get("sr_topology"):
+        return db["sr_topology"], False
+    cib = (db.get("replication_status") or {}).get("cib_topology")
+    if cib:
+        return cib, True
+    return {}, False
+
+
 def node_role_label(node_hostname: str, cluster_info: dict) -> str:
     """SR-role suffix for a node heading, derived from sr_topology.
 
@@ -125,8 +139,7 @@ def node_role_label(node_hostname: str, cluster_info: dict) -> str:
     a node absent from the topology, an 'unknown' role, or a missing
     topology yields NO suffix - no false claim, ever.
     """
-    db_status = cluster_info.get("hana_db_status") or {}
-    sites = (db_status.get("sr_topology") or {}).get("sites") or []
+    sites = (_sr_topology_of(cluster_info)[0] or {}).get("sites") or []
     for site in sites:
         if node_hostname in (site.get("hosts") or []):
             role = str(site.get("role") or "").lower()
@@ -827,8 +840,11 @@ def _render_hana_db_status(pdf, cluster_info):
 
     pdf.sub_section("HANA Database Status")
 
-    db_running = hana_db_status.get("db_running", False)
-    hana_managed = hana_db_status.get("hana_managed", False)
+    # Keys the DB probe never wrote (sosreport analysis, probe failure)
+    # are 'not determinable' - the old defaults claimed 'Database
+    # Running: No' / 'Managed: No' for data nobody had checked
+    db_running = hana_db_status.get("db_running")
+    hana_managed = hana_db_status.get("hana_managed")
     running_nodes = hana_db_status.get("running_nodes", [])
     stopped_nodes = hana_db_status.get("stopped_nodes", [])
     resource_state = hana_db_status.get("hana_resource_state", "unknown")
@@ -841,14 +857,18 @@ def _render_hana_db_status(pdf, cluster_info):
         if hana_sp:
             version_display += f" (SPS{hana_sp})"
         db_status_info["HANA Version"] = version_display
-    if db_running:
+    if db_running is None:
+        db_status_info["Database Running"] = NOT_DETERMINABLE
+    elif db_running:
         db_status_info["Database Running"] = f"Yes ({', '.join(running_nodes)})"
     else:
         db_status_info["Database Running"] = "No"
     if stopped_nodes:
         db_status_info["Database Stopped On"] = ", ".join(stopped_nodes)
 
-    if hana_managed:
+    if hana_managed is None:
+        db_status_info["Managed by Cluster"] = NOT_DETERMINABLE
+    elif hana_managed:
         db_status_info["Managed by Cluster"] = f"Yes (resource {resource_state})"
     else:
         reason = (
@@ -861,24 +881,102 @@ def _render_hana_db_status(pdf, cluster_info):
     pdf.info_table(db_status_info)
     pdf.ln(3)
 
-    # System Replication topology table
-    sr_topology = hana_db_status.get("sr_topology")
-    sr_source = hana_db_status.get("sr_source")
+    _render_system_replication(pdf, cluster_info, hana_db_status, hana_managed)
+    pdf.ln(5)
 
-    if sr_topology and sr_topology.get("sites"):
-        pdf.sub_section("System Replication")
 
-        mapping = sr_topology.get("mapping", "")
-        pdf.set_font(FONT_SANS, "B", 10)
-        pdf.set_text_color(*PdfColors.BLACK)
-        pdf.cell(0, 6, mapping if mapping else "Unknown", new_x="LMARGIN", new_y="NEXT")
+NOT_DETERMINABLE = "not determinable"
 
-        if sr_source:
-            pdf.set_font(FONT_SANS, "I", 8)
-            pdf.set_text_color(100, 100, 100)
-            pdf.cell(0, 4, f"Source: {sr_source}", new_x="LMARGIN", new_y="NEXT")
 
-        if not hana_managed:
+def replication_overview(cluster_info: dict) -> dict:
+    """Pure: the System Replication facts from a report YAML dict.
+
+    ONE derivation for the PDF section and --show-config: overall
+    status (verified by CHK_HANA_SR_DETAIL on the primary), topology
+    mapping, the configured replication/operation mode, the data
+    source, and per-site rows. Every value no source determined is
+    NOT_DETERMINABLE - sosreports may lack the HANA data, and the
+    report must say so instead of hiding the line or guessing.
+    """
+    db = cluster_info.get("hana_db_status") or {}
+    status = db.get("replication_status") or {}
+    topology, topology_from_cib = _sr_topology_of(cluster_info)
+    overall = status.get("overall_status")
+    source = db.get("sr_source")
+    if topology_from_cib:
+        source = source or status.get("cib_source")
+    if overall and status.get("status_node"):
+        overall = f"{overall} (primary {status['status_node']})"
+    elif not overall and status.get("cib_status"):
+        # the database did not answer: the HA/DR hook's CIB attribute
+        # is the cluster's view and may lag the database - labeled so
+        hooks = ", ".join(f"{s}={v}" for s, v in sorted((status.get("cib_sr_hook") or {}).items()))
+        overall = (
+            f"{status['cib_status']} (cluster view: CIB srHook {hooks} - may lag the database)"
+        )
+        source = source or status.get("cib_source")
+    sites = []
+    for site in topology.get("sites") or []:
+        role = site.get("role") or ""
+        if role == "primary":
+            repl = "primary"
+        else:
+            repl = site.get("replication_mode") or NOT_DETERMINABLE
+            if repl == NOT_DETERMINABLE and role == "secondary":
+                # the configured mode (global.ini / SR detail check)
+                # applies to the secondary site
+                configured = cluster_info.get("replication_mode") or status.get("replication_mode")
+                if configured:
+                    repl = f"{configured} (configured)"
+        sites.append(
+            {
+                "name": site.get("name") or NOT_DETERMINABLE,
+                "role": role if role in ("primary", "secondary") else NOT_DETERMINABLE,
+                "replication_mode": repl,
+                "op_mode": site.get("op_mode") or NOT_DETERMINABLE,
+                "hosts": ", ".join(site.get("hosts") or []) or NOT_DETERMINABLE,
+            }
+        )
+    mapping = topology.get("mapping")
+    if mapping and topology_from_cib:
+        mapping = f"{mapping} (cluster view: CIB attributes)"
+    return {
+        "overall_status": overall or NOT_DETERMINABLE,
+        "mapping": mapping or NOT_DETERMINABLE,
+        "replication_mode": cluster_info.get("replication_mode")
+        or status.get("replication_mode")
+        or NOT_DETERMINABLE,
+        "operation_mode": cluster_info.get("operation_mode") or NOT_DETERMINABLE,
+        "source": source or NOT_DETERMINABLE,
+        "sites": sites,
+    }
+
+
+def _render_system_replication(pdf, cluster_info, hana_db_status, hana_managed):
+    """The System Replication block - always rendered for HANA clusters.
+
+    Overall replication status, mapping, configured modes and data
+    source as an info table, then the per-site table (Site, Role,
+    Replication Mode, Operation Mode, HANA Instances). The old 'Mode'
+    column printed the OPERATION mode (logreplay) under a label that
+    read as the replication mode (sync); both are explicit now. Values
+    nothing determined read 'not determinable'.
+    """
+    overview = replication_overview(cluster_info)
+    pdf.sub_section("System Replication")
+    pdf.info_table(
+        {
+            "Replication Status": overview["overall_status"],
+            "Topology": overview["mapping"],
+            "Replication Mode": overview["replication_mode"],
+            "Operation Mode": overview["operation_mode"],
+            "Source": overview["source"],
+        }
+    )
+    pdf.ln(2)
+
+    if overview["sites"]:
+        if hana_managed is False:
             pdf.set_font(FONT_SANS, "B", 8)
             pdf.set_text_color(133, 100, 4)
             pdf.cell(
@@ -895,46 +993,48 @@ def _render_hana_db_status(pdf, cluster_info):
         row_h = 5
         pdf.set_fill_color(240, 240, 240)
         pdf.set_font(FONT_SANS, "B", 8)
-        pdf.cell(30, row_h, "Site", border=1, fill=True)
-        pdf.cell(25, row_h, "Role", border=1, fill=True)
-        pdf.cell(30, row_h, "Mode", border=1, fill=True, align="C")
-        pdf.cell(105, row_h, "HANA Instances", border=1, fill=True)
+        pdf.cell(28, row_h, "Site", border=1, fill=True)
+        pdf.cell(28, row_h, "Role", border=1, fill=True)
+        pdf.cell(32, row_h, "Replication Mode", border=1, fill=True, align="C")
+        pdf.cell(32, row_h, "Operation Mode", border=1, fill=True, align="C")
+        pdf.cell(70, row_h, "HANA Instances", border=1, fill=True)
         pdf.ln()
 
-        pdf.set_font(FONT_SANS, "", 8)
-        for site in sr_topology["sites"]:
+        for site in overview["sites"]:
             pdf.set_font(FONT_SANS, "B", 8)
-            pdf.cell(30, row_h, site.get("name", ""), border=1)
+            pdf.cell(28, row_h, site["name"], border=1)
 
-            role = site.get("role", "")
+            role = site["role"]
             if role == "primary":
                 pdf.set_text_color(*PdfColors.GREEN)
-            else:
+            elif role == "secondary":
                 pdf.set_text_color(0, 100, 180)
-            pdf.set_font(FONT_SANS, "B", 8)
-            pdf.cell(25, row_h, role, border=1)
+            pdf.cell(28, row_h, role, border=1)
             pdf.set_text_color(*PdfColors.BLACK)
 
             pdf.set_font(FONT_SANS, "", 8)
-            op_mode_str = site.get("op_mode", "") or ""
-            pdf.cell(30, row_h, op_mode_str, border=1, align="C")
-
-            hosts = site.get("hosts", [])
-            hosts_str = ", ".join(hosts) if hosts else "N/A"
+            pdf.cell(32, row_h, site["replication_mode"], border=1, align="C")
+            pdf.cell(32, row_h, site["op_mode"], border=1, align="C")
             pdf.set_font(FONT_MONO, "", 8)
-            pdf.cell(105, row_h, hosts_str, border=1)
+            pdf.cell(70, row_h, site["hosts"], border=1)
             pdf.ln()
 
         pdf.set_font(FONT_SANS, "", 10)
         pdf.ln(3)
-
-    elif sr_source:
-        pdf.sub_section("System Replication")
-        pdf.set_font(FONT_SANS, "I", 9)
-        pdf.cell(0, 5, f"Source: {sr_source}", new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(3)
-
-    pdf.ln(5)
+    else:
+        # no site data in this capture (sosreport without the HANA
+        # SR output, probe failure): say so instead of hiding it
+        pdf.set_font(FONT_SANS, "I", 8)
+        pdf.set_text_color(100, 100, 100)
+        pdf.multi_cell(
+            0,
+            4,
+            "Per-site replication data: not determinable (no hdbnsutil / "
+            "global.ini output in the collected data).",
+        )
+        pdf.set_text_color(*PdfColors.BLACK)
+        pdf.set_font(FONT_SANS, "", 10)
+        pdf.ln(2)
 
 
 def _capped_list(pdf, items: list, cap: int, label: str = "items") -> None:

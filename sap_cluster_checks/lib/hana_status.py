@@ -101,7 +101,11 @@ class HanaStatusMixin:
 
         if hana_managed:
             print(f"  [INFO] HANA is managed by the cluster (resource {self._hana_resource_state})")
-            self._hana_db_status["sr_source"] = "hdbnsutil -sr_state"
+            # F-10 (re-review 2026-12-17): sr_source used to be set here
+            # unconditionally - the report then named 'hdbnsutil
+            # -sr_state' as the source of data that was never retrieved
+            # (query failed or DB down). _query_sr_topology sets it only
+            # on a successful answer.
             return
 
         state_detail = {
@@ -336,6 +340,140 @@ class HanaStatusMixin:
                     return
 
         self._debug_print("Could not retrieve SR configuration from any node")
+
+
+def replication_status_from_results(results) -> dict:
+    """Pure: the HANA System Replication status for the report YAML.
+
+    The analysis YAML is the single source of the PDF (and of the
+    replication view in --show-config), so the status has to be IN the
+    YAML. It is taken from the checks that actually verified it:
+    CHK_HANA_SR_DETAIL reports the primary's overall replication status
+    (ACTIVE, ERROR, ...) and each secondary's mode. Returns
+    {"overall_status", "status_node", "secondary_modes"}; a value that
+    no check could determine is None - the renderers show it as 'not
+    determinable' (sosreports may lack the HANA data), never as a guess.
+    """
+    overall = None
+    status_node = None
+    secondary_modes = {}
+    replication_mode = None
+    for r in results or []:
+        if getattr(r, "check_id", None) != "CHK_HANA_SR_DETAIL":
+            continue
+        parsed = ((getattr(r, "details", None) or {}).get("parsed")) or {}
+        if parsed.get("replication_mode") and replication_mode is None:
+            replication_mode = str(parsed["replication_mode"]).lower()
+        if parsed.get("sr_overall_status") and overall is None:
+            overall = str(parsed["sr_overall_status"]).upper()
+            status_node = getattr(r, "node", None)
+        if parsed.get("sr_secondary_mode"):
+            secondary_modes[getattr(r, "node", "?")] = str(parsed["sr_secondary_mode"]).upper()
+    return {
+        "overall_status": overall,
+        "status_node": status_node,
+        "secondary_modes": secondary_modes or None,
+        "replication_mode": replication_mode,
+    }
+
+
+_SR_HOOK_XML_RE = re.compile(
+    r'name="hana_[A-Za-z0-9]{3}_site_srHook_([A-Za-z0-9_.-]+)"\s+value="([A-Za-z]+)"'
+)
+_SR_HOOK_TEXT_RE = re.compile(
+    r"\bhana_[A-Za-z0-9]{3}_site_srHook_([A-Za-z0-9_.-]+)\s*[:=]\s*\"?([A-Za-z]+)"
+)
+
+
+def parse_cib_sr_hooks(text: str) -> dict:
+    """Pure: {site: state} from the srHook attributes in CIB-shaped text.
+
+    The SAPHanaSR / sap-hana-ha HA/DR provider hook writes the
+    replication state per site into the CIB (hana_<sid>_site_srHook_<site>
+    = PRIM / SOK / SFAIL). Accepts the XML nvpair form (cib.xml) and the
+    'name : value' / 'name=value' forms of crm_mon and pcs property
+    output. First value per site wins (several files repeat it).
+    """
+    hooks = {}
+    for regex in (_SR_HOOK_XML_RE, _SR_HOOK_TEXT_RE):
+        for site, state in regex.findall(text or ""):
+            hooks.setdefault(site, state.upper())
+    return hooks
+
+
+_CIB_NODE_RE = re.compile(r'<node\b[^>]*\buname="([^"]+)"[^>]*>(.*?)</node>', re.DOTALL)
+_CIB_NODE_ATTR_RE = r'name="hana_[A-Za-z0-9]{{3}}_{attr}"\s+value="([^"]*)"'
+
+
+def cib_sr_topology(text: str, hooks: dict):
+    """Pure: SR topology from CIB node attributes + srHook states, or None.
+
+    Fallback for runs where the database did not answer (sosreport
+    analysis): the cib.xml nodes section carries each node's site
+    (hana_<sid>_site) and, where set, its replication mode
+    (hana_<sid>_srmode); the site role comes from the srHook state
+    (PRIM = primary, SOK/SFAIL = secondary). Same shape as
+    parse_sr_topology so one renderer serves both. This is the
+    cluster's view and can lag the database - the caller labels it.
+    """
+    sites = {}
+    for uname, body in _CIB_NODE_RE.findall(text or ""):
+        site = re.search(_CIB_NODE_ATTR_RE.format(attr="site"), body)
+        if not site or not site.group(1):
+            continue
+        srmode = re.search(_CIB_NODE_ATTR_RE.format(attr="srmode"), body)
+        entry = sites.setdefault(
+            site.group(1), {"name": site.group(1), "hosts": [], "srmode": None}
+        )
+        if uname not in entry["hosts"]:
+            entry["hosts"].append(uname)
+        if srmode and srmode.group(1) and not entry["srmode"]:
+            entry["srmode"] = srmode.group(1)
+    if not sites:
+        return None
+    rows = []
+    for name, entry in sites.items():
+        state = (hooks or {}).get(name)
+        if state == "PRIM":
+            role, mode = "primary", None
+        elif state in ("SOK", "SFAIL"):
+            role, mode = "secondary", entry["srmode"]
+        else:
+            role, mode = "unknown", entry["srmode"]
+        rows.append(
+            {
+                "name": name,
+                "role": role,
+                "replication_mode": mode,
+                "op_mode": "",
+                "tier": None,
+                "hosts": entry["hosts"],
+            }
+        )
+    rows.sort(key=lambda s: 0 if s["role"] == "primary" else 1)
+    primary = next((s["name"] for s in rows if s["role"] == "primary"), None)
+    secondary = next((s["name"] for s in rows if s["role"] == "secondary"), None)
+    return {
+        "mapping": f"{primary} -> {secondary}" if primary and secondary else None,
+        "sites": rows,
+    }
+
+
+def cib_sr_hook_summary(hooks: dict):
+    """Pure: one status word from the per-site srHook states, or None.
+
+    SFAIL on any secondary site wins (replication broken), all
+    secondaries SOK reads SOK; a primary-only view (PRIM, no secondary
+    state) or no data is not a replication status -> None.
+    """
+    secondary = [v for v in (hooks or {}).values() if v != "PRIM"]
+    if not secondary:
+        return None
+    if "SFAIL" in secondary:
+        return "SFAIL"
+    if all(v == "SOK" for v in secondary):
+        return "SOK"
+    return "/".join(sorted(set(secondary)))
 
 
 def parse_sr_topology(output: str) -> dict:
