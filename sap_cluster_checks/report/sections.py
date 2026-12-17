@@ -616,6 +616,13 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
 
     pdf.ln(5)
 
+    _render_node_details(pdf, cluster_info, verbose)
+    _render_hana_parameters(pdf, cluster_info, nodes, excluded_nodes, verbose)
+
+
+def _render_node_details(pdf, cluster_info, verbose):
+    """Node 1/2 tables with the sr_topology role suffix (C32). Verbatim
+    from _render_cluster_configuration (M2, five-pillar review)."""
     # Node Details
     node1_hostname = cluster_info.get("node1_hostname", "")
     node1_fqdn = cluster_info.get("node1_fqdn", "")
@@ -656,6 +663,12 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
                 pdf.info_table(node2_info)
             pdf.ln(3)
 
+
+def _render_hana_parameters(pdf, cluster_info, nodes, excluded_nodes, verbose):
+    """SAP HANA configuration, HA parameters, the SAPHanaTopology/
+    Controller resources, VIP resources and the STONITH section (with
+    the pcmk_host_map table). Verbatim from
+    _render_cluster_configuration."""
     # SAP HANA HA Parameters
     sid = cluster_info.get("sid")
     show_hana_config = sid or verbose
@@ -707,7 +720,6 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
             pdf.sub_section("HA Parameters")
             pdf.info_table(ha_config)
         pdf.ln(3)
-
         # SAPHanaTopology Resource
         topology_resource = cluster_info.get("topology_resource")
         if topology_resource:
@@ -803,8 +815,7 @@ def _render_cluster_configuration(pdf, cluster_info, nodes, verbose):
                 for node, target in parse_pcmk_host_map(stonith_params.get("pcmk_host_map", "")):
                     pdf.cell(60, 5, node, border=1)
                     pdf.cell(80, 5, target, border=1, new_x="LMARGIN", new_y="NEXT")
-
-        pdf.ln(5)
+    pdf.ln(5)
 
 
 def _render_hana_db_status(pdf, cluster_info):
