@@ -1,6 +1,6 @@
 # CHK_CLONE_CONFIG - Validate clone resource configuration
 check_id: CHK_CLONE_CONFIG
-version: "1.2"
+version: "1.3"
 severity: CRITICAL
 description: Validate SAPHana clone/promotable resource configuration
 remediation: >-
@@ -103,7 +103,10 @@ acceptance:
           interleave=true
     expect:
       status: FAILED
-      severity: WARNING
+      # F-8 (re-review 2026-12-17): a real misconfiguration carries the
+      # rule's CRITICAL (it was a hardcoded WARNING below the
+      # unreadable-data path's CRITICAL)
+      severity: CRITICAL
       message_contains: ["clone-node-max=2 (should be 1)"]
   # C25 fail-closed: no clone data and no resource-existence signal
   - case: no_clone_data_fails_closed

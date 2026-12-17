@@ -122,11 +122,15 @@ class CloneMaxMixin:
             )
 
         if issues:
+            # F-8 (re-review 2026-12-17): a REAL misconfiguration used the
+            # hardcoded WARNING while unreadable data failed with the
+            # rule's CRITICAL - inverted. A wrong clone setting breaks
+            # takeover; it carries the rule's own severity.
             return CheckResult(
                 check_id=rule.check_id,
                 description=rule.description,
                 status=CheckStatus.FAILED,
-                severity=Severity.WARNING,
+                severity=Severity[rule.severity],
                 message="; ".join(issues),
                 details={"parsed": parsed, "issues": issues},
                 node=node,

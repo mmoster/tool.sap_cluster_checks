@@ -33,7 +33,7 @@ def _validate(parsed, rule=None):
         rule = RuleDefinition(
             check_id="CHK_CLONE_CONFIG",
             description="Validate clone configuration",
-            severity="WARNING",
+            severity="CRITICAL",  # as the shipped CHK_CLONE_CONFIG
         )
     return engine._validate_clone_max(rule, parsed, "node1")
 
@@ -212,6 +212,8 @@ class TestMultipleIssues:
         assert "interleave=false" in result.message
         assert "mismatch" in result.message.lower()
 
-    def test_failed_result_has_warning_severity(self):
+    def test_failed_result_carries_the_rule_severity(self):
+        """F-8 (re-review 2026-12-17): a real misconfiguration was a
+        hardcoded WARNING while unreadable data failed CRITICAL."""
         result = _validate(_parsed(controller_clone_node_max="2"))
-        assert result.severity == Severity.WARNING
+        assert result.severity == Severity.CRITICAL

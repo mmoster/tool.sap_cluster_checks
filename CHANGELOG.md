@@ -85,6 +85,14 @@ design with a unique cluster_id.
   HANA clone-max from the Clone meta block; without it the display
   says "unknown". Node headings carry "(Primary/Secondary Site)" only
   from the SR topology, never from discovery order.
+- F-8: CHK_CLONE_CONFIG (v1.3) reports a real clone misconfiguration
+  with the rule's CRITICAL severity - it was a hardcoded WARNING, below
+  the CRITICAL of the unreadable-data path.
+- F-9: `--describe CHK_...` shows per-check gates (e.g.
+  CHK_SBD_WATCHDOG: sbd_fencing_in_use), not only phase gates, and
+  reports why a dispatch manifest failed to load.
+- R-6: an implausible clone-max value in a sosreport drops that field
+  with a warning instead of losing the whole configuration extraction.
 - HADR sudoers (audit F3 leftover, follow-up review): a Cmnd_Alias
   form counts only when a sidadm NOPASSWD grant actually uses that
   alias - `Defaults!OTHER_CMDS !requiretty` plus an unrelated sidadm

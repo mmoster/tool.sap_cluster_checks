@@ -168,3 +168,22 @@ def sys_module():
     import sys
 
     return sys
+
+
+class TestF9CheckGates:
+    def test_per_check_gate_is_shown(self, capsys):
+        """F-9 (re-review 2026-12-17): only PHASE gates were shown - the
+        per-check gate of CHK_SBD_WATCHDOG (sbd_fencing_in_use) never
+        appeared, so --describe presented a gated check as ungated."""
+        assert run_describe(["CHK_SBD_WATCHDOG"], RULES_PATH) == 0
+        filters = [ln for ln in capsys.readouterr().out.splitlines() if "Filters:" in ln]
+        assert filters and "check gate: sbd_fencing_in_use" in filters[0]
+
+    def test_broken_manifest_is_reported(self, tmp_path, capsys):
+        """F-9: a manifest that fails to load made every check 'not
+        dispatched' without a reason - the load_error is printed."""
+        broken = tmp_path / "check_dispatch.yaml"
+        broken.write_text("{unclosed: [")
+        run_describe(["CHK_SBD_WATCHDOG"], RULES_PATH, str(broken))
+        err = capsys.readouterr().err
+        assert "dispatch manifest not loaded" in err

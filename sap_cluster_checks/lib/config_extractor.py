@@ -27,6 +27,22 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def _int_or_none(raw, what: str):
+    """int(raw), or None with a warning naming the value.
+
+    R-6 (re-review 2026-12-17): the clone meta values come from an
+    untrusted sosreport; an unguarded int() raised ValueError on one
+    odd value and from_sosreport returned None - the ENTIRE extraction
+    (SID, VIP, stonith, ...) was lost over a single field. The bad
+    field is dropped and reported instead (cib_parser does the same).
+    """
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        logger.warning("config extraction: implausible %s value %r ignored", what, raw)
+        return None
+
+
 # Primary HANA VIP: a vip_/ip_ name segment, no role markers of
 # clearly-non-primary IPs (ASCS/ERS/app-server/readonly/secondary).
 # Module-level (M2, five-pillar review): the marker list lived inside
@@ -421,7 +437,9 @@ class ConfigExtractor:
                 if clone_name != owner_clone:
                     continue
                 if "clone-max" in clone_meta:
-                    self.config["sap_hana"]["clone_max"] = int(clone_meta["clone-max"])
+                    value = _int_or_none(clone_meta["clone-max"], f"{clone_name} clone-max")
+                    if value is not None:
+                        self.config["sap_hana"]["clone_max"] = value
                 if "promotable" in clone_meta:
                     self.config["sap_hana"]["promotable"] = (
                         clone_meta["promotable"].lower() == "true"
@@ -434,7 +452,9 @@ class ConfigExtractor:
                 if topology_clone and clone_name != topology_clone:
                     continue
                 if "clone-max" in clone_meta:
-                    self.config["sap_hana"]["topology_clone_max"] = int(clone_meta["clone-max"])
+                    value = _int_or_none(clone_meta["clone-max"], f"{clone_name} clone-max")
+                    if value is not None:
+                        self.config["sap_hana"]["topology_clone_max"] = value
 
     def _store_saphana_resource(self, res_type: str, resource: dict, clone_name: str):
         """Store SAP HANA resource configuration.

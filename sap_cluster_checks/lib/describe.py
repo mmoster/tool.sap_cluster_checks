@@ -125,7 +125,13 @@ def _load_rules(rules_path):
 
 
 def _check_to_step_map(dispatch):
-    """check_id -> (step_name, gate, topology) from the dispatch manifest."""
+    """check_id -> (step_name, gates, topology) from the dispatch manifest.
+
+    F-9 (re-review 2026-12-17): only the PHASE gate was carried - the
+    per-check gates (CHK_SBD_WATCHDOG: sbd_fencing_in_use, and the
+    SR/site/hook checks) never showed, so --describe called a gated
+    check ungated. gates is the list of every gate that applies.
+    """
     mapping = {}
     for step_name in _STEP_ORDER:
         step = dispatch.get_step(step_name)
@@ -133,9 +139,14 @@ def _check_to_step_map(dispatch):
             continue
         for phase in step.phases:
             for entry in phase.checks:
+                labeled = []
+                if phase.gate:
+                    labeled.append(f"phase gate: {phase.gate}")
+                if getattr(entry, "gate", None):
+                    labeled.append(f"check gate: {entry.gate}")
                 mapping.setdefault(
                     entry.check_id,
-                    (step_name, phase.gate, getattr(entry, "topology", "all")),
+                    (step_name, labeled, getattr(entry, "topology", "all")),
                 )
     return mapping
 
@@ -190,9 +201,12 @@ def _print_check(check_id, rules_path, dispatch_path=None) -> int:
 
     raw = rule.raw_yaml or {}
     dispatch = CheckDispatch(dispatch_path)
-    dispatch.load()
-    step_info = _check_to_step_map(dispatch).get(check_id, (None, None, None))
-    step_name, gate, topology = step_info
+    if not dispatch.load() and getattr(dispatch, "load_error", None):
+        # F-9: a broken manifest used to show every check as
+        # 'not dispatched' without saying why
+        print(f"warning: dispatch manifest not loaded: {dispatch.load_error}", file=sys.stderr)
+    step_info = _check_to_step_map(dispatch).get(check_id, (None, [], None))
+    step_name, gates, topology = step_info
 
     print("=" * 63)
     print(f" {check_id}")
@@ -209,8 +223,7 @@ def _print_check(check_id, rules_path, dispatch_path=None) -> int:
     filters = []
     if topology and topology != "all":
         filters.append(f"topology={topology}")
-    if gate:
-        filters.append(f"phase gate: {gate}")
+    filters.extend(gates or [])
     if rule.hana_nodes_only:
         filters.append("HANA nodes only")
     if rule.skip_standby:

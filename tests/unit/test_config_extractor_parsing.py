@@ -408,3 +408,21 @@ class TestF8MultiSid:
         assert hana["sid"] == "HA1"
         assert hana["clone_max"] == 2
         assert set(hana["resources"]) == {"rsc_SAPHanaCon_HA1_HDB00"}
+
+
+class TestR6ImplausibleCloneMax:
+    def test_bad_clone_max_drops_the_field_not_the_extraction(self, caplog):
+        """R-6 (re-review 2026-12-17): an unguarded int(clone-max) on
+        untrusted sosreport content raised ValueError and from_sosreport
+        returned None - SID, VIP and stonith were all lost over one odd
+        field. The field is dropped with a warning, the rest survives."""
+        import logging
+
+        bad = MULTI_SID_CONFIG.replace("clone-max=2", "clone-max=two", 1)
+        assert "clone-max=two" in bad, "fixture anchor"
+        with caplog.at_level(logging.WARNING, logger="sap_cluster_checks.lib.config_extractor"):
+            config = _extract(bad)
+        hana = config["sap_hana"]
+        assert hana["sid"] == "HA1", "the extraction survives"
+        assert "clone_max" not in hana or hana["clone_max"] != "two"
+        assert "implausible" in caplog.text and "clone-max" in caplog.text
