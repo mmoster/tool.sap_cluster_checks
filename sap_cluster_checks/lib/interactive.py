@@ -152,6 +152,124 @@ def _startup_delete_config(config_path: Path) -> tuple:
     return None, False
 
 
+# THE startup choice tables (M2: interactive, five-pillar review): the
+# three menu variants (multi-cluster, first-run, single-cluster) kept
+# three hand-synced if-ladders; each handler exists once and only the
+# tables differ. Mirrors the post-run menu's _MENU_HANDLERS (menu.py).
+_UNHANDLED = object()  # row result: fall through to the next table row
+_REPRINT = object()  # first-run loop: re-show the menu
+_ANY = object()  # table wildcard: matches any answer
+
+
+class _StartupMenu:
+    """Humble context for one startup-menu answer."""
+
+    def __init__(self, response, config_path, existing_nodes, cluster_list, cluster_node_map):
+        self.response = response
+        self.config_path = config_path
+        self.existing_nodes = existing_nodes
+        self.cluster_list = cluster_list
+        self.cluster_node_map = cluster_node_map
+
+
+def _choice_quit(menu):
+    """[q]: the shared exit."""
+    print("Exiting.")
+    return None, False
+
+
+def _choice_delete(menu):
+    """[d]: delete the saved config and abort."""
+    return _startup_delete_config(menu.config_path)
+
+
+def _choice_local(menu):
+    """[l] / first-run default: run on this cluster node."""
+    return ["local"], True
+
+
+def _choice_suggest(menu):
+    """[t/s/...]: show the troubleshooting tips and stop."""
+    _show_suggest_tips(menu.config_path)
+    return None, False
+
+
+def _choice_existing_nodes(menu):
+    """[a] / [Enter] with a saved config: keep the existing nodes."""
+    return menu.existing_nodes, True
+
+
+def _choice_named_nodes(menu):
+    """[nodes]: free-form node names (the tables only route non-empty
+    answers here - the empty answer has its own row - so split()
+    always yields at least one name)."""
+    return menu.response.split(), True
+
+
+def _choice_cluster_number(menu):
+    """[1-N] multi-cluster selection; _UNHANDLED falls through to the
+    node-names row when the answer is not a number."""
+    try:
+        choice = int(menu.response)
+    except ValueError:
+        return _UNHANDLED
+    if 1 <= choice <= len(menu.cluster_list):
+        selected_cluster = menu.cluster_list[choice - 1]
+        selected_nodes = menu.cluster_node_map[selected_cluster]
+        print(f"Selected cluster: {selected_cluster}")
+        print(f"Nodes: {', '.join(selected_nodes)}")
+        return selected_nodes, True
+    print(f"Invalid choice. Enter 1-{len(menu.cluster_list)}.")
+    return None, False
+
+
+def _choice_guide(menu):
+    """[g]: show the usage guide, then re-show the first-run menu."""
+    print_guide()
+    print()
+    print("-" * 63)
+    return _REPRINT
+
+
+def _apply_startup_table(table, menu):
+    """THE startup dispatch: try each (keys, handler) row in order; a
+    handler may return _UNHANDLED to fall through (cluster numbers)."""
+    for keys, handler in table:
+        if keys is _ANY or menu.response in keys:
+            result = handler(menu)
+            if result is not _UNHANDLED:
+                return result
+    return None, False
+
+
+_MULTI_CLUSTER_TABLE = (
+    (("q",), _choice_quit),
+    (("d",), _choice_delete),
+    (("l",), _choice_local),
+    (tuple(_SUGGEST_INPUTS), _choice_suggest),
+    (("a", ""), _choice_existing_nodes),
+    (_ANY, _choice_cluster_number),
+    (_ANY, _choice_named_nodes),
+)
+
+_FIRST_RUN_TABLE = (
+    (("g",), _choice_guide),
+    (tuple(_SUGGEST_INPUTS), _choice_suggest),
+    (("q",), _choice_quit),
+    (("",), _choice_local),
+    (_ANY, _choice_named_nodes),
+)
+
+_SINGLE_CLUSTER_TABLE = (
+    (("q",), _choice_quit),
+    (("d",), _choice_delete),
+    (("l",), _choice_local),
+    (tuple(_SUGGEST_INPUTS), _choice_suggest),
+    (("",), _choice_existing_nodes),
+    (_ANY, _choice_named_nodes),
+)
+
+
 def interactive_startup(config_path: Path) -> tuple:
     """
     Interactive startup when no arguments provided.
@@ -235,41 +353,10 @@ USAGE EXAMPLES
             if response is None:
                 return None, False
 
-            if response == "q":
-                print("Exiting.")
-                return None, False
-
-            if response == "d":
-                return _startup_delete_config(config_path)
-
-            if response == "l":
-                return ["local"], True
-
-            if response in _SUGGEST_INPUTS:
-                _show_suggest_tips(config_path)
-                return None, False
-
-            if response in ("a", ""):
-                return existing_nodes, True
-
-            # Check if user entered a cluster number
-            try:
-                choice = int(response)
-                if 1 <= choice <= len(cluster_list):
-                    selected_cluster = cluster_list[choice - 1]
-                    selected_nodes = cluster_node_map[selected_cluster]
-                    print(f"Selected cluster: {selected_cluster}")
-                    print(f"Nodes: {', '.join(selected_nodes)}")
-                    return selected_nodes, True
-                print(f"Invalid choice. Enter 1-{len(cluster_list)}.")
-                return None, False
-            except ValueError:
-                pass
-
-            # User entered node names
-            # response is stripped and non-empty here (the empty answer is
-            # handled above), so split() always yields at least one name
-            return response.split(), True
+            menu = _StartupMenu(
+                response, config_path, existing_nodes, cluster_list, cluster_node_map
+            )
+            return _apply_startup_table(_MULTI_CLUSTER_TABLE, menu)
 
         # Single known cluster
         cluster_name = list(cluster_node_map.keys())[0] if cluster_node_map else None
@@ -301,27 +388,11 @@ USAGE EXAMPLES
             if response is None:
                 return None, False
 
-            if response == "g":
-                print_guide()
-                print()
-                print("-" * 63)
+            menu = _StartupMenu(response, config_path, existing_nodes, None, {})
+            result = _apply_startup_table(_FIRST_RUN_TABLE, menu)
+            if result is _REPRINT:
                 continue
-
-            if response in _SUGGEST_INPUTS:
-                _show_suggest_tips(config_path)
-                return None, False
-
-            if response == "q":
-                print("Exiting.")
-                return None, False
-
-            if response == "":
-                return ["local"], True
-
-            # User entered node names
-            # response is stripped and non-empty here (the empty answer is
-            # handled above), so split() always yields at least one name
-            return response.split(), True
+            return result
 
     # Shared handling for single-cluster case (existing config, single cluster)
     print("-" * 63)
@@ -330,29 +401,74 @@ USAGE EXAMPLES
     if response is None:
         return None, False
 
-    if response == "q":
-        print("Exiting.")
-        return None, False
+    menu = _StartupMenu(response, config_path, existing_nodes, None, {})
+    return _apply_startup_table(_SINGLE_CLUSTER_TABLE, menu)
 
-    if response == "d":
-        return _startup_delete_config(config_path)
 
-    if response == "l":
-        return ["local"], True
+def _prompt_hosts():
+    """THE free-form hostname prompt (M2, five-pillar review): the [d]
+    fallback and the [n] choice kept two hand-synced copies."""
+    try:
+        hosts = input("  Enter hostnames (space-separated): ").strip()
+        if hosts:
+            return {"action": "hosts", "hosts": hosts.split()}
+    except (EOFError, KeyboardInterrupt):
+        pass
+    return None
 
-    if response in _SUGGEST_INPUTS:
-        _show_suggest_tips(config_path)
-        return None, False
 
-    if response == "":
-        # Continue with existing nodes (this branch is only reached
-        # with a non-empty existing configuration)
-        return existing_nodes, True
+def _delete_with_confirm(resources: dict) -> bool:
+    """THE [d] delete path (E6, review round 2): confirm like the
+    post-run menu's delete option, then remove former results, config
+    files and PDFs. Returns True when deleted, False when cancelled."""
+    to_delete = resources["former_results"] + resources["config_files"] + resources["pdf_reports"]
+    try:
+        confirm = (
+            input(f"\n  Delete {len(to_delete)} result/config/PDF file(s)? [y/N]: ").strip().lower()
+        )
+    except (EOFError, KeyboardInterrupt):
+        confirm = ""
+    if confirm not in ("y", "yes"):
+        return False
 
-    # User entered node names
-    # response is stripped and non-empty here (the empty answer is
-    # handled above), so split() always yields at least one name
-    return response.split(), True
+    print("\n  Deleting former results and config...")
+    deleted = 0
+    for f in to_delete:
+        try:
+            os.remove(f)
+            print(f"    Deleted: {os.path.basename(f)}")
+            deleted += 1
+        except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
+            print(f"    Failed to delete {f}: {e}")
+    print(f"  Deleted {deleted} file(s).\n")
+    return True
+
+
+def _best_startup_action(
+    resources: dict, n_extracted: int, n_compressed: int, has_inventory: bool, n_inventory: int
+):
+    """THE continue-with-best-resource pick after [d] (M2, five-pillar
+    review): extracted sosreports, then compressed (extract first),
+    then inventory/hosts file, then the hostname prompt."""
+    if n_extracted > 0:
+        sos_dir = os.path.dirname(resources["sosreports_extracted"][0])
+        print(f"  Continuing with sosreports in {sos_dir}...")
+        return {"action": "sosreport", "sosreport_dir": sos_dir}
+    if n_compressed > 0:
+        # Extract and analyze
+        extracted = extract_sosreports_parallel(resources["sosreports_compressed"])
+        if extracted:
+            sos_dir = os.path.dirname(extracted[0])
+            print(f"  Continuing with extracted sosreports in {sos_dir}...")
+            return {"action": "sosreport", "sosreport_dir": sos_dir}
+    if has_inventory:
+        inv_file = (
+            resources["inventory_files"][0] if n_inventory > 0 else resources["hosts_files"][0]
+        )
+        print(f"  Continuing with inventory file {inv_file}...")
+        return {"action": "hosts_file", "hosts_file": inv_file}
+    # No resources found, ask for hostnames
+    return _prompt_hosts()
 
 
 def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
@@ -507,62 +623,16 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
         # confirmation the post-run menu's delete option has (E6,
         # review round 2): 'd' used to delete every saved result,
         # config and PDF immediately, no prompt.
-        to_delete = (
-            resources["former_results"] + resources["config_files"] + resources["pdf_reports"]
-        )
-        try:
-            confirm = (
-                input(f"\n  Delete {len(to_delete)} result/config/PDF file(s)? [y/N]: ")
-                .strip()
-                .lower()
-            )
-        except (EOFError, KeyboardInterrupt):
-            confirm = ""
-        if confirm not in ("y", "yes"):
+        if not _delete_with_confirm(resources):
             print("  Cancelled - keeping existing files.")
             # Behave like the 'c' (continue) choice from here
             if n_config > 0:
                 config_dir = os.path.dirname(resources["config_files"][0])
                 return {"action": "continue", "config_dir": config_dir}
             return None
-
-        print("\n  Deleting former results and config...")
-        deleted = 0
-        for f in resources["former_results"] + resources["config_files"] + resources["pdf_reports"]:
-            try:
-                os.remove(f)
-                print(f"    Deleted: {os.path.basename(f)}")
-                deleted += 1
-            except Exception as e:
-                print(f"    Failed to delete {f}: {e}")
-        print(f"  Deleted {deleted} file(s).\n")
-
-        # Continue with health check - determine best action based on available resources
-        if n_extracted > 0:
-            sos_dir = os.path.dirname(resources["sosreports_extracted"][0])
-            print(f"  Continuing with sosreports in {sos_dir}...")
-            return {"action": "sosreport", "sosreport_dir": sos_dir}
-        if n_compressed > 0:
-            # Extract and analyze
-            extracted = extract_sosreports_parallel(resources["sosreports_compressed"])
-            if extracted:
-                sos_dir = os.path.dirname(extracted[0])
-                print(f"  Continuing with extracted sosreports in {sos_dir}...")
-                return {"action": "sosreport", "sosreport_dir": sos_dir}
-        if has_inventory:
-            inv_file = (
-                resources["inventory_files"][0] if n_inventory > 0 else resources["hosts_files"][0]
-            )
-            print(f"  Continuing with inventory file {inv_file}...")
-            return {"action": "hosts_file", "hosts_file": inv_file}
-        # No resources found, ask for hostnames
-        try:
-            hosts = input("  Enter hostnames (space-separated): ").strip()
-            if hosts:
-                return {"action": "hosts", "hosts": hosts.split()}
-        except (EOFError, KeyboardInterrupt):
-            pass
-        return None
+        return _best_startup_action(
+            resources, n_extracted, n_compressed, has_inventory, n_inventory
+        )
 
     if choice == "c":
         # Continue with existing config
@@ -633,13 +703,7 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
 
     if choice == "n":
         # Manual hostname entry
-        try:
-            hosts = input("  Enter hostnames (space-separated): ").strip()
-            if hosts:
-                return {"action": "hosts", "hosts": hosts.split()}
-        except (EOFError, KeyboardInterrupt):
-            pass
-        return None
+        return _prompt_hosts()
 
     if choice == "l":
         return {"action": "local"}
