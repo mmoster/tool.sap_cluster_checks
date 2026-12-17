@@ -1,5 +1,36 @@
 # Changelog
 
+## v3.10.1 (2026-12-17)
+
+Patch release: the last behavior-neutral consolidations of the
+five-pillar review's one-truth program. No exit-code, output-format or
+rule changes; cancelled prompts now print one uniform note (the only
+user-visible difference). Every commit CI-green with the full suite
+(1859 tests); the four-cluster sosreport corpus run verified the
+`--all` hardware attribution on the final code.
+
+### Changed
+
+- One `prompt_choice()` read in lib/utils for every interactive prompt
+  (M1.8): menus, run-summary install prompt, startup/usage-scan
+  prompts, update confirm, config delete, sosreport collect filter -
+  sixteen hand-synced try/except copies with four cancellation UXs
+  became one helper; callers map None to their sentinel. The two
+  select()-based reads (post-run menu, cluster-selection timeout menu)
+  keep their own documented contracts.
+- One `_common_sudoers()` builder for both HADR architectures (M1.9):
+  the ANGI and legacy tables hand-synced byte-identical F3/F4-anchored
+  regexes; the pinned example strings stay per-architecture.
+- Interactive menus table-driven (M2): the three startup ladders share
+  one handler set (mirrors menu.py's _MENU_HANDLERS); the usage-scan
+  [d] branch became _delete_with_confirm, _best_startup_action and the
+  shared _prompt_hosts.
+- M1.12 remainders: one rule lookup and one gate-skip append in
+  run_step; one glob_topology scale-out read in the detection handler.
+- drift_report: duplicate (check_id, node) result keys log a warning
+  naming the key (E1) instead of silently dropping entries;
+  last-wins behavior unchanged and now test-pinned.
+
 ## v3.10.0 (2026-12-17)
 
 Minor release: the reviewability series of the five-pillar review

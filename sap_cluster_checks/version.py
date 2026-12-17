@@ -60,6 +60,12 @@ v3.9.2 fixes two PDF layout collisions of the font migration: the
 measured page header and the adaptive info_table label column.
 v3.10.0 completes the five-pillar review's reviewability series:
 eleven behavior-neutral decompositions and one-truth consolidations.
+v3.10.1 closes the series' leftovers: one prompt_choice read for every
+interactive prompt (M1.8), one sudoers builder for both HADR
+architectures (M1.9), the M1.12 rule-of-three remainders (steps,
+detection), the interactive choice tables, and the drift report's
+duplicate-key guard. Cancelled prompts print one uniform note - the
+only user-visible change.
 """
 
-__version__ = "3.10.0"
+__version__ = "3.10.1"
