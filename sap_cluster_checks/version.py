@@ -73,4 +73,4 @@ cluster per run with a unique cluster_id (report filenames
 YAML report and PDF, 'not determinable' where no source answers.
 """
 
-__version__ = "3.11.0"
+__version__ = "3.11.1"

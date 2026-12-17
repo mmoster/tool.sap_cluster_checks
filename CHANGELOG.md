@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## v3.11.1 (2026-12-17)
+
+Patch release: the remaining findings of the 2026-12-17 re-review -
+F-11, F-12, F-14..F-20, R-7..R-12 (every F and R finding of the
+review is now closed), plus the sudoers alias anchor and behavior
+tests for the surviving probes. Full suite 1959 green; live
+hana-03/04 40/0/1/0. Release tags are signed (R-10 verifies them).
+
 
 - R-10: `--update` refuses a tag whose signature fails verification
   before anything is merged or installed, warns on unsigned tags, and
