@@ -201,6 +201,17 @@ def expected_hooks(arch_type) -> List[HookConfig]:
     return _legacy_hooks()
 
 
+def expected_trace(arch_type) -> TraceConfig:
+    """THE trace expectation table per architecture (S-4, re-review
+    2026-12-17): the suggestions' wrong-arch fix text derives its
+    [trace] block from here - it used to hand-copy the entries."""
+    from .models import ArchType
+
+    if arch_type == ArchType.ANGI:
+        return _angi_trace()
+    return _legacy_trace()
+
+
 def validate_rhel_arch_compatibility(rhel_major: int, arch_type: ArchType) -> Tuple[bool, str]:
     """Check whether the RHEL version supports the detected resource agent type.
 
@@ -280,8 +291,8 @@ def get_expected_config(
             arch_type=arch_type,
             topology=topology,
             rhel_major=rhel_major,
-            hooks=_angi_hooks(),
-            trace=_angi_trace(),
+            hooks=expected_hooks(arch_type),
+            trace=expected_trace(arch_type),
             sudoers_entries=_angi_sudoers(sid),
             provider_files=list(_ANGI_PROVIDER_FILES),
         )
@@ -291,8 +302,8 @@ def get_expected_config(
         arch_type=arch_type,
         topology=topology,
         rhel_major=rhel_major,
-        hooks=_legacy_hooks(),
-        trace=_legacy_trace(),
+        hooks=expected_hooks(arch_type),
+        trace=expected_trace(arch_type),
         sudoers_entries=_legacy_sudoers(sid),
         provider_files=list(_LEGACY_PROVIDER_FILES),
     )

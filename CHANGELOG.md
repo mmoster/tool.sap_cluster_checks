@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- S-4: the wrong-arch hook fix text derives from the config matrix
+  (new `expected_trace()`; `_render_hook_section()` is the single
+  renderer shared with the missing-hook fix) - the A6 hand copy is
+  gone. Output is byte-identical.
 - S-6: tests for the previously untested core production paths -
   `run_step`'s phase loop (gate evaluation, rule lookup, result
   collection, post-phase hook), `post_pacemaker_phase1`'s state

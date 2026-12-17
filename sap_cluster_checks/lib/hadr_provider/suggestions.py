@@ -6,11 +6,28 @@ a shell command or configuration text the operator can apply directly.
 
 from typing import Tuple
 
+from .config_matrix import expected_hooks, expected_trace
 from .models import ArchType, HookConfig, SudoersEntry, Topology
+
 
 # ---------------------------------------------------------------------------
 # global.ini fixes
 # ---------------------------------------------------------------------------
+
+
+def _render_hook_section(hook: HookConfig) -> str:
+    """One [ha_dr_provider_*] block as global.ini text (S-4, re-review
+    2026-12-17): the single renderer for hook sections - the missing-hook
+    fix and the wrong-arch fix share it instead of hand-syncing copies."""
+    text = (
+        f"[{hook.section_name}]\n"
+        f"provider = {hook.provider}\n"
+        f"path = {hook.path}\n"
+        f"execution_order = {hook.execution_order}"
+    )
+    if hook.action_on_lost:
+        text += f"\naction_on_lost = {hook.action_on_lost}"
+    return text
 
 
 def generate_fix_for_missing_section(
@@ -19,14 +36,7 @@ def generate_fix_for_missing_section(
 ) -> Tuple[str, str]:
     """Fix for a missing [ha_dr_provider_*] section in global.ini."""
     sid_upper = sid.upper()
-    section_text = (
-        f"[{hook.section_name}]\n"
-        f"provider = {hook.provider}\n"
-        f"path = {hook.path}\n"
-        f"execution_order = {hook.execution_order}"
-    )
-    if hook.action_on_lost:
-        section_text += f"\naction_on_lost = {hook.action_on_lost}"
+    section_text = _render_hook_section(hook)
 
     kind = "recommended" if hook.is_optional else "required"
 
@@ -150,57 +160,43 @@ def generate_fix_for_wrong_arch_hooks(
     found_section: str,
     sid: str,
 ) -> Tuple[str, str]:
-    """Fix for hooks from the wrong resource agent generation."""
+    """Fix for hooks from the wrong resource agent generation.
+
+    S-4 (re-review 2026-12-17): the INI block is DERIVED from the
+    config matrix (expected_hooks/expected_trace) - the hand copy
+    drifted silently on every hook rename (A6 remainder).
+    """
     sid_upper = sid.upper()
+    hooks = expected_hooks(expected_arch)
+    trace = expected_trace(expected_arch)
+
+    hook_text = "\n\n".join(_render_hook_section(h) for h in hooks)
+    trace_text = "[trace]\n" + "\n".join(f"{k} = {v}" for k, v in trace.entries.items())
 
     if expected_arch == ArchType.ANGI:
+        label = "ANGI"
         desc = (
             f"Remove legacy hook [{found_section}] and replace with ANGI hooks. "
             f"The sap-hana-ha package uses different provider names and paths."
         )
-        cmd = (
-            f"# In /hana/shared/{sid_upper}/global/hdb/custom/config/global.ini:\n"
-            f"# 1. Remove the legacy section [{found_section}]\n"
-            f"# 2. Add ANGI hooks:\n\n"
-            f"[ha_dr_provider_hanasr]\n"
-            f"provider = HanaSR\n"
-            f"path = /usr/share/sap-hana-ha/\n"
-            f"execution_order = 1\n\n"
-            f"[ha_dr_provider_chksrv]\n"
-            f"provider = ChkSrv\n"
-            f"path = /usr/share/sap-hana-ha/\n"
-            f"execution_order = 2\n"
-            f"action_on_lost = stop\n\n"
-            f"[trace]\n"
-            f"ha_dr_hanasr = info\n"
-            f"ha_dr_chksrv = info\n\n"
-            f"# Restart HANA (as {sid.lower()}adm):\n"
-            f"HDB stop && HDB start"
-        )
+        remove_kind = "legacy"
     else:
+        label = "legacy"
         desc = (
             f"Remove ANGI hook [{found_section}] and replace with legacy hooks. "
             f"The resource-agents-sap-hana package uses different provider names."
         )
-        cmd = (
-            f"# In /hana/shared/{sid_upper}/global/hdb/custom/config/global.ini:\n"
-            f"# 1. Remove the ANGI section [{found_section}]\n"
-            f"# 2. Add legacy hooks:\n\n"
-            f"[ha_dr_provider_SAPHanaSR]\n"
-            f"provider = SAPHanaSR\n"
-            f"path = /usr/share/SAPHanaSR\n"
-            f"execution_order = 1\n\n"
-            f"[ha_dr_provider_suschksrv]\n"
-            f"provider = susChkSrv\n"
-            f"path = /usr/share/SAPHanaSR\n"
-            f"execution_order = 3\n"
-            f"action_on_lost = stop\n\n"
-            f"[trace]\n"
-            f"ha_dr_saphanasr = info\n\n"
-            f"# Restart HANA (as {sid.lower()}adm):\n"
-            f"HDB stop && HDB start"
-        )
+        remove_kind = "the ANGI"
 
+    cmd = (
+        f"# In /hana/shared/{sid_upper}/global/hdb/custom/config/global.ini:\n"
+        f"# 1. Remove {remove_kind} section [{found_section}]\n"
+        f"# 2. Add {label} hooks:\n\n"
+        f"{hook_text}\n\n"
+        f"{trace_text}\n\n"
+        f"# Restart HANA (as {sid.lower()}adm):\n"
+        f"HDB stop && HDB start"
+    )
     return desc, cmd
 
 
