@@ -96,9 +96,33 @@ class TestE8ExecvRestart:
         assert "-D" not in captured["argv"]
         assert "--debug" in captured["argv"]
 
+    def test_restart_helper_cleans_temp_files_before_execv(self, monkeypatch):
+        # E4 behavior (S-2, re-review 2026-12-17): os.execv bypasses
+        # atexit handlers, so the cleanup must run BEFORE the exec -
+        # the source pin alone could not prove the ORDER.
+        import os
+        import sys
+
+        import sap_cluster_checks.lib.utils as utils_mod
+
+        calls = []
+
+        def fake_execv(executable, argv):
+            calls.append("execv")
+
+        monkeypatch.setattr(utils_mod, "cleanup_temp_files", lambda: calls.append("cleanup"))
+        monkeypatch.setattr(os, "execv", fake_execv)
+        monkeypatch.setattr(sys, "argv", ["/usr/local/bin/sap-hc"])
+        utils_mod.restart_process_without_flags()
+        assert calls == ["cleanup", "execv"], "cleanup runs before the exec replaces us"
+
     def test_no_raw_execv_outside_the_helper(self):
         # the two restart sites (cli -D, steps menu d) must go through
-        # the single helper so its cleanup cannot be forgotten
+        # the single helper so its cleanup cannot be forgotten.
+        # S-2 (re-review 2026-12-17): intentional SOURCE pin - it
+        # asserts the ABSENCE of a restart path (os.execv outside the
+        # helper); behavior tests cannot prove absence. The helper's
+        # own behavior is covered by the tests above.
         import inspect
 
         import sap_cluster_checks.cli as cli_mod

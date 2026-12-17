@@ -36,16 +36,27 @@ def test_no_silent_exception_swallows_in_the_package():
     )
 
 
-def test_check_ssh_access_logs_unexpected_exceptions():
+def test_check_ssh_access_logs_unexpected_exceptions(monkeypatch, caplog):
     # the T7 priority site: probe exceptions were debug-invisible, so
-    # corpus drift and tool bugs masqueraded as 'node unreachable'
-    import inspect
+    # corpus drift and tool bugs masqueraded as 'node unreachable'.
+    # S-2 (re-review 2026-12-17): behavior test - an executor that
+    # RAISES (never its contract; ordinary failures come back as
+    # tuples) surfaces as WARNING and (False, None), not silence.
+    import logging
 
     from sap_cluster_checks.access import ssh_discovery
 
-    source = inspect.getsource(ssh_discovery.SSHDiscoveryMixin.check_ssh_access)
-    assert "logger.warning" in source, (
-        "an unexpected exception in the SSH probe is never an ordinary "
-        "'host down' (the executor returns failure tuples for those) - "
-        "it must be visible at WARNING"
-    )
+    class Disc(ssh_discovery.SSHDiscoveryMixin):
+        SSH_TIMEOUT = 5
+
+        def _is_port_open(self, hostname, port=22, timeout=2):
+            return False  # skip the socket pre-check
+
+    def boom(host, cmd, user=None, **kwargs):
+        raise RuntimeError("probe exploded")
+
+    monkeypatch.setattr(ssh_discovery.executor, "run_ssh", boom)
+    with caplog.at_level(logging.WARNING, logger="sap_cluster_checks.access.ssh_discovery"):
+        reachable, found_user = Disc().check_ssh_access("hana-03", user="root")
+    assert (reachable, found_user) == (False, None)
+    assert "probe exploded" in caplog.text, "the unexpected exception is visible at WARNING"

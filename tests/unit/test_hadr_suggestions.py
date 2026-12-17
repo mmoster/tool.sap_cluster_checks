@@ -41,15 +41,28 @@ def test_angi_topology_independent():
 
 
 def test_validator_passes_topology_to_suggestion():
-    # the validator must hand the expected topology through
-    import inspect
-
+    # the validator must hand the expected topology through to the
+    # package choice. S-2 (re-review 2026-12-17): behavior test - the
+    # source scan could not prove it; a SCALE_OUT cluster with missing
+    # provider files must get the -scaleout package (C39), and a
+    # SCALE_UP one the plain package.
+    from sap_cluster_checks.lib.hadr_provider.config_matrix import get_expected_config
+    from sap_cluster_checks.lib.hadr_provider.models import ActualConfig
     from sap_cluster_checks.lib.hadr_provider.validator import HadrValidator
 
-    source = inspect.getsource(HadrValidator._validate_provider_files)
-    assert "expected.topology" in source, (
-        "the topology needed for the package choice must come from the expected config"
-    )
+    for topology, pkg in (
+        (Topology.SCALE_OUT, "resource-agents-sap-hana-scaleout"),
+        # trailing \n = exact package match ('resource-agents-sap-hana'
+        # alone would also match the -scaleout name)
+        (Topology.SCALE_UP, "resource-agents-sap-hana\n"),
+    ):
+        expected = get_expected_config(9, topology, ArchType.LEGACY, "s4d")
+        actual = ActualConfig(node="na1", sid="s4d", sidadm="s4dadm")
+        findings = HadrValidator()._validate_provider_files(actual, expected)
+        assert findings, "missing provider files are CRITICAL findings"
+        assert all(pkg in f.fix_command for f in findings), (
+            f"{topology}: the fix installs the topology-matching package"
+        )
 
 
 class TestCaseInsensitiveGlobalIni:

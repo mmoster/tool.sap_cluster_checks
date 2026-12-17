@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- S-2 leftovers: three source-text tests became behavior tests
+  (SSH probe warning at WARNING + `(False, None)`, validator passes
+  topology into the package fix - scaleout vs scale-up, restart
+  helper cleans temp files BEFORE execv); the two remaining source
+  pins (no `os.execv` outside the helper, removed
+  `no_input_specified` whitelist) are documented as intentional -
+  they assert absence. Mutation-probed: guard deleted -> red.
 - S-4: the wrong-arch hook fix text derives from the config matrix
   (new `expected_trace()`; `_render_hook_section()` is the single
   renderer shared with the missing-hook fix) - the A6 hand copy is

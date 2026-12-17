@@ -1321,7 +1321,12 @@ class TestActionTable:
     def test_new_table_actions_never_prompt(self):
         """Every table predicate exempts its action from the interactive
         startup: unknown combinations of two actions still dispatch the
-        FIRST one in table order (usage continues, others exit)."""
+        FIRST one in table order (usage continues, others exit).
+
+        S-2 (re-review 2026-12-17): intentional SOURCE pin - it asserts
+        the removal of the old 'no_input_specified' whitelist, and
+        absence of a code path cannot be behavior-tested. The refusal
+        behavior itself is covered by test_cron_without_input_still_refuses."""
         import inspect
 
         from sap_cluster_checks import cli
