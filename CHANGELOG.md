@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.2 (2026-12-17)
 
 - S-2 leftovers: three source-text tests became behavior tests
   (SSH probe warning at WARNING + `(False, None)`, validator passes
