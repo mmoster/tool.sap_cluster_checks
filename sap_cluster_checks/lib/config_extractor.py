@@ -27,6 +27,41 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# Primary HANA VIP: a vip_/ip_ name segment, no role markers of
+# clearly-non-primary IPs (ASCS/ERS/app-server/readonly/secondary).
+# Module-level (M2, five-pillar review): the marker list lived inside
+# _store_vip_resource.
+PRIMARY_EXCLUDE_MARKERS = (
+    "ascs",
+    "ers",
+    "pas_",
+    "aas_",
+    "readonly",
+    "slave",
+    "secondary",
+    "_sec",
+)
+
+
+def categorize_saphana_resource(res_type: str):
+    """THE resource-type categorization (M2, five-pillar review): the
+    store dispatch and the clone-type mapping kept two hand-synced
+    copies of these conditions. Returns one of 'controller',
+    'topology', 'filesystem', 'saphana', 'vip' - or None for unrelated
+    agent types."""
+    if "SAPHanaController" in res_type:
+        return "controller"
+    if "SAPHanaTopology" in res_type:
+        return "topology"
+    if "SAPHanaFilesystem" in res_type:
+        return "filesystem"
+    if "SAPHana" in res_type and "Controller" not in res_type and "Topology" not in res_type:
+        return "saphana"
+    if "IPaddr2" in res_type or "IPaddr" in res_type:
+        return "vip"
+    return None
+
+
 class ConfigExtractor:
     """Extract cluster configuration from pcs config output."""
 
@@ -275,34 +310,20 @@ class ConfigExtractor:
                     # polluting the instance attributes)
                 }
 
-                # Categorize resource
-                if "SAPHanaController" in res_type:
-                    self._store_saphana_resource("controller", current_resource, current_clone)
-                elif "SAPHanaTopology" in res_type:
-                    self._store_saphana_resource("topology", current_resource, current_clone)
-                elif "SAPHanaFilesystem" in res_type:
-                    self._store_saphana_resource("filesystem", current_resource, current_clone)
-                elif (
-                    "SAPHana" in res_type
-                    and "Controller" not in res_type
-                    and "Topology" not in res_type
-                ):
-                    self._store_saphana_resource("saphana", current_resource, current_clone)
-                elif "IPaddr2" in res_type or "IPaddr" in res_type:
+                # Categorize resource (THE shared categorizer)
+                category = categorize_saphana_resource(res_type)
+                if category == "vip":
                     # Store VIP resource - will update IP when attributes are parsed
                     pending_vips.append(current_resource)
+                elif category:
+                    self._store_saphana_resource(category, current_resource, current_clone)
 
                 # Record clone-to-type mapping for _parse_clone_meta()
-                if current_clone:
-                    if "SAPHanaController" in res_type or (
-                        "SAPHana" in res_type
-                        and "Controller" not in res_type
-                        and "Topology" not in res_type
-                        and "Filesystem" not in res_type
-                    ):
-                        self._clone_type_map[current_clone] = "saphana"
-                    elif "SAPHanaTopology" in res_type:
-                        self._clone_type_map[current_clone] = "topology"
+                # (a Filesystem member does not make the clone 'saphana')
+                if current_clone and category in ("controller", "saphana", "topology"):
+                    self._clone_type_map[current_clone] = (
+                        "topology" if category == "topology" else "saphana"
+                    )
 
                 current_section = None
                 i += 1
@@ -487,18 +508,6 @@ class ConfigExtractor:
                 self.config["sap_hana"]["secondary_vip_resource"] = resource["name"]
             return
 
-        # Primary HANA VIP: a vip_/ip_ name segment, no role markers of
-        # clearly-non-primary IPs (ASCS/ERS/app-server/readonly/secondary)
-        PRIMARY_EXCLUDE_MARKERS = (
-            "ascs",
-            "ers",
-            "pas_",
-            "aas_",
-            "readonly",
-            "slave",
-            "secondary",
-            "_sec",
-        )
         has_vip_token = re.search(r"(?:^|[._-])(?:vip|ip)[_0-9]", res_name_lower)
         # If we know SID, the name must reference it (another SID's VIP
         # never becomes this cluster's primary)
