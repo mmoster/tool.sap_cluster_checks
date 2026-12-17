@@ -131,6 +131,27 @@ def group_nodes_by_cluster(existing_nodes: list, nodes_config: dict, clusters_co
     return cluster_node_map
 
 
+def _startup_prompt():
+    """The startup menu read: EOF/Ctrl-C cancels the startup (the
+    callers return the (None, False) quit). M1.12 (five-pillar review):
+    three hand-synced copies of this try/except existed."""
+    try:
+        return input("\nYour choice: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print("\n")
+        return None
+
+
+def _startup_delete_config(config_path: Path) -> tuple:
+    """The [d] choice: delete the saved config and abort the startup.
+    M1.12: two verbatim copies existed across the menu variants."""
+    if config_path.exists():
+        config_path.unlink()
+        print(f"Deleted: {config_path}")
+    print("Configuration deleted. Run again to start fresh.")
+    return None, False
+
+
 def interactive_startup(config_path: Path) -> tuple:
     """
     Interactive startup when no arguments provided.
@@ -210,10 +231,8 @@ USAGE EXAMPLES
             print("  [q]         Quit")
             print("-" * 63)
 
-            try:
-                response = input("\nYour choice: ").strip().lower()
-            except (EOFError, KeyboardInterrupt):
-                print("\n")
+            response = _startup_prompt()
+            if response is None:
                 return None, False
 
             if response == "q":
@@ -221,11 +240,7 @@ USAGE EXAMPLES
                 return None, False
 
             if response == "d":
-                if config_path.exists():
-                    config_path.unlink()
-                    print(f"Deleted: {config_path}")
-                print("Configuration deleted. Run again to start fresh.")
-                return None, False
+                return _startup_delete_config(config_path)
 
             if response == "l":
                 return ["local"], True
@@ -282,10 +297,8 @@ USAGE EXAMPLES
             print("  [q]         Quit")
             print("-" * 63)
 
-            try:
-                response = input("\nYour choice: ").strip().lower()
-            except (EOFError, KeyboardInterrupt):
-                print("\n")
+            response = _startup_prompt()
+            if response is None:
                 return None, False
 
             if response == "g":
@@ -313,10 +326,8 @@ USAGE EXAMPLES
     # Shared handling for single-cluster case (existing config, single cluster)
     print("-" * 63)
 
-    try:
-        response = input("\nYour choice: ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        print("\n")
+    response = _startup_prompt()
+    if response is None:
         return None, False
 
     if response == "q":
@@ -324,11 +335,7 @@ USAGE EXAMPLES
         return None, False
 
     if response == "d":
-        if config_path.exists():
-            config_path.unlink()
-            print(f"Deleted: {config_path}")
-        print("Configuration deleted. Run again to start fresh.")
-        return None, False
+        return _startup_delete_config(config_path)
 
     if response == "l":
         return ["local"], True
