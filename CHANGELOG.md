@@ -15,6 +15,18 @@
   `_probe_ssh`) and the second sudo spelling; install_guide's dead
   else branches; cli's always-empty `missing_recommended`; step_report
   uses `menu.pdf_filename` (the PDF naming scheme has one definition).
+- S-9 (E1 residue): the silent swallows log with the offending value -
+  cib_parser (selector regex, clone-max, DUPLICATE_PRIMARY_TIMEOUT),
+  config_extractor, sections' garbage timestamp fallback,
+  install_status's pcsd token count, detection's site_hosts_count;
+  temp-file cleanup failure in utils; the drift report's report lookup
+  failure logs at WARNING (it runs only in cron - debug was invisible).
+  Truncated causes keep the TAIL (the reason comes last): the sos_cmd
+  fallback log, sosreport_ops' SSH failure, --update's git/pip errors.
+- S-8: the sidadm pattern exists once (hana_status.SIDADM_RE, was 3
+  inline copies); the agent package keys live once
+  (config_matrix.AGENT_PACKAGE_KEYS; phase_hooks and the hadr handler
+  had hand-synced copies); pinned: every CheckStatus has a badge color.
 - S-7 dead code: `cib_parser.find_cib` and `config_extractor.from_cib_file`
   (no production callers) are gone; the stale `.pyc` orphans in
   tests/unit are purged (none were left).

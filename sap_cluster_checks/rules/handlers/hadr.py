@@ -332,11 +332,9 @@ class HadrMixin:
             if result.check_id == "CHK_PACKAGE_CONSISTENCY" and result.details:
                 parsed = result.details.get("parsed", {})
                 packages = []
-                for key in (
-                    "sap_hana_ha_version",
-                    "resource_agents_sap_hana",
-                    "resource_agents_sap_hana_scaleout",
-                ):
+                from ...lib.hadr_provider.config_matrix import AGENT_PACKAGE_KEYS
+
+                for key in AGENT_PACKAGE_KEYS:
                     val = parsed.get(key)
                     if val:
                         packages.append(val)

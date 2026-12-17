@@ -237,7 +237,7 @@ class SosreportMixin:
                     # M4: the sos_cmd fallback's failure reason must not
                     # vanish behind the sos_path error
                     logger.debug(
-                        "sos_cmd fallback failed on %s: %s", node, cmd_output.strip()[:120]
+                        "sos_cmd fallback failed on %s: %s", node, cmd_output.strip()[-200:]
                     )
 
         # Try file alternates as last resort

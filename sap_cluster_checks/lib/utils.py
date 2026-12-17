@@ -68,8 +68,9 @@ def cleanup_temp_files() -> None:
         path = _TEMP_FILES_TO_DELETE.pop()
         try:
             os.unlink(path)
-        except OSError:
-            pass  # already gone - cleanup of the rest continues
+        except OSError as e:
+            # S-9: named, not swallowed; cleanup of the rest continues
+            logger.debug("temp file cleanup: %s failed: %s", path, e)
 
 
 def write_temp_hosts_file(hosts) -> str:

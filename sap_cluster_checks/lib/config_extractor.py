@@ -372,7 +372,11 @@ class ConfigExtractor:
                             try:
                                 self.config["sap_hana"]["duplicate_primary_timeout"] = int(value)
                             except ValueError:
-                                pass
+                                # S-9: named, not swallowed
+                                logger.debug(
+                                    "config extraction: implausible DUPLICATE_PRIMARY_TIMEOUT %r ignored",
+                                    value,
+                                )
 
             # Parse resource-level meta attribute values
             elif current_section == "meta" and current_resource and "=" in stripped:

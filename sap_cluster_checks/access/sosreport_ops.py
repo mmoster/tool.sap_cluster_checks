@@ -460,7 +460,7 @@ fi
             if "SOS_CONF_RESTORED" in output:
                 parts.append("sos.conf restored from backup")
             return (True, ", ".join(parts) if parts else "Nothing to clean up")
-        return (False, f"SSH command failed: {output.strip()[:200]}")
+        return (False, f"SSH command failed: {output.strip()[-200:]}")
     except Exception as e:
         return (False, f"Error: {str(e)}")
 

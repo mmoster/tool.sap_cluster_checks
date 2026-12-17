@@ -137,6 +137,8 @@ class DetectionMixin:
                 hdbnsutil_host_count = int(site_hosts_count_str)
                 hdbnsutil_confirms_scaleout = hdbnsutil_host_count >= 2
             except (ValueError, TypeError):
+                # S-9: named, not silently "not scale-out"
+                logger.debug("detection: implausible site_hosts_count %r", site_hosts_count_str)
                 hdbnsutil_host_count = 0
 
         # SAP HANA Scale-Out architecture:

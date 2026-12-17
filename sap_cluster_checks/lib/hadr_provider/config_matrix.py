@@ -221,6 +221,16 @@ def validate_rhel_arch_compatibility(rhel_major: int, arch_type: ArchType) -> Tu
     return True, ""
 
 
+# S-8 (re-review 2026-12-17): the parsed keys that carry the resource
+# agent package versions - phase_hooks and the hadr handler had
+# hand-synced copies
+AGENT_PACKAGE_KEYS = (
+    "sap_hana_ha_version",
+    "resource_agents_sap_hana",
+    "resource_agents_sap_hana_scaleout",
+)
+
+
 def detect_arch_type(installed_packages: List[str]) -> Optional[ArchType]:
     """Detect the resource agent architecture from installed package names.
 

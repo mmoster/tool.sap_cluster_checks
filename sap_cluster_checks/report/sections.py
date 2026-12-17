@@ -98,7 +98,13 @@ def analysis_date_label(cluster_info: dict, now=None, fmt: str = "%d %B %Y, %H:%
         try:
             return _dt.fromisoformat(str(raw)).strftime(fmt)
         except (ValueError, TypeError):
-            pass
+            # S-9: a garbage timestamp silently became the render date -
+            # the fallback stays, but the value is named
+            import logging as _logging
+
+            _logging.getLogger(__name__).debug(
+                "report: implausible analysis timestamp %r - falling back to now", raw
+            )
     return now().strftime(fmt)
 
 

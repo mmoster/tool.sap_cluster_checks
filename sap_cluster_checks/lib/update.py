@@ -78,7 +78,7 @@ def _dirty(repo):
     """
     res = _git(["status", "--porcelain"], repo)
     if res.returncode != 0:
-        print(f"error: cannot read the worktree state ({(res.stderr or '').strip()[:120]})")
+        print(f"error: cannot read the worktree state ({(res.stderr or '').strip()[-200:]})")
         print("  - the update is refused (fail closed)")
         return True  # refuse
     return any(not line.startswith("?? ") for line in (res.stdout or "").splitlines())
@@ -121,7 +121,7 @@ def _reinstall(repo) -> bool:
         [sys.executable, "-m", "pip", "install", "-e", ".", "--quiet"], cwd=repo, timeout=300
     )
     if result.returncode != 0:
-        print(f"  warning: pip reinstall failed: {(result.stderr or '').strip()[:200]}")
+        print(f"  warning: pip reinstall failed: {(result.stderr or '').strip()[-200:]}")
         print("  Run manually: python3 -m pip install -e .")
         return False
     return True

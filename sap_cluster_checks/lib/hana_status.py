@@ -5,7 +5,15 @@ Mixin class providing HANA database status gathering and
 System Replication topology analysis for ClusterHealthCheck.
 """
 
+import logging
 import re
+
+logger = logging.getLogger(__name__)
+
+
+# S-8 (re-review 2026-12-17): one sidadm pattern - three inline copies
+# had to stay in sync by hand
+SIDADM_RE = re.compile(r"^[a-z0-9]+adm$")
 
 
 class HanaStatusMixin:
@@ -133,7 +141,7 @@ class HanaStatusMixin:
             sidadm = node_info["sidadm"]
             node_name = node_info["node"]
 
-            if not re.match(r"^[a-z0-9]+adm$", sidadm):
+            if not SIDADM_RE.match(sidadm):
                 self._debug_print(f"Invalid sidadm user: {sidadm}")
                 continue
 
@@ -201,7 +209,7 @@ class HanaStatusMixin:
 
     def _query_sr_topology_offline(self, hana_nodes: dict, sidadm: str = None):
         """Parse global.ini from each node to build SR topology when DB is stopped."""
-        if not sidadm or not re.match(r"^[a-z0-9]+adm$", sidadm):
+        if not sidadm or not SIDADM_RE.match(sidadm):
             return
         sid = sidadm[:-3].upper()
 
@@ -299,7 +307,7 @@ class HanaStatusMixin:
             # message); the first probe that answers wins. The hdbnsutil
             # probe needs a valid sidadm; the others run as-is.
             probes = []
-            if sidadm and re.match(r"^[a-z0-9]+adm$", sidadm):
+            if sidadm and SIDADM_RE.match(sidadm):
                 probes.append(
                     (
                         f"su - {sidadm} -c 'hdbnsutil -sr_stateConfiguration' 2>/dev/null",

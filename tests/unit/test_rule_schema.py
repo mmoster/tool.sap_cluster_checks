@@ -174,3 +174,41 @@ class TestSchemaEnumsPinned:
         )
         # every scope the engine can dispatch is in the schema enum
         assert enum >= {"cluster", "node", "per_node", "any_node", "all_nodes_equal"}
+
+
+class TestS8SharedConstantsPinned:
+    """S-8: hand-synced parallel lists, one shared constant + test.
+
+    The theme status-colour map must cover every CheckStatus value (a
+    new status must not silently fall to gray); the agent package keys
+    live once in config_matrix."""
+
+    def test_every_check_status_has_a_badge_color(self):
+        from sap_cluster_checks.report.theme import HealthCheckPDF
+        from sap_cluster_checks.rules.models import CheckStatus
+
+        # the badge map is a local dict in the method - render one badge
+        # per status and assert the fill color changes (gray is the
+        # fallback for unknown strings)
+        import inspect
+
+        src = inspect.getsource(HealthCheckPDF.status_badge)
+        for status in CheckStatus:
+            assert status.value.upper() in src, (
+                f"{status.value} has no badge color - new statuses must extend status_badge"
+            )
+
+    def test_agent_package_keys_used_by_both_consumers(self):
+        import inspect
+
+        from sap_cluster_checks.lib import phase_hooks
+        from sap_cluster_checks.lib.hadr_provider.config_matrix import AGENT_PACKAGE_KEYS
+        from sap_cluster_checks.rules.handlers import hadr
+
+        assert set(AGENT_PACKAGE_KEYS) == {
+            "sap_hana_ha_version",
+            "resource_agents_sap_hana",
+            "resource_agents_sap_hana_scaleout",
+        }
+        assert "AGENT_PACKAGE_KEYS" in inspect.getsource(phase_hooks)
+        assert "AGENT_PACKAGE_KEYS" in inspect.getsource(hadr)

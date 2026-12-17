@@ -444,6 +444,8 @@ class InstallStatusMixin:
             token_count = int(output.strip())
             status["nodes_authenticated"] = token_count >= 2  # At least 2 nodes authenticated
         except (ValueError, AttributeError):
+            # S-9: named, not silently "not authenticated"
+            logger.debug("install status: pcsd token count unparsable: %r", output[:80])
             status["nodes_authenticated"] = False
 
     def _probe_cluster(self, status: dict, node: str, method: str, user: str) -> None:

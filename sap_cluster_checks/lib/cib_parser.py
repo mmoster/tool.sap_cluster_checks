@@ -24,10 +24,13 @@ Requires: pcs package installed locally (dnf install pcs)
 """
 
 import re
+import logging
 import subprocess
 import shutil
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 def pcs_selector_covers(selector: str, marker: str, is_pattern: bool) -> bool:
@@ -45,6 +48,9 @@ def pcs_selector_covers(selector: str, marker: str, is_pattern: bool) -> bool:
         try:
             return bool(re.search(selector, marker))
         except re.error:
+            # S-9: an invalid selector regex must not vanish - logged
+            # with the offending pattern, fail-closed below
+            logger.debug("pcs selector: invalid regex %r ignored", selector)
             return False
     return marker in selector
 
@@ -79,6 +85,12 @@ def sap_hana_info_from_resource_config(cib_config: Dict[str, Any]) -> Dict[str, 
             try:
                 per_clone_max = int(res_attrs["clone-max"]) if res_attrs.get("clone-max") else None
             except ValueError:
+                # S-9: untrusted CIB value - named, not swallowed
+                logger.debug(
+                    "cib: implausible clone-max %r on %s ignored",
+                    res_attrs.get("clone-max"),
+                    res_name,
+                )
                 per_clone_max = None
             info.setdefault("hana_resources", {})[res_name] = {
                 "resource_type": agent_type,
@@ -102,7 +114,7 @@ def sap_hana_info_from_resource_config(cib_config: Dict[str, Any]) -> Dict[str, 
                 try:
                     info["clone_max"] = int(clone_max)
                 except ValueError:
-                    pass
+                    logger.debug("cib: implausible clone-max %r ignored", clone_max)
             if res_attrs.get("AUTOMATED_REGISTER"):
                 info["automated_register"] = res_attrs["AUTOMATED_REGISTER"].lower() == "true"
             if res_attrs.get("PREFER_SITE_TAKEOVER"):
@@ -111,7 +123,10 @@ def sap_hana_info_from_resource_config(cib_config: Dict[str, Any]) -> Dict[str, 
                 try:
                     info["duplicate_primary_timeout"] = int(res_attrs["DUPLICATE_PRIMARY_TIMEOUT"])
                 except ValueError:
-                    pass
+                    logger.debug(
+                        "cib: implausible DUPLICATE_PRIMARY_TIMEOUT %r ignored",
+                        res_attrs["DUPLICATE_PRIMARY_TIMEOUT"],
+                    )
     return info
 
 

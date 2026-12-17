@@ -150,7 +150,10 @@ def print_changes_since_last_run(config_dir, current_report) -> None:
 
         reports = find_analysis_yamls(Path(config_dir))
     except Exception as e:  # noqa: BLE001 - report degradation, never fatal
-        logger.debug("drift report: finding reports failed: %s", e)
+        # S-9: the drift report runs ONLY in cron - debug was invisible
+        # in production; a warning tells the operator why there is no
+        # drift output
+        logger.warning("drift report: finding previous reports failed: %s", e)
         return
 
     baseline_path = next((p for p in reports if p.resolve() != current_report.resolve()), None)

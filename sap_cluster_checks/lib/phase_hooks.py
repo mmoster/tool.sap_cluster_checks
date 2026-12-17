@@ -111,11 +111,9 @@ def post_config_phase1(check, results: list):
     if pkg_result and pkg_result.details:
         parsed = pkg_result.details.get("parsed", {})
         packages = []
-        for key in (
-            "sap_hana_ha_version",
-            "resource_agents_sap_hana",
-            "resource_agents_sap_hana_scaleout",
-        ):
+        from .hadr_provider.config_matrix import AGENT_PACKAGE_KEYS
+
+        for key in AGENT_PACKAGE_KEYS:
             val = parsed.get(key)
             if val:
                 packages.append(val)
