@@ -22,6 +22,8 @@ from datetime import datetime
 import logging
 from pathlib import Path
 
+from .utils import prompt_choice
+
 logger = logging.getLogger(__name__)
 
 
@@ -188,8 +190,10 @@ def _menu_rerun(ctx):
 
 def _menu_new_hosts(ctx):
     """[3/h] run on different hosts (loops)."""
+    new_hosts = prompt_choice("  Enter hostnames (space-separated): ")
+    if new_hosts is None:
+        return "loop", None
     try:
-        new_hosts = input("  Enter hostnames (space-separated): ").strip()
         if new_hosts:
             host_list = new_hosts.split()
             print(f"\n  Running health check on: {', '.join(host_list)}")
@@ -241,11 +245,13 @@ def _menu_save_pdf(ctx):
     if not ctx.health_check.check_results:
         print("\n  [WARN] No health check results available. Run a health check first.")
         return "loop", None
-    try:
-        default_name = _default_pdf_path(ctx).name
-        print(f"\n  Default filename: {default_name}")
-        custom_name = input("  Enter filename (or press Enter for default): ").strip()
+    default_name = _default_pdf_path(ctx).name
+    print(f"\n  Default filename: {default_name}")
+    custom_name = prompt_choice("  Enter filename (or press Enter for default): ")
+    if custom_name is None:
+        return "loop", None
 
+    try:
         if custom_name:
             # Ensure .pdf extension
             if not custom_name.lower().endswith(".pdf"):
@@ -281,12 +287,14 @@ def _menu_suggestions(ctx):
     print("    [5] sap       - SAP HANA configuration")
     print("    [a] all       - Show all suggestions")
     print("    [q] back      - Return to main menu")
+    topic = prompt_choice("\n  Select topic: ")
+    if topic is None:
+        return "loop", None
     try:
-        topic = input("\n  Select topic: ").strip().lower()
         from .installation import print_suggestions
 
         rhel_major = ctx.health_check._get_rhel_major()  # pylint: disable=protected-access
-        topics = resolve_suggestion_topic(topic)
+        topics = resolve_suggestion_topic(topic.lower())
         if topics is None:
             print(f"  Unknown topic: {topic}")
         else:
@@ -301,22 +309,19 @@ def _menu_delete_config(ctx):
     """[7/d] reset/delete the saved configuration (loops)."""
     config_file = ctx.health_check.config_dir / "cluster_access_config.yaml"
     if config_file.exists():
-        try:
-            confirm = (
-                input("  Delete saved configuration? This will force fresh discovery. [y/N]: ")
-                .strip()
-                .lower()
-            )
-            if confirm in ("y", "yes"):
-                config_file.unlink()
-                print("  Configuration deleted.")
-                print("\n  To rediscover, run:")
-                print("    ./sap_cluster_checks.py <hostname>")
-                print("    ./sap_cluster_checks.py -s sosreports/")
-            else:
-                print("  Cancelled.")
-        except (EOFError, KeyboardInterrupt):
-            print("\n  Cancelled.")
+        confirm = prompt_choice(
+            "  Delete saved configuration? This will force fresh discovery. [y/N]: "
+        )
+        if confirm is None:
+            return "loop", None
+        if confirm.lower() in ("y", "yes"):
+            config_file.unlink()
+            print("  Configuration deleted.")
+            print("\n  To rediscover, run:")
+            print("    ./sap_cluster_checks.py <hostname>")
+            print("    ./sap_cluster_checks.py -s sosreports/")
+        else:
+            print("  Cancelled.")
     else:
         print("  No configuration file found.")
     return "loop", None

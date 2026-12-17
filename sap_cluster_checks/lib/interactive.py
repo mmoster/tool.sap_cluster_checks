@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from ..access.sosreport_discovery import read_cluster_name_from_sosreport
-from .utils import scan_for_resources, extract_sosreports_parallel
+from .utils import prompt_choice, scan_for_resources, extract_sosreports_parallel
 from .installation import print_guide, print_suggestions
 import logging
 
@@ -133,13 +133,11 @@ def group_nodes_by_cluster(existing_nodes: list, nodes_config: dict, clusters_co
 
 def _startup_prompt():
     """The startup menu read: EOF/Ctrl-C cancels the startup (the
-    callers return the (None, False) quit). M1.12 (five-pillar review):
-    three hand-synced copies of this try/except existed."""
-    try:
-        return input("\nYour choice: ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        print("\n")
-        return None
+    callers return the (None, False) quit). M1.12/M1.8 (five-pillar
+    review): three hand-synced copies of this try/except existed; the
+    read itself is the shared prompt_choice (lib/utils)."""
+    response = prompt_choice("\nYour choice: ", cancel_note="\n")
+    return response.lower() if response is not None else None
 
 
 def _startup_delete_config(config_path: Path) -> tuple:
@@ -408,12 +406,9 @@ USAGE EXAMPLES
 def _prompt_hosts():
     """THE free-form hostname prompt (M2, five-pillar review): the [d]
     fallback and the [n] choice kept two hand-synced copies."""
-    try:
-        hosts = input("  Enter hostnames (space-separated): ").strip()
-        if hosts:
-            return {"action": "hosts", "hosts": hosts.split()}
-    except (EOFError, KeyboardInterrupt):
-        pass
+    hosts = prompt_choice("  Enter hostnames (space-separated): ")
+    if hosts:
+        return {"action": "hosts", "hosts": hosts.split()}
     return None
 
 
@@ -422,13 +417,8 @@ def _delete_with_confirm(resources: dict) -> bool:
     post-run menu's delete option, then remove former results, config
     files and PDFs. Returns True when deleted, False when cancelled."""
     to_delete = resources["former_results"] + resources["config_files"] + resources["pdf_reports"]
-    try:
-        confirm = (
-            input(f"\n  Delete {len(to_delete)} result/config/PDF file(s)? [y/N]: ").strip().lower()
-        )
-    except (EOFError, KeyboardInterrupt):
-        confirm = ""
-    if confirm not in ("y", "yes"):
+    confirm = prompt_choice(f"\n  Delete {len(to_delete)} result/config/PDF file(s)? [y/N]: ")
+    if confirm is None or confirm.lower() not in ("y", "yes"):
         return False
 
     print("\n  Deleting former results and config...")
@@ -682,23 +672,20 @@ def run_usage_scan(base_dir: str = None, seed_hosts: list = None):
 
     if choice == "f":
         # Fetch SOSreports from cluster - use seed_hosts from CLI or prompt
-        try:
-            if seed_hosts:
-                host = seed_hosts[0]
-                print(f"  Using {host} to discover all cluster nodes...")
-            else:
-                host = input(
-                    "  Enter one cluster node hostname (all nodes will be discovered): "
-                ).strip()
-            if host:
-                output_dir = scan_dir if scan_dir != "." else None
-                return {
-                    "action": "fetch_sosreports",
-                    "seed_node": host,
-                    "output_dir": output_dir,
-                }
-        except (EOFError, KeyboardInterrupt):
-            pass
+        if seed_hosts:
+            host = seed_hosts[0]
+            print(f"  Using {host} to discover all cluster nodes...")
+        else:
+            host = prompt_choice(
+                "  Enter one cluster node hostname (all nodes will be discovered): "
+            )
+        if host:
+            output_dir = scan_dir if scan_dir != "." else None
+            return {
+                "action": "fetch_sosreports",
+                "seed_node": host,
+                "output_dir": output_dir,
+            }
         return None
 
     if choice == "n":

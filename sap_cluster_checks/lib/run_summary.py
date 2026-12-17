@@ -14,6 +14,7 @@ from ..access.config_display import delete_config, show_config
 from ..access.discover_access import AccessDiscovery
 from ..rules.engine import CheckStatus, Severity
 from .install_checks import evaluate_install_steps
+from .utils import prompt_choice
 
 logger = logging.getLogger(__name__)
 
@@ -315,11 +316,11 @@ def _install_prompt_loop(check):
         print("  [d]      Delete report files")
         print("  [q]      Quit")
 
-        try:
-            response = input("\nYour choice: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
+        response = prompt_choice("\nYour choice: ", cancel_note="")
+        if response is None:
             response = "q"
-            print()
+        else:
+            response = response.lower()
 
         while True:
             if response == "":
@@ -353,10 +354,10 @@ def _install_prompt_loop(check):
             print("  [d]      Delete report files")
             print("  [q]      Quit")
 
-            try:
-                response = input("\nYour choice: ").strip().lower()
-            except (EOFError, KeyboardInterrupt):
+            response = prompt_choice("\nYour choice: ", cancel_note="")
+            if response is None:
                 break
+            response = response.lower()
 
         return 2
 

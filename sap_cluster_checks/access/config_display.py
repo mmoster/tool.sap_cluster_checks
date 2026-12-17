@@ -14,6 +14,8 @@ from pathlib import Path
 import yaml
 import logging
 
+from ..lib.utils import prompt_choice
+
 logger = logging.getLogger(__name__)
 
 
@@ -544,10 +546,8 @@ def delete_config(config_path: Path):
         if len(report_files) > 5:
             print(f"  ... and {len(report_files) - 5} more")
 
-        try:
-            response = input("\nDelete all health check report files? [y/N]: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            response = "n"
+        response = prompt_choice("\nDelete all health check report files? [y/N]: ")
+        response = "n" if response is None else response.lower()
 
         if response == "y":
             for f in report_files:

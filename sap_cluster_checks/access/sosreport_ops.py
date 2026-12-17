@@ -27,6 +27,7 @@ from pathlib import Path
 import yaml
 
 from .. import executor  # unified SSH/SCP executor (pools below use 'pool')
+from ..lib.utils import prompt_choice
 
 logger = logging.getLogger(__name__)
 
@@ -568,17 +569,13 @@ def _select_sosreport_nodes(nodes: list) -> list:
     print("\n  Nodes for SOSreport collection:")
     for i, node in enumerate(nodes, 1):
         print(f"    [{i}] {node}")
-    try:
-        answer = (
-            input(
-                "  Enter numbers to EXCLUDE (comma/space-separated), "
-                "Enter or 'all' to collect from every node: "
-            )
-            .strip()
-            .lower()
-        )
-    except (EOFError, KeyboardInterrupt):
+    answer = prompt_choice(
+        "  Enter numbers to EXCLUDE (comma/space-separated), "
+        "Enter or 'all' to collect from every node: "
+    )
+    if answer is None:
         return nodes
+    answer = answer.lower()
     if not answer or answer in ("all", "a"):
         return nodes
     exclude = set()

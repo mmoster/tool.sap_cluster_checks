@@ -19,6 +19,24 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger(__name__)
 
+
+def prompt_choice(prompt: str, cancel_note: str = "\n  Cancelled."):
+    """THE interactive prompt read (M1.8, five-pillar review): the
+    menus kept sixteen hand-synced try/except input() copies with four
+    different cancellation UXs. Returns the stripped answer, or None
+    when the user cancelled (EOF/Ctrl-C), after printing the cancel
+    note. Callers map None to their sentinel.
+
+    The one deliberate exception is menu.show_interactive_menu's
+    select()-based read: it must also swallow ValueError/OSError from
+    non-tty stdin (pytest, pipelines) and keeps its own handler."""
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        print(cancel_note)
+        return None
+
+
 # ---------------------------------------------------------------------------
 # E4 (review round 2): temp files must not leak
 # ---------------------------------------------------------------------------

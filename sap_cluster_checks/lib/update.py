@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 from ..version import __version__
+from .utils import prompt_choice
 
 _TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
@@ -77,12 +78,8 @@ def _dirty(repo) -> bool:
 def _confirm(prompt: str, assume_yes: bool) -> bool:
     if assume_yes:
         return True
-    try:
-        answer = input(f"{prompt} [y/N]: ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return False
-    return answer in ("y", "yes", "j", "ja")
+    answer = prompt_choice(f"{prompt} [y/N]: ", cancel_note="")
+    return answer is not None and answer.lower() in ("y", "yes", "j", "ja")
 
 
 def _reinstall(repo) -> bool:
