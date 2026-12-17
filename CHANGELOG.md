@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- N8 (follow-up review): `--report` and the standalone
+  `python -m sap_cluster_checks.report_generator` default their output
+  to the input YAML's directory (the results directory) with the
+  writer's naming scheme - the PDF no longer lands in the current
+  working directory. The analysis YAML now stores its `cluster_id`, so
+  a re-render reproduces the `_hc_{hash8}` filename; YAMLs from older
+  versions render with the plain cluster name.
+- Docs restructure (REVIEW_CLAUDE_STATUS 2026-12-17): STATUS.md is gone
+  (stale-prone release table and coverage history, an internal lab host
+  in a public repo); the module map moved to docs/architecture.md with
+  a new CI pin (every listed path must exist); agent guidance is
+  AGENTS.md with CLAUDE.md as a one-line pointer; the project
+  philosophy, the output-file naming rules and the flake guards moved
+  into CONTRIBUTING.md; pyproject.toml's stale "planned module splits"
+  comment and its broken CLAUDE.md philosophy reference are fixed.
+
 ## v3.11.1 (2026-12-17)
 
 Patch release: the remaining findings of the 2026-12-17 re-review -
