@@ -167,9 +167,10 @@ AUTOMATION & CRONJOB SUPPORT
   The tool is designed to run unattended (cron, pipelines, scripts):
 
   - Menu auto-timeouts: the post-run menu auto-quits after 20 seconds of
-    inactivity; the sosreport selection menu auto-selects its default
-    after 10 seconds. Every other prompt blocks until answered
-    (Ctrl+C cancels).
+    inactivity. Every other prompt blocks until answered (Ctrl+C
+    cancels). The cluster selection never auto-selects: several
+    clusters without -C/--cluster abort non-interactive runs with
+    exit code 2 and the list of cluster_ids.
   - Non-TTY detection: When stdin is not a terminal (piped/cron), all
     interactive prompts are skipped automatically
   - Spinner suppression: Progress animations are disabled when stdout

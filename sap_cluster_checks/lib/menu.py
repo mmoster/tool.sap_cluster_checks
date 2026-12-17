@@ -23,6 +23,7 @@ import logging
 from pathlib import Path
 
 from .utils import prompt_choice
+from ..access.cluster_id import id_suffix, report_file_identity
 
 logger = logging.getLogger(__name__)
 
@@ -88,27 +89,41 @@ def show_interactive_menu(ctx):
         return "q"
 
 
-def pdf_filename(cluster_name: str, now: datetime = None) -> str:
+def pdf_filename(cluster_name: str, now: datetime = None, cluster_id: str = None) -> str:
     """Pure: the timestamped report PDF filename for a cluster name.
 
     Sanitizes the cluster name to filename-safe characters. Empty,
     None, and the '(unknown)' placeholder all become 'unknown' - the
     parentheses could never survive sanitization (pre-existing defect:
     the old code produced ..._report__unknown__HHMM.pdf).
+
+    The cluster_id is always embedded as the '_hc_{hash8}' suffix
+    (multi-cluster work instruction 2026-12-17, user decision: 'hc'
+    marker, ID always) - the PDF names its cluster even when another
+    cluster shares the name.
     """
     name = cluster_name if cluster_name and cluster_name != "(unknown)" else "unknown"
     cluster_name_safe = re.sub(r"[^\w\-]", "_", name)
     ts = now or datetime.now()
-    return f"{ts:%Y%m%d}_health_check_report_{cluster_name_safe}_{ts:%H%M}.pdf"
+    return (
+        f"{ts:%Y%m%d}_health_check_report_{cluster_name_safe}_{ts:%H%M}{id_suffix(cluster_id)}.pdf"
+    )
 
 
 def first_cluster_name(health_check) -> str:
-    """Pure: the first real cluster name from an access config."""
+    """Pure: the display name of the run's cluster from an access
+    config (multi-cluster work instruction 2026-12-17: display name,
+    never the cluster_id key)."""
     if health_check.access_config and health_check.access_config.clusters:
-        for cname in health_check.access_config.clusters.keys():
-            if cname != "(unknown)":
-                return cname
+        return report_file_identity(health_check.access_config.clusters)[0]
     return "(unknown)"
+
+
+def first_cluster_id(health_check) -> str:
+    """Pure: the cluster_id of the run's cluster from an access config."""
+    if health_check.access_config and health_check.access_config.clusters:
+        return report_file_identity(health_check.access_config.clusters)[1]
+    return None
 
 
 def resolve_suggestion_topic(topic: str):
@@ -167,9 +182,10 @@ def _render_pdf_from_saved_yaml(ctx, pdf_file):
 
 
 def _default_pdf_path(ctx):
-    """Timestamped default PDF path named after the cluster."""
+    """Timestamped default PDF path named after the cluster (with the
+    always-present cluster_id suffix)."""
     hc = ctx.health_check
-    return hc.config_dir / pdf_filename(first_cluster_name(hc))
+    return hc.config_dir / pdf_filename(first_cluster_name(hc), cluster_id=first_cluster_id(hc))
 
 
 def _menu_install_guide(ctx):

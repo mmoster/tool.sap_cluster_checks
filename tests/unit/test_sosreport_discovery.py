@@ -12,7 +12,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import sap_cluster_checks.access.archive_safety as safety_mod
-import sap_cluster_checks.access.sosreport_discovery as disc_mod
 import sap_cluster_checks.lib.cib_parser as cib_parser_mod
 from sap_cluster_checks.access.sosreport_discovery import SOSReportDiscoveryMixin
 
@@ -665,6 +664,8 @@ def test_extract_cluster_config_silent_on_garbage(tmp_path):
 
 
 def test_discover_cluster_from_sosreports(tmp_path, capsys):
+    from sap_cluster_checks.access.cluster_id import cluster_id_for
+
     disc = _Discovery()
     sos_by_name = _probe_tree(
         tmp_path,
@@ -680,11 +681,17 @@ def test_discover_cluster_from_sosreports(tmp_path, capsys):
 
     # 'hana-04' resolved to the FQDN-named sosreport via partial matching
     assert discovered["hana-04"] == str(sos_by_fqdn)
-    assert disc.config.clusters["s4h-cluster"]["nodes"] == ["hana-03", "hana-04"]
+    # entries are keyed by the cluster_id (multi-cluster work
+    # instruction 2026-12-17), derived from name + configured nodelist
+    cid = cluster_id_for("s4h-cluster", ["hana-03", "hana-04"])
+    assert disc.config.clusters[cid]["nodes"] == ["hana-03", "hana-04"]
+    assert disc.config.clusters[cid]["cluster_name"] == "s4h-cluster"
     assert "[CLUSTER] Detected cluster name: s4h-cluster" in capsys.readouterr().out
 
 
 def test_discover_sosreports_with_clusters_grouping(tmp_path):
+    from sap_cluster_checks.access.cluster_id import cluster_id_for
+
     disc = _Discovery(str(tmp_path))
     _make_tree(tmp_path, "sosreport-a-1", hostname="hana-03")
     _make_tree(tmp_path, "sosreport-b-1", hostname="hana-04")
@@ -694,10 +701,16 @@ def test_discover_sosreports_with_clusters_grouping(tmp_path):
 
     clusters = disc.discover_sosreports_with_clusters()
 
-    assert "cluster-one" in clusters
-    assert clusters["cluster-one"]["nodes"] == {"hana-03": str(tmp_path / "sosreport-a-1")}
-    # hana-04 has no cluster info -> unknown bucket
-    assert clusters["(unknown)"]["nodes"] == {"hana-04": str(tmp_path / "sosreport-b-1")}
+    # keyed by cluster_id; the ID hashes name + configured membership
+    # (no nodelist here, so the archive hostname is the member base)
+    cid = cluster_id_for("cluster-one", ["hana-03"])
+    assert clusters[cid]["cluster_name"] == "cluster-one"
+    assert clusters[cid]["nodes"] == {"hana-03": str(tmp_path / "sosreport-a-1")}
+    # hana-04 has no cluster info -> unknown bucket (its ID hashes the
+    # unassigned archive hostname)
+    unknown_id = cluster_id_for("(unknown)", ["hana-04"])
+    assert clusters[unknown_id]["cluster_name"] == "(unknown)"
+    assert clusters[unknown_id]["nodes"] == {"hana-04": str(tmp_path / "sosreport-b-1")}
 
 
 def test_discover_sosreports_with_clusters_no_reports(tmp_path):
@@ -731,9 +744,6 @@ def test_prompt_cluster_selection_choices(tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, "input", fake_input("2"))
     assert disc.prompt_cluster_selection(clusters) == "cl-two"
 
-    monkeypatch.setattr(builtins, "input", fake_input("a"))
-    assert disc.prompt_cluster_selection(clusters) == "__all__"
-
     monkeypatch.setattr(builtins, "input", fake_input("q"))
     assert disc.prompt_cluster_selection(clusters) is None
 
@@ -742,34 +752,46 @@ def test_prompt_cluster_selection_choices(tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, "input", lambda: next(answers))
     assert disc.prompt_cluster_selection(clusters) == "cl-one"
 
+    # 'a' (analyze all) no longer exists (multi-cluster work
+    # instruction 2026-12-17: single-cluster by design) - it is an
+    # invalid choice, the prompt keeps asking
+    answers = iter(["a", "1"])
+    monkeypatch.setattr(builtins, "input", lambda: next(answers))
+    assert disc.prompt_cluster_selection(clusters) == "cl-one"
 
-def test_prompt_cluster_selection_timeout_selects_default(monkeypatch):
+
+def test_prompt_cluster_selection_lists_cluster_ids(monkeypatch, capsys):
+    """The selection list shows cluster_name AND cluster_id per entry
+    (multi-cluster work instruction 2026-12-17)."""
     disc = _Discovery()
     clusters = {
-        "cl-one": {"nodes": {"n1": "/p1"}},
-        "cl-two": {"nodes": {"n2": "/p2"}},
+        "prod-1a2b3c4d": {
+            "cluster_name": "prod",
+            "cluster_id": "prod-1a2b3c4d",
+            "nodes": {"n1": "/p1"},
+        },
+        "prod-9f8e7d6c": {
+            "cluster_name": "prod",
+            "cluster_id": "prod-9f8e7d6c",
+            "nodes": {"n2": "/p2"},
+        },
     }
 
-    # select reports no ready fd -> default cluster auto-selected
-    monkeypatch.setattr(disc_mod.select, "select", lambda *args: ([], [], []))
-    assert disc.prompt_cluster_selection(clusters, default_cluster="cl-two") == "cl-two"
+    import builtins
 
-    # EOF on readline -> cancel
-    class EofStdin:
-        def readline(self):
-            raise EOFError
+    monkeypatch.setattr(builtins, "input", lambda: "1")
+    assert disc.prompt_cluster_selection(clusters) == "prod-1a2b3c4d"
+    out = capsys.readouterr().out
+    assert "cluster_id: prod-1a2b3c4d" in out
+    assert "cluster_id: prod-9f8e7d6c" in out
+    assert "Analyze all" not in out
 
-    monkeypatch.setattr(disc_mod.select, "select", lambda *args: ([1], [], []))
-    monkeypatch.setattr("sys.stdin", EofStdin())
-    assert disc.prompt_cluster_selection(clusters, default_cluster="cl-two") is None
-
-    # Ready + Enter -> the default
-    class EnterStdin:
-        def readline(self):
-            return "\n"
-
-    monkeypatch.setattr("sys.stdin", EnterStdin())
-    assert disc.prompt_cluster_selection(clusters, default_cluster="cl-two") == "cl-two"
+    # Enter selects the default (derived from CLI hosts); there is NO
+    # timeout auto-select anymore - an idle prompt simply waits
+    monkeypatch.setattr(builtins, "input", lambda: "")
+    assert disc.prompt_cluster_selection(clusters, default_cluster="prod-9f8e7d6c") == (
+        "prod-9f8e7d6c"
+    )
 
 
 def test_extract_cluster_config_uses_the_shared_vip_classification(tmp_path):

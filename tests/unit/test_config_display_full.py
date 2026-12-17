@@ -107,12 +107,20 @@ class TestShowConfig:
 
     def test_cluster_filter_by_name(self, tmp_path, capsys):
         path = _sample_config(tmp_path)
+        # the legacy KEY still resolves (exact key match)
         ok = show_config(path, "s4h-prod", config_only=False)
         assert ok is True
         out = capsys.readouterr().out
-        assert "Nodes in Cluster 's4h-prod'" in out, "filtered node table"
+        # the DISPLAY name comes from the entry's cluster_name field
+        # (multi-cluster work instruction 2026-12-17: the key is the ID)
+        assert "Nodes in Cluster 's4_doc_clus'" in out, "filtered node table"
         assert "hana-04" in out
         assert "lab-fresh" not in out or "lab-01" not in out
+
+        # ... and the cluster_name resolves too
+        ok = show_config(path, "s4_doc_clus", config_only=False)
+        assert ok is True
+        assert "Nodes in Cluster 's4_doc_clus'" in capsys.readouterr().out
 
     def test_cluster_filter_by_node_hostname(self, tmp_path, capsys):
         # a hostname resolves to the cluster that contains it
@@ -144,7 +152,8 @@ class TestShowConfig:
         path = _sample_config(tmp_path)
         show_config(path, None, config_only=True)
         out = capsys.readouterr().out
-        assert "s4h-prod" in out, "clusters still render"
+        assert "s4_doc_clus" in out, "clusters still render (by display name)"
+        assert "lab-fresh" in out
         assert "Quick Commands" not in out, "command section is skipped"
         assert "SOSreport Directory" not in out
 
@@ -260,9 +269,9 @@ class TestUnknownSelectorResolution:
         assert ok is False
         out = capsys.readouterr().out
         assert "not found as cluster or node" in out
-        assert "Available clusters: lab-fresh, s4h-prod" in out, (
-            "sorted available clusters in the error context"
-        )
+        # available clusters list display name AND key (the -C id)
+        assert "s4_doc_clus (s4h-prod)" in out
+        assert "lab-fresh (lab-fresh)" in out
 
 
 class TestNoSidRichBranch:

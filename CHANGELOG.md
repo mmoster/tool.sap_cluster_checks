@@ -4,7 +4,43 @@
 
 Wrong-verdict window of the 2026-12-17 re-review (C2, v3.10.1):
 F-1, F-2, F-3, F-13. Security hardening window: R-1, R-2, R-3, R-4,
-R-5.
+R-5. Multi-cluster work instruction (2026-12-17): single-cluster by
+design with a unique cluster_id.
+
+### Changed
+
+- Single cluster per run, by design. Exactly one cluster is analyzed;
+  several discovered clusters require an explicit choice:
+  - one cluster found: analyzed directly, no prompt
+  - `-C/--cluster <name-or-id>`: selects by cluster_id or by unique
+    cluster_name; a name shared by several clusters aborts (exit 2)
+    demanding the cluster_id
+  - several clusters, interactive: explicit selection list showing
+    cluster_name, cluster_id and nodes
+  - several clusters, non-interactive (`--cron` or no TTY): abort
+    with exit code 2 and the list of available cluster_ids - never a
+    silent pick of the first cluster
+  - an explicit `-s` directory without usable clusters is a clean
+    error
+- Every cluster has a unique `cluster_id` (`{cluster_name}-{hash8}`
+  over the configured members). `cluster_access_config.yaml` is keyed
+  by it; legacy name-keyed files are migrated on load.
+- Same-named clusters (even with identical hostnames) are told apart
+  by membership evidence, strongest first: the corosync authkey
+  fingerprint (only a truncated SHA-256 - the key is never stored or
+  printed), the normalized corosync.conf fingerprint, then name +
+  nodelist. Archive grouping runs per archive directory, so
+  same-named nodes of different clusters no longer collapse.
+- Report filenames always carry the cluster name and the cluster_id:
+  `{YYYYMMDD_HHMMSS}_{cluster}_hc_{hash8}.yaml` and
+  `{YYYYMMDD}_health_check_report_{cluster}_{HHMM}_hc_{hash8}.pdf`.
+
+### Removed
+
+- The "[a] Analyze all clusters together" selection option and the
+  10-second auto-select timeout of the cluster selection prompt (a
+  blind fallback). A future `--all` would be a thin loop over the
+  single-cluster run.
 
 ### Fixed
 
@@ -15,11 +51,10 @@ R-5.
   probe now decides verdict vs undeterminable from the output itself -
   two valid systemctl state lines are a verdict, everything else
   (transport errors, sudo denials, noise) stays "could not check".
-- F-2: "Analyze all clusters" + hostname-alias resolution no longer
-  writes every cluster's nodes into the FIRST cluster's entry. Each
-  cluster keeps only its own members, renamed to the corosync names
-  (the first cluster also absorbed every node's live hardware through
-  the per-cluster intersection).
+- F-2: "Analyze all clusters" + hostname-alias resolution wrote every
+  cluster's nodes into the FIRST cluster's entry (and every node's
+  live hardware with them). Superseded: the mode is removed (see
+  Changed); the single analyzed cluster keeps its own members.
 - F-3: an `error:`/`ERROR:` line in a captured pcs status or crm_mon
   output no longer reports "Cluster was NOT running when captured" for
   a cluster that was up - positive markers ("Cluster name:", "nodes

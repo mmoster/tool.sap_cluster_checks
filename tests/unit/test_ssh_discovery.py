@@ -375,6 +375,8 @@ def test_check_node_access_ansible_fallback(tmp_path, monkeypatch):
 
 
 def test_discover_cluster_nodes_local_running(tmp_path, monkeypatch):
+    from sap_cluster_checks.access.cluster_id import cluster_id_for
+
     disc = _discovery(tmp_path)
     monkeypatch.setattr(
         disc,
@@ -395,10 +397,17 @@ def test_discover_cluster_nodes_local_running(tmp_path, monkeypatch):
 
     assert cluster_name == "s4h-cluster"
     assert nodes == ["hana-03", "hana-04"]
-    assert disc.config.clusters["s4h-cluster"]["cluster_running"] is True
+    # entries are keyed by the cluster_id (multi-cluster work
+    # instruction 2026-12-17); the name stays a display field
+    cid = cluster_id_for("s4h-cluster", ["hana-03", "hana-04"])
+    entry = disc.config.clusters[cid]
+    assert entry["cluster_name"] == "s4h-cluster"
+    assert entry["cluster_running"] is True
 
 
 def test_discover_cluster_nodes_local_stopped_from_corosync_conf(tmp_path, monkeypatch):
+    from sap_cluster_checks.access.cluster_id import cluster_id_for
+
     disc = _discovery(tmp_path)
     monkeypatch.setattr(
         disc,
@@ -430,9 +439,10 @@ def test_discover_cluster_nodes_local_stopped_from_corosync_conf(tmp_path, monke
 
     assert cluster_name == "s4h-cluster"
     assert nodes == ["hana-03", "hana-04"]  # static corosync.conf fallback
-    assert disc.config.clusters["s4h-cluster"]["cluster_running"] is False
-    assert disc.config.clusters["s4h-cluster"]["sid"] == "RH1"
-    assert disc.config.clusters["s4h-cluster"]["stonith_device"] == "fence_sbd"
+    cid = cluster_id_for("s4h-cluster", ["hana-03", "hana-04"])
+    assert disc.config.clusters[cid]["cluster_running"] is False
+    assert disc.config.clusters[cid]["sid"] == "RH1"
+    assert disc.config.clusters[cid]["stonith_device"] == "fence_sbd"
 
 
 def test_discover_cluster_nodes_local_no_nodes_uses_localhost(tmp_path, monkeypatch):
@@ -459,6 +469,8 @@ def test_discover_cluster_nodes_local_no_nodes_uses_localhost(tmp_path, monkeypa
 
 
 def test_discover_cluster_nodes_ssh_running(tmp_path, monkeypatch):
+    from sap_cluster_checks.access.cluster_id import cluster_id_for
+
     disc = _discovery(tmp_path)
     monkeypatch.setattr(
         disc, "discover_hana_info", lambda host, user=None, nodes=None: {"sid": "RH1"}
@@ -479,12 +491,15 @@ def test_discover_cluster_nodes_ssh_running(tmp_path, monkeypatch):
 
     assert cluster_name == "s4h-cluster"
     assert nodes == ["hana-03", "hana-04"]
-    assert disc.config.clusters["s4h-cluster"]["sid"] == "RH1"
-    assert disc.config.clusters["s4h-cluster"]["cluster_running"] is True
+    cid = cluster_id_for("s4h-cluster", ["hana-03", "hana-04"])
+    assert disc.config.clusters[cid]["sid"] == "RH1"
+    assert disc.config.clusters[cid]["cluster_running"] is True
 
 
 def test_discover_cluster_nodes_ssh_stopped_cib_extraction(tmp_path, monkeypatch):
     """Stopped cluster: scp the cib.xml and parse it locally for HANA info."""
+    from sap_cluster_checks.access.cluster_id import cluster_id_for
+
     disc = _discovery(tmp_path)
 
     def fake_run_ssh(host, cmd, **kwargs):
@@ -550,7 +565,8 @@ def test_discover_cluster_nodes_ssh_stopped_cib_extraction(tmp_path, monkeypatch
 
     assert cluster_name == "s4h-cluster"
     assert nodes == ["hana-03"]  # nothing discoverable: seed host only
-    data = disc.config.clusters["s4h-cluster"]
+    cid = cluster_id_for("s4h-cluster", ["hana-03"])
+    data = disc.config.clusters[cid]
     assert data["cluster_running"] is False
     assert data["sid"] == "RH1", (
         "the seed-host CIB extraction must consume the real producer "

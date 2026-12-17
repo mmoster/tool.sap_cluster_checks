@@ -10,6 +10,7 @@ import logging
 import yaml
 
 from .. import executor
+from ..access.cluster_id import id_suffix, report_file_identity
 from ..rules.engine import CheckStatus
 from .run_summary import summarize_check_results
 from .utils import Spinner, write_protected
@@ -126,13 +127,23 @@ def step_generate_report(check) -> bool:
         analysis_timestamp=run_dt.isoformat(),
     )
 
-    # Sanitize cluster name for filename
-    cluster_name = report_data.cluster_name
-    cluster_name_safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in cluster_name)
+    # Sanitize the file identity for filenames. Report filenames always
+    # carry the cluster name AND the cluster_id as the '_hc_{hash8}'
+    # suffix (multi-cluster work instruction 2026-12-17, user decision:
+    # 'hc' marker, ID always) - e.g.
+    # 20261217_121056_hana2_hc_1a2b3c4d.yaml. The YAML's internal
+    # cluster_name keeps the plain name.
+    file_name, file_cluster_id = report_data.cluster_name, None
+    if check.access_config and getattr(check.access_config, "clusters", None):
+        file_name, file_cluster_id = report_file_identity(check.access_config.clusters)
+    if not file_name or file_name == "(unknown)":
+        file_name = "unknown"
+    cluster_name_safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in file_name)
+    file_suffix = id_suffix(file_cluster_id)
 
-    # Save unified report to YAML with format: YYYYMMDD_HHMMSS_clustername.yaml
+    # Save unified report to YAML with format: YYYYMMDD_HHMMSS_clustername_hc_id.yaml
     timestamp = run_dt.strftime("%Y%m%d_%H%M%S")
-    report_file = check.config_dir / f"{timestamp}_{cluster_name_safe}.yaml"
+    report_file = check.config_dir / f"{timestamp}_{cluster_name_safe}{file_suffix}.yaml"
 
     # Serialize unified data to YAML (secrets redacted: sosreports can
     # carry fence credentials in collected stonith config output).
@@ -156,13 +167,14 @@ def step_generate_report(check) -> bool:
         try:
             from ..report_generator import generate_report_from_yaml
 
-            # PDF filename format: YYYYMMDD_health_check_report_clustername_HHMM.pdf
+            # PDF filename format:
+            # YYYYMMDD_health_check_report_clustername_HHMM_hc_id.pdf
             # Same run timestamp as the data and the YAML filename (C32)
             pdf_timestamp = run_dt.strftime("%Y%m%d")
             pdf_time = run_dt.strftime("%H%M")
             pdf_file = (
                 check.config_dir
-                / f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}.pdf"
+                / f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}{file_suffix}.pdf"
             )
 
             # Use spinner for PDF generation (can take a while in verbose mode)

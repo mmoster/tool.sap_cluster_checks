@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Any
 
 import yaml
 
+from .cluster_id import cluster_id_for
 from .models import NodeAccess
 from .. import executor
 
@@ -911,9 +912,13 @@ class SSHDiscoveryMixin:
                 if cluster_config.get("stonith_device"):
                     print(f"  STONITH Device: {cluster_config.get('stonith_device')}")
 
-        # Store cluster info
+        # Store cluster info (keyed by the unique cluster_id - the
+        # multi-cluster work instruction 2026-12-17: the bare name is
+        # only a display field)
         if cluster_name:
             cluster_data = {
+                "cluster_name": cluster_name,
+                "cluster_id": cluster_id_for(cluster_name, cluster_nodes),
                 "nodes": cluster_nodes,
                 "cluster_running": cluster_running,
                 "discovered_from": self.local_hostname,
@@ -922,7 +927,7 @@ class SSHDiscoveryMixin:
             # Add config from cib.xml if available
             if cluster_config:
                 cluster_data.update(cluster_config)
-            self.config.clusters[cluster_name] = cluster_data
+            self.config.clusters[cluster_data["cluster_id"]] = cluster_data
 
         return cluster_name, cluster_nodes
 
@@ -1097,9 +1102,13 @@ class SSHDiscoveryMixin:
             if vip:
                 print(f"  Virtual IP: {vip}")
 
-        # Store cluster info
+        # Store cluster info (keyed by the unique cluster_id - the
+        # multi-cluster work instruction 2026-12-17: the bare name is
+        # only a display field)
         if cluster_name:
             cluster_data = {
+                "cluster_name": cluster_name,
+                "cluster_id": cluster_id_for(cluster_name, cluster_nodes),
                 "nodes": cluster_nodes,
                 "cluster_running": cluster_running,
                 "discovered_from": seed_host,
@@ -1108,7 +1117,7 @@ class SSHDiscoveryMixin:
             # Add HANA info if discovered
             if hana_info:
                 cluster_data.update(hana_info)
-            self.config.clusters[cluster_name] = cluster_data
+            self.config.clusters[cluster_data["cluster_id"]] = cluster_data
 
         return cluster_name, cluster_nodes
 

@@ -221,7 +221,7 @@ def scan_for_resources(base_dir: str = ".") -> dict:
                 f.startswith("health_check_report_") or "_health_check_report_" in f
             ):
                 # covers legacy 'health_check_report_*.pdf' and the
-                # writer's '{date}_health_check_report_{cluster}_{time}.pdf'
+                # writer's '{date}_health_check_report_{cluster}_{time}_hc_{id}.pdf'
                 results["pdf_reports"].append(str(full))
 
     # Remove duplicates and sort (one file can match one class only,

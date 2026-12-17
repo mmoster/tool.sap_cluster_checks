@@ -15,30 +15,44 @@ import yaml
 import logging
 
 from ..lib.utils import prompt_choice
+from .cluster_id import cluster_members, resolve_cluster_key
 
 logger = logging.getLogger(__name__)
 
 
 def _resolve_cluster_filter(cluster_or_node, clusters: dict, all_nodes: dict) -> tuple:
-    """Resolve the --show-config argument to a cluster name.
+    """Resolve the --show-config argument to a cluster key.
 
-    Returns (cluster_name, found): found is False when the argument
-    matched nothing (the error message is printed here). Verbatim from
-    show_config (M2, five-pillar review)."""
-    cluster_name = None
+    Accepts the cluster_id (exact key), the cluster_name (unique), or a
+    hostname (finds the owning cluster) - multi-cluster work instruction
+    2026-12-17. Returns (cluster_key, found): found is False when the
+    argument matched nothing (the error message is printed here)."""
+    cluster_key = None
     if cluster_or_node:
-        # First, check if it's a cluster name
-        if cluster_or_node in clusters:
-            cluster_name = cluster_or_node
+        # First, check if it's a cluster key (cluster_id) or a unique
+        # cluster_name
+        key = resolve_cluster_key(clusters, cluster_or_node)
+        if key == "ambiguous":
+            print(
+                f"\n[ERROR] cluster name '{cluster_or_node}' matches several clusters - "
+                "pass the unique cluster_id instead:"
+            )
+            for ckey, cinfo in clusters.items():
+                if cinfo.get("cluster_name", ckey) == cluster_or_node:
+                    print(f"  cluster_id: {ckey}")
+            return None, False
+        if key:
+            cluster_key = key
         else:
             # Check if it's a hostname - find which cluster contains it
-            for cname, cinfo in clusters.items():
-                if cluster_or_node in cinfo.get("nodes", []):
-                    cluster_name = cname
-                    print(f"[INFO] Node '{cluster_or_node}' belongs to cluster '{cluster_name}'")
+            for ckey, cinfo in clusters.items():
+                if cluster_or_node in cluster_members(cinfo.get("nodes")):
+                    cluster_key = ckey
+                    name = cinfo.get("cluster_name", ckey)
+                    print(f"[INFO] Node '{cluster_or_node}' belongs to cluster '{name}'")
                     break
 
-            if not cluster_name:
+            if not cluster_key:
                 # Not found as cluster or node in any cluster
                 if cluster_or_node in all_nodes:
                     # It's a known node but not in any cluster
@@ -49,7 +63,10 @@ def _resolve_cluster_filter(cluster_or_node, clusters: dict, all_nodes: dict) ->
                     print(f"\n[ERROR] '{cluster_or_node}' not found as cluster or node")
 
                 if clusters:
-                    print(f"\nAvailable clusters: {', '.join(clusters.keys())}")
+                    known = ", ".join(
+                        f"{info.get('cluster_name', key)} ({key})" for key, info in clusters.items()
+                    )
+                    print(f"\nAvailable clusters: {known}")
                     print(
                         f"Available nodes: {', '.join(list(all_nodes.keys())[:10])}",
                         end="",
@@ -64,7 +81,7 @@ def _resolve_cluster_filter(cluster_or_node, clusters: dict, all_nodes: dict) ->
                     print("\nNo clusters discovered yet. Run discovery first:")
                     print("  ./sap_cluster_checks.py hana01")
                 return None, False
-    return cluster_name, True
+    return cluster_key, True
 
 
 def _print_cluster_basic(name: str, info: dict, show_name: bool = True) -> None:
@@ -266,34 +283,39 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
     clusters = config.get("clusters", {})
     all_nodes = config.get("nodes", {})
 
-    cluster_name, found = _resolve_cluster_filter(cluster_or_node, clusters, all_nodes)
+    cluster_key, found = _resolve_cluster_filter(cluster_or_node, clusters, all_nodes)
     if not found:
         return False
+    # Display name for the selected cluster (the key is the cluster_id)
+    selected_display = None
+    if cluster_key:
+        selected_display = clusters[cluster_key].get("cluster_name", cluster_key)
 
     print("\n" + "=" * 63)
-    if cluster_name:
-        print(f" SAP Cluster Health Check - Cluster: {cluster_name}")
+    if cluster_key:
+        print(f" SAP Cluster Health Check - Cluster: {selected_display}")
     else:
         print(" SAP Cluster Health Check - Configuration")
     print("=" * 63)
     print(f"Config file: {config_path}")
 
-    # Show clusters (filtered if cluster_name specified)
+    # Show clusters (filtered if cluster_key specified)
     if clusters:
-        clusters_to_show = {cluster_name: clusters[cluster_name]} if cluster_name else clusters
+        clusters_to_show = {cluster_key: clusters[cluster_key]} if cluster_key else clusters
 
-        if cluster_name:
-            print(f"\n--- Cluster: {cluster_name} ---")
+        if cluster_key:
+            print(f"\n--- Cluster: {selected_display} (id: {cluster_key}) ---")
         else:
             print("\n--- Discovered Clusters ---")
 
-        for name, info in clusters_to_show.items():
-            _print_cluster_basic(name, info, show_name=not cluster_name)
-            _print_hana_section(name, info)
+        for key, info in clusters_to_show.items():
+            display = info.get("cluster_name", key)
+            _print_cluster_basic(display, info, show_name=not cluster_key)
+            _print_hana_section(display, info)
 
             if not config_only:
                 print("\n    To check this cluster:")
-                print(f"      ./sap_cluster_checks.py -C {name}")
+                print(f"      ./sap_cluster_checks.py -C {key}")
     else:
         print("\n[INFO] No clusters discovered yet")
         print("  Run: ./sap_cluster_checks.py hana01")
@@ -302,11 +324,11 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
     if config_only:
         return True
 
-    # Show node summary (filtered to cluster nodes if cluster_name specified)
-    if cluster_name and cluster_name in clusters:
-        cluster_node_names = clusters[cluster_name].get("nodes", [])
+    # Show node summary (filtered to cluster nodes if cluster_key specified)
+    if cluster_key:
+        cluster_node_names = cluster_members(clusters[cluster_key].get("nodes"))
         nodes = {n: all_nodes[n] for n in cluster_node_names if n in all_nodes}
-        node_label = f"Nodes in Cluster '{cluster_name}'"
+        node_label = f"Nodes in Cluster '{selected_display}'"
     else:
         nodes = all_nodes
         node_label = "All Discovered Nodes"
@@ -338,7 +360,7 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
                 print()
 
     # Show other config (only in full view, not cluster-specific)
-    if not cluster_name:
+    if not cluster_key:
         if config.get("sosreport_directory"):
             print("\n--- SOSreport Directory ---")
             print(f"  {config['sosreport_directory']}")
@@ -349,8 +371,8 @@ def show_config(config_path: Path, cluster_or_node: str = None, config_only: boo
             print(f"  Source: {config.get('ansible_inventory_source', 'unknown')}")
 
     print("\n--- Quick Commands ---")
-    if cluster_name:
-        print(f"  Check cluster:    ./sap_cluster_checks.py -C {cluster_name}")
+    if cluster_key:
+        print(f"  Check cluster:    ./sap_cluster_checks.py -C {cluster_key}")
         print("  Show all config:  ./sap_cluster_checks.py --show-config")
     elif clusters:
         first_cluster = list(clusters.keys())[0]
@@ -385,24 +407,37 @@ def export_ansible_vars(config_path: Path, cluster_name: str, output_file: str =
         config = {}
     clusters = config.get("clusters", {})
 
-    if cluster_name not in clusters:
+    # -C/--cluster accepts the cluster_id or the unique cluster_name
+    # (multi-cluster work instruction 2026-12-17)
+    cluster_key = resolve_cluster_key(clusters, cluster_name)
+    if cluster_key == "ambiguous":
+        print(f"Cluster name '{cluster_name}' matches several clusters - pass the cluster_id:")
+        for ckey, cinfo in clusters.items():
+            if cinfo.get("cluster_name", ckey) == cluster_name:
+                print(f"  cluster_id: {ckey}")
+        return False
+    if not cluster_key:
         print(f"Cluster '{cluster_name}' not found in configuration.")
-        print(f"Available clusters: {', '.join(clusters.keys())}")
+        known = ", ".join(
+            f"{info.get('cluster_name', key)} ({key})" for key, info in clusters.items()
+        )
+        print(f"Available clusters: {known or '(none)'}")
         return False
 
-    info = clusters[cluster_name]
+    info = clusters[cluster_key]
+    display_name = info.get("cluster_name", cluster_key)
     cluster_nodes = info.get("nodes", [])
     sid = info.get("sid", "")
 
     if not sid:
-        print(f"No SAP HANA configuration found for cluster '{cluster_name}'.")
+        print(f"No SAP HANA configuration found for cluster '{display_name}'.")
         print("Run discovery with: ./sap_cluster_checks.py -f <node>")
         return False
 
     # Build Ansible vars dictionary
     ansible_vars = {
         "# SAP HANA HA Pacemaker Configuration": None,
-        f"# Cluster: {cluster_name}": None,
+        f"# Cluster: {display_name}": None,
         f"# Generated from: {config_path}": None,
         "": None,
         "# Core SAP HANA Parameters": None,

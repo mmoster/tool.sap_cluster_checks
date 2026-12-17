@@ -66,6 +66,8 @@ class TestClusterNodeMatching:
         assert "hana1" not in discovered, "a substring match hands hana1 another node's data"
 
     def test_exact_match_dedup_and_known_nodes(self, tmp_path):
+        from sap_cluster_checks.access.cluster_id import cluster_id_for
+
         disc = _Discovery()
         conf = _corosync_conf("clu", ["hana-03", "hana-04", "hana-04"])
         seed = _tree(tmp_path, "seed", {"etc/corosync/corosync.conf": conf})
@@ -78,7 +80,8 @@ class TestClusterNodeMatching:
         )
 
         assert discovered == {"hana-04": str(peer)}
-        assert disc.config.clusters["clu"]["nodes"] == ["hana-03", "hana-04"]
+        cid = cluster_id_for("clu", ["hana-03", "hana-04"])
+        assert disc.config.clusters[cid]["nodes"] == ["hana-03", "hana-04"]
 
 
 class TestReadFailureMessages:
@@ -256,6 +259,8 @@ class TestRemainingBranches:
         assert "[ERROR] sosreport-hana-03.tar.xz: extractor exploded" in capsys.readouterr().out
 
     def test_unassigned_node_matched_through_nodelist(self, tmp_path, capsys):
+        from sap_cluster_checks.access.cluster_id import cluster_id_for
+
         _tree(
             tmp_path,
             "sosreport-a-1",
@@ -266,8 +271,11 @@ class TestRemainingBranches:
 
         clusters = _Discovery(str(tmp_path)).discover_sosreports_with_clusters()
 
-        assert set(clusters["clu"]["nodes"]) == {"hana-03", "hana-04"}
-        assert "(unknown)" not in clusters
+        cid = cluster_id_for("clu", ["hana-03", "hana-04"])
+        assert set(clusters[cid]["nodes"]) == {"hana-03", "hana-04"}
+        # 'clu' as a BARE key no longer exists (ID-keyed); no unknown
+        # bucket is created either
+        assert not any(info.get("cluster_name") == "(unknown)" for info in clusters.values())
         assert "matched to cluster 'clu' (from nodelist)" in capsys.readouterr().out
 
     def test_merge_prints_the_virtual_ip(self, tmp_path, capsys, monkeypatch):

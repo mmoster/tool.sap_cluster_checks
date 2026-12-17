@@ -92,6 +92,7 @@ def step_access_discovery(check, force: bool = False) -> bool:
         cluster_name=check.cluster_name,
         local_mode=check.local_mode,
         force_offline=check.force_offline,
+        noninteractive=getattr(check, "noninteractive", False),
     )
     discovery.MAX_WORKERS = check.workers
 
@@ -118,9 +119,9 @@ def step_access_discovery(check, force: bool = False) -> bool:
     # Show cluster and nodes summary
     node_names = list(check.access_config.nodes.keys())
     cluster_name = None
-    for cname, cinfo in check.access_config.clusters.items():
+    for ckey, cinfo in check.access_config.clusters.items():
         if any(n in node_names for n in cinfo.get("nodes", [])):
-            cluster_name = cname
+            cluster_name = cinfo.get("cluster_name", ckey)
             break
 
     print("\n" + "-" * 63)

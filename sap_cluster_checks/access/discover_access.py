@@ -21,6 +21,7 @@ from typing import Optional
 import yaml
 
 from .. import executor
+from .cluster_id import cluster_members, resolve_cluster_key
 from .models import NodeAccess, AccessConfig, asdict
 from .config_display import show_config, delete_config
 from .sosreport_discovery import SOSReportDiscoveryMixin
@@ -71,6 +72,7 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         cluster_name: Optional[str] = None,
         local_mode: bool = False,
         force_offline: bool = False,
+        noninteractive: bool = False,
     ):
         self.config_dir = Path(config_dir)
         self.config_path = self.config_dir / self.CONFIG_FILE
@@ -85,6 +87,11 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         # Prefer SOSreport data even when SSH works (--offline: for
         # historical SOSreports where live data would mix timeframes)
         self.force_offline = force_offline
+        # Multi-cluster work instruction (2026-12-17): non-interactive
+        # runs (cron, CI) must never reach a selection prompt - several
+        # clusters without an explicit -C abort with the cluster list
+        # and exit code 2 instead of picking one silently.
+        self.noninteractive = noninteractive
         self.local_hostname = None
         self.config = self._load_or_create_config()
 
@@ -136,291 +143,272 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
             ),
         )
 
+    def _select_cluster_or_abort(self, clusters: dict, cli_hosts: list = None) -> str:
+        """THE single-cluster selection (multi-cluster work instruction,
+        2026-12-17).
+
+        Returns the selected cluster_id key. Fail-fast, never a blind
+        first-cluster fallback:
+        - exactly one cluster: direct selection, no prompt
+        - -C/--cluster given: match by cluster_id or unique
+          cluster_name; an ambiguous name aborts demanding the
+          cluster_id; a non-matching value aborts with the list
+        - several clusters, non-interactive: abort with the cluster
+          list, exit code 2 (the call can be corrected with -C)
+        - several clusters, interactive: explicit selection prompt
+          (the prompt has no 'all' option and no timeout auto-select)
+          with the Enter default derived from cli_hosts
+        """
+        if len(clusters) == 1:
+            return next(iter(clusters))
+
+        def _abort_usage(reason: str):
+            print(f"error: {reason}", file=sys.stderr)
+            print("Available clusters:", file=sys.stderr)
+            for key, info in clusters.items():
+                name = info.get("cluster_name", key)
+                nodes = sorted(cluster_members(info.get("nodes")))
+                print(
+                    f"  cluster_id: {key}  (name: {name}; nodes: {', '.join(nodes)})",
+                    file=sys.stderr,
+                )
+            print("Re-run with -C/--cluster <name-or-id> to select one.", file=sys.stderr)
+            sys.exit(2)
+
+        if self.cluster_name:
+            key = resolve_cluster_key(clusters, self.cluster_name)
+            if key == "ambiguous":
+                _abort_usage(
+                    f"cluster name '{self.cluster_name}' matches several clusters - "
+                    "pass the unique cluster_id instead"
+                )
+            if key:
+                return key
+            _abort_usage(
+                f"cluster '{self.cluster_name}' not found among the {len(clusters)} "
+                "discovered clusters"
+            )
+
+        if self.noninteractive:
+            _abort_usage(
+                f"{len(clusters)} clusters found and none selected - non-interactive "
+                "mode refuses to pick one automatically"
+            )
+
+        if cli_hosts is None and self.hosts_file and os.path.exists(self.hosts_file):
+            with open(self.hosts_file, "r", encoding="utf-8") as f:
+                cli_hosts = [
+                    line.strip().split()[0]
+                    for line in f
+                    if line.strip() and not line.strip().startswith("#")
+                ]
+        print("\n" + "=" * 63)
+        print(" Multiple clusters detected")
+        print("=" * 63)
+        # Default to the cluster containing CLI-specified nodes
+        default_cluster = None
+        if cli_hosts:
+            for key, info in clusters.items():
+                if set(cli_hosts) & set(info.get("nodes", {}).keys()):
+                    default_cluster = key
+                    break
+        selected = self.prompt_cluster_selection(clusters, default_cluster=default_cluster)
+        if selected is None:
+            print("\n[INFO] Cluster selection cancelled.")
+            sys.exit(0)
+        return selected
+
+    def _register_selected_cluster(self, cluster_key: str, discovered: dict) -> None:
+        """Register the ONE analyzed cluster in the saved config.
+
+        Multi-cluster work instruction (2026-12-17): only the selected
+        cluster enters the config (single-cluster by design). The entry
+        carries cluster_name and cluster_id; report filenames always
+        embed the ID as the ``_hc_{hash8}`` suffix (report_file_identity),
+        so same-named clusters can never mix in report files.
+        """
+        info = discovered[cluster_key]
+        self.config.clusters[cluster_key] = {
+            "cluster_name": info.get("cluster_name", cluster_key),
+            "cluster_id": cluster_key,
+            "nodes": list(info.get("nodes", {}).keys()),
+            "discovered_from": "sosreport",
+            "discovered_at": datetime.now().isoformat(),
+        }
+
     def _discover_sosreport_mode(self):
         """Step 0: the -s SOSreport directory mode.
 
-        Cluster-aware sosreport discovery with selection prompt,
-        saved-sosreport reuse and (without --offline) live hardware
-        collection per cluster. Returns the FINISHED config when a
-        cluster was analyzed; None to fall through to the common
-        candidate collection (no usable clusters in the directory).
-        Verbatim from discover_all (M2, five-pillar review)."""
-        # Use cluster-aware discovery
+        Cluster-aware sosreport discovery with selection (multi-cluster
+        work instruction 2026-12-17: single-cluster by design - exactly
+        one cluster is analyzed per run, 'analyze all' no longer
+        exists), saved-sosreport reuse and (without --offline) live
+        hardware collection. Returns the FINISHED config when a cluster
+        was analyzed; None to fall through to the common candidate
+        collection (no usable clusters in the directory)."""
+        # Use cluster-aware discovery (keyed by cluster_id)
         clusters = self.discover_sosreports_with_clusters()
 
-        if clusters:
-            # Determine which sosreports to use
-            sosreports = {}
-            # F11 (external audit 2026-12-16): set when 'Analyze all
-            # clusters' merged each cluster's own sosreport already
-            per_cluster_merged = False
+        if not clusters:
+            return None
 
-            if len(clusters) > 1:
-                # Multiple clusters detected - prompt for selection
-                print("\n" + "=" * 63)
-                print(" Multiple clusters detected in SOSreports")
-                print("=" * 63)
-                # Default to the cluster containing CLI-specified nodes
-                default_cluster = None
-                if self.hosts_file and os.path.exists(self.hosts_file):
-                    with open(self.hosts_file, "r", encoding="utf-8") as f:
-                        cli_hosts = [
-                            line.strip().split()[0]
-                            for line in f
-                            if line.strip() and not line.strip().startswith("#")
-                        ]
-                    if cli_hosts:
-                        for cname, cinfo in clusters.items():
-                            if set(cli_hosts) & set(cinfo["nodes"].keys()):
-                                default_cluster = cname
-                                break
-                selected_cluster = self.prompt_cluster_selection(
-                    clusters, default_cluster=default_cluster
+        selected_key = self._select_cluster_or_abort(clusters)
+        cluster_name = clusters[selected_key].get("cluster_name", selected_key)
+        sosreports = dict(clusters[selected_key].get("nodes", {}))
+
+        if len(clusters) == 1:
+            print(f"\n[INFO] Single cluster detected: {cluster_name}")
+        else:
+            print(f"\n[INFO] Analyzing cluster '{cluster_name}' only (id: {selected_key})")
+        self._register_selected_cluster(selected_key, clusters)
+
+        if not sosreports:
+            return None
+
+        print(f"\n[INFO] SOSreport mode: {len(sosreports)} sosreports found")
+
+        # Extract detailed cluster configuration from the first
+        # available SOSreport and merge it into the selected cluster
+        # entry (creating the entry when missing so '(unknown)'
+        # selections do not discard it - review round 2, C23).
+        first_sosreport = list(sosreports.values())[0]
+        self.merge_first_sosreport_cluster_config(selected_key, first_sosreport)
+
+        # Check if cluster was running when SOSreports were captured
+        for hostname, sos_path in sosreports.items():
+            was_running, reason = self.was_cluster_running_in_sosreport(sos_path)
+            if not was_running:
+                print(
+                    f"\n  \u26a0\ufe0f  WARNING: Cluster was NOT running when {hostname}'s SOSreport was captured"
                 )
+                print(f"     Reason: {reason}")
+                print("     Some health check results may be incomplete or show errors")
+                print("     Consider creating new SOSreports with cluster running\n")
+                break  # Only warn once
 
-                if selected_cluster is None:
-                    print("\n[INFO] Cluster selection cancelled.")
-                    sys.exit(0)
-                elif selected_cluster == "__all__":
-                    # Use all sosreports. Register each cluster's
-                    # basic info so per-cluster data (and the CIB
-                    # extraction below) is NOT silently discarded
-                    # (review round 2, C23)
-                    cluster_name = list(clusters.keys())[0]
-                    print(f"\n[INFO] Analyzing all {len(clusters)} clusters together")
-                    for cluster_info in clusters.values():
-                        sosreports.update(cluster_info["nodes"])
-                    for cname, cinfo in clusters.items():
-                        self.config.clusters.setdefault(
-                            cname,
-                            {
-                                "nodes": list(cinfo.get("nodes", {}).keys()),
-                                "discovered_from": "sosreport",
-                                "discovered_at": datetime.now().isoformat(),
-                            },
-                        )
-                    # F11 (external audit 2026-12-16): merge each
-                    # cluster's OWN first sosreport into its OWN entry.
-                    # The old code merged the globally-first sosreport
-                    # into the FIRST cluster key - after alias
-                    # resolution that key can name a different cluster,
-                    # so one cluster could receive another's
-                    # SID/VIP/stonith while clusters 2..N got no CIB
-                    # config at all.
-                    per_cluster_merged = True
-                    for cname, cinfo in clusters.items():
-                        c_nodes = cinfo.get("nodes", {})
-                        if c_nodes:
-                            self.merge_first_sosreport_cluster_config(
-                                cname, list(c_nodes.values())[0]
-                            )
-                else:
-                    # Use only selected cluster's sosreports
-                    cluster_name = selected_cluster
-                    sosreports = clusters[selected_cluster]["nodes"]
-                    print(f"\n[INFO] Analyzing cluster '{selected_cluster}' only")
-                    # Store cluster info
-                    self.config.clusters[selected_cluster] = {
-                        "nodes": list(sosreports.keys()),
-                        "discovered_from": "sosreport",
-                        "discovered_at": datetime.now().isoformat(),
-                    }
-            else:
-                # Single cluster - use all sosreports
-                cluster_name = list(clusters.keys())[0]
-                sosreports = clusters[cluster_name]["nodes"]
-                if cluster_name != "(unknown)":
-                    print(f"\n[INFO] Single cluster detected: {cluster_name}")
-                    self.config.clusters[cluster_name] = {
-                        "nodes": list(sosreports.keys()),
-                        "discovered_from": "sosreport",
-                        "discovered_at": datetime.now().isoformat(),
-                    }
+        # Extract all expected cluster nodes from corosync.conf
+        expected_nodes = set()
+        for hostname, sos_path in sosreports.items():
+            nodes_in_cluster = self.get_cluster_nodes_from_sosreport(sos_path)
+            if nodes_in_cluster:
+                expected_nodes.update(nodes_in_cluster)
 
-            if sosreports:
-                print(f"\n[INFO] SOSreport mode: {len(sosreports)} sosreports found")
+        # Add the SOSreport hostnames too (in case extraction failed)
+        expected_nodes.update(sosreports.keys())
 
-                # Extract detailed cluster configuration from the first
-                # available SOSreport and merge it into the target
-                # cluster entry - creating the entry when missing so
-                # 'Analyze all clusters' / '(unknown)' selections no
-                # longer discard it (review round 2, C23).
-                # F11: skipped in --all mode - each cluster got its OWN
-                # merge above; the globally-first sosreport can belong
-                # to a different cluster than the first cluster key.
-                if not per_cluster_merged:
-                    first_sosreport = list(sosreports.values())[0]
-                    if cluster_name:
-                        self.merge_first_sosreport_cluster_config(cluster_name, first_sosreport)
+        # Find nodes we don't have SOSreports for
+        missing_sosreports = expected_nodes - set(sosreports.keys())
 
-                # Check if cluster was running when SOSreports were captured
-                for hostname, sos_path in sosreports.items():
-                    was_running, reason = self.was_cluster_running_in_sosreport(sos_path)
-                    if not was_running:
-                        print(
-                            f"\n  \u26a0\ufe0f  WARNING: Cluster was NOT running when {hostname}'s SOSreport was captured"
-                        )
-                        print(f"     Reason: {reason}")
-                        print("     Some health check results may be incomplete or show errors")
-                        print("     Consider creating new SOSreports with cluster running\n")
-                        break  # Only warn once
-
-                # Extract all expected cluster nodes from corosync.conf
-                expected_nodes = set()
-                for hostname, sos_path in sosreports.items():
-                    nodes_in_cluster = self.get_cluster_nodes_from_sosreport(sos_path)
-                    if nodes_in_cluster:
-                        expected_nodes.update(nodes_in_cluster)
-
-                # Add the SOSreport hostnames too (in case extraction failed)
-                expected_nodes.update(sosreports.keys())
-
-                # Find nodes we don't have SOSreports for
-                missing_sosreports = expected_nodes - set(sosreports.keys())
-
-                # Resolve hostname aliases: corosync names may differ from /etc/hostname
-                # (e.g., corosync uses "syz2bns2dbn01" but /etc/hostname is "ANL0117800957")
-                # When resolved, register under the corosync name (what pacemaker uses)
-                # and drop the /etc/hostname duplicate to avoid running checks twice
-                resolved_aliases = {}
-                # F-2 (re-review 2026-12-17): old-name -> corosync-name
-                # mapping so every cluster's node list can be renamed
-                # per cluster below; the old code wrote the MERGED
-                # sosreport list into the FIRST cluster's entry, so the
-                # first cluster absorbed every node of every cluster
-                # (and via the per-cluster hardware intersection every
-                # node's hardware too - the 6f713e1/F11 regression path).
-                alias_renames = {}
-                if missing_sosreports:
-                    resolved_aliases = self._resolve_sosreport_aliases(
-                        sosreports, missing_sosreports
-                    )
-                    if resolved_aliases:
-                        for corosync_name, sos_path in resolved_aliases.items():
-                            primary = [h for h, p in sosreports.items() if p == sos_path]
-                            primary_name = primary[0] if primary else "?"
-                            print(
-                                f"\n[INFO] Hostname alias resolved: {corosync_name} = {primary_name} (same host)"
-                            )
-                            # Re-register sosreport under corosync name, remove /etc/hostname entry
-                            sosreports[corosync_name] = sos_path
-                            if primary_name in sosreports and primary_name != corosync_name:
-                                del sosreports[primary_name]
-                                alias_renames[primary_name] = corosync_name
-                        # Remove resolved nodes from missing set
-                        missing_sosreports -= set(resolved_aliases.keys())
-                        # Update cluster nodes list to use corosync names
-                        if per_cluster_merged:
-                            # --all: each cluster keeps only its OWN
-                            # members, renamed to the corosync names
-                            for cname, src in clusters.items():
-                                cinfo = self.config.clusters.get(cname)
-                                if not cinfo:
-                                    continue
-                                src_nodes = src.get("nodes", {}) or {}
-                                cinfo["nodes"] = [
-                                    alias_renames.get(node, node) for node in src_nodes
-                                ]
-                        elif cluster_name and cluster_name in self.config.clusters:
-                            self.config.clusters[cluster_name]["nodes"] = list(sosreports.keys())
-
-                if missing_sosreports:
+        # Resolve hostname aliases: corosync names may differ from /etc/hostname
+        # (e.g., corosync uses "syz2bns2dbn01" but /etc/hostname is "ANL0117800957")
+        # When resolved, register under the corosync name (what pacemaker uses)
+        # and drop the /etc/hostname duplicate to avoid running checks twice
+        if missing_sosreports:
+            resolved_aliases = self._resolve_sosreport_aliases(sosreports, missing_sosreports)
+            if resolved_aliases:
+                for corosync_name, sos_path in resolved_aliases.items():
+                    primary = [h for h, p in sosreports.items() if p == sos_path]
+                    primary_name = primary[0] if primary else "?"
                     print(
-                        f"\n[INFO] Cluster has {len(expected_nodes)} nodes, but only {len(sosreports)} sosreports"
+                        f"\n[INFO] Hostname alias resolved: {corosync_name} = {primary_name} (same host)"
                     )
-                    print(f"       Missing SOSreports for: {', '.join(sorted(missing_sosreports))}")
-                    print("       Attempting SSH access to get live data...")
+                    # Re-register sosreport under corosync name, remove /etc/hostname entry
+                    sosreports[corosync_name] = sos_path
+                    if primary_name in sosreports and primary_name != corosync_name:
+                        del sosreports[primary_name]
+                # Remove resolved nodes from missing set
+                missing_sosreports -= set(resolved_aliases.keys())
+                # Update the selected cluster's node list to the corosync names
+                self.config.clusters[selected_key]["nodes"] = list(sosreports.keys())
 
-                # Clear old nodes
-                self.config.nodes = {}
+        if missing_sosreports:
+            print(
+                f"\n[INFO] Cluster has {len(expected_nodes)} nodes, but only {len(sosreports)} sosreports"
+            )
+            print(f"       Missing SOSreports for: {', '.join(sorted(missing_sosreports))}")
+            print("       Attempting SSH access to get live data...")
 
-                # Get local hostname to detect if we're running on a cluster node
-                local_hostname = self.local_hostname or self.get_local_hostname()
+        # Clear old nodes
+        self.config.nodes = {}
 
-                # Live SSH is preferred whenever reachable (user rule):
-                # a -s run starts FROM the SOSreports (node list, cluster
-                # identification) but collects live data when the nodes
-                # are reachable - the archive fills the gaps per check.
-                # --offline forces archive-only analysis for historical
-                # SOSreports where live data would mix timeframes.
-                total_nodes = len(sosreports) + len(missing_sosreports)
-                print(f"\n=== Checking access to {total_nodes} cluster node(s) ===")
+        # Get local hostname to detect if we're running on a cluster node
+        local_hostname = self.local_hostname or self.get_local_hostname()
 
-                all_hosts = dict(sosreports)
-                for hostname in missing_sosreports:
-                    all_hosts.setdefault(hostname, None)
+        # Live SSH is preferred whenever reachable (user rule):
+        # a -s run starts FROM the SOSreports (node list, cluster
+        # identification) but collects live data when the nodes
+        # are reachable - the archive fills the gaps per check.
+        # --offline forces archive-only analysis for historical
+        # SOSreports where live data would mix timeframes.
+        total_nodes = len(sosreports) + len(missing_sosreports)
+        print(f"\n=== Checking access to {total_nodes} cluster node(s) ===")
 
-                with ThreadPoolExecutor(max_workers=min(len(all_hosts), self.MAX_WORKERS)) as pool:
-                    futures = {
-                        pool.submit(self.check_node_access, hostname, None, sos_path): hostname
-                        for hostname, sos_path in all_hosts.items()
-                    }
-                    for future in as_completed(futures):
-                        hostname = futures[future]
-                        try:
-                            node = future.result()
-                            if hostname == local_hostname:
-                                node.preferred_method = "local"
-                                print(f"  {hostname}: Local (this node) -> local")
-                            elif node.sosreport_path and node.ssh_reachable:
-                                target = (
-                                    "sosreport (offline forced)"
-                                    if self.force_offline
-                                    else "ssh (live)"
-                                )
-                                print(f"  {hostname}: SOSreport + SSH({node.ssh_user}) -> {target}")
-                            elif node.sosreport_path:
-                                print(f"  {hostname}: SOSreport -> sosreport")
-                            elif node.ssh_reachable:
-                                print(
-                                    f"  {hostname}: SSH({node.ssh_user}) -> ssh (live, no SOSreport)"
-                                )
-                            else:
-                                print(f"  {hostname}: NO ACCESS")
-                            self.config.nodes[hostname] = asdict(node)
-                        except Exception as e:
-                            print(f"  {hostname}: Error - {e}")
+        all_hosts = dict(sosreports)
+        for hostname in missing_sosreports:
+            all_hosts.setdefault(hostname, None)
 
-                # Live-preferred nodes: collect live hardware (adds the
-                # primary IP; the archive hardware has none). Stored in
-                # the cluster entry; the config extraction unions it
-                # with the archive hardware per node.
-                if not self.force_offline:
-                    from ..lib.node_hardware import collect_via_ssh
+        with ThreadPoolExecutor(max_workers=min(len(all_hosts), self.MAX_WORKERS)) as pool:
+            futures = {
+                pool.submit(self.check_node_access, hostname, None, sos_path): hostname
+                for hostname, sos_path in all_hosts.items()
+            }
+            for future in as_completed(futures):
+                hostname = futures[future]
+                try:
+                    node = future.result()
+                    if hostname == local_hostname:
+                        node.preferred_method = "local"
+                        print(f"  {hostname}: Local (this node) -> local")
+                    elif node.sosreport_path and node.ssh_reachable:
+                        target = (
+                            "sosreport (offline forced)" if self.force_offline else "ssh (live)"
+                        )
+                        print(f"  {hostname}: SOSreport + SSH({node.ssh_user}) -> {target}")
+                    elif node.sosreport_path:
+                        print(f"  {hostname}: SOSreport -> sosreport")
+                    elif node.ssh_reachable:
+                        print(f"  {hostname}: SSH({node.ssh_user}) -> ssh (live, no SOSreport)")
+                    else:
+                        print(f"  {hostname}: NO ACCESS")
+                    self.config.nodes[hostname] = asdict(node)
+                except Exception as e:
+                    print(f"  {hostname}: Error - {e}")
 
-                    live_hw = {}
-                    for hostname, node_info in self.config.nodes.items():
-                        if node_info.get("preferred_method") != "ssh":
-                            continue
-                        ssh_user = node_info.get("ssh_user") or "root"
+        # Live-preferred nodes: collect live hardware (adds the
+        # primary IP; the archive hardware has none). Stored in the
+        # cluster entry; the config extraction unions it with the
+        # archive hardware per node.
+        if not self.force_offline:
+            from ..lib.node_hardware import collect_via_ssh
 
-                        def _run(cmd, target=hostname, user=ssh_user):
-                            ok, out = executor.run_ssh(target, cmd, user=user, timeout=15)
-                            return out if ok else ""
+            live_hw = {}
+            for hostname, node_info in self.config.nodes.items():
+                if node_info.get("preferred_method") != "ssh":
+                    continue
+                ssh_user = node_info.get("ssh_user") or "root"
 
-                        hw = collect_via_ssh(_run)
-                        if hw:
-                            live_hw[hostname] = hw
-                    if live_hw:
-                        # Open question 1 (five-pillar review), confirmed:
-                        # this used to store ALL live hardware under the
-                        # FIRST cluster's entry while nodes span every
-                        # cluster in --all mode - mis-attribution. Each
-                        # cluster gets its own members' hardware.
-                        for cname, cinfo in self.config.clusters.items():
-                            members = set(cinfo.get("nodes", []) or [])
-                            if isinstance(members, dict):
-                                members = set(members)
-                            hw_for_cluster = {h: hw for h, hw in live_hw.items() if h in members}
-                            if hw_for_cluster:
-                                cinfo["node_hardware"] = hw_for_cluster
+                def _run(cmd, target=hostname, user=ssh_user):
+                    ok, out = executor.run_ssh(target, cmd, user=user, timeout=15)
+                    return out if ok else ""
 
-                self.config.sosreport_directory = self.sosreport_dir
-                self.config.discovery_complete = True
-                self.save_config()
-                self._print_summary()
-                return self.config
-        return None
+                hw = collect_via_ssh(_run)
+                if hw:
+                    live_hw[hostname] = hw
+            if live_hw:
+                # Single cluster per run (multi-cluster work
+                # instruction 2026-12-17): the hardware of the
+                # analyzed cluster's members only.
+                for cinfo in self.config.clusters.values():
+                    members = set(cluster_members(cinfo.get("nodes")))
+                    hw_for_cluster = {h: hw for h, hw in live_hw.items() if h in members}
+                    if hw_for_cluster:
+                        cinfo["node_hardware"] = hw_for_cluster
+
+        self.config.sosreport_directory = self.sosreport_dir
+        self.config.discovery_complete = True
+        self.save_config()
+        self._print_summary()
+        return self.config
 
     def _collect_host_candidates(self) -> tuple:
         """Collect the candidate hosts for the non-sosreport modes:
@@ -430,19 +418,37 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
         all_hosts = {}  # hostname -> {ansible_info, sosreport_path}
         file_hosts = []
 
-        # saved cluster (-C)
+        # saved cluster (-C / --cluster: cluster_id or unique cluster_name)
         if self.cluster_name:
-            if self.cluster_name in self.config.clusters:
-                cluster_info = self.config.clusters[self.cluster_name]
-                file_hosts = cluster_info.get("nodes", [])
-                print(f"\n=== Using saved cluster: {self.cluster_name} ===")
+            key = resolve_cluster_key(self.config.clusters, self.cluster_name)
+            if key == "ambiguous":
+                # Multi-cluster work instruction (2026-12-17): a name
+                # matching several clusters must not silently pick one
+                print(
+                    f"\nerror: cluster name '{self.cluster_name}' matches several "
+                    "saved clusters - pass the unique cluster_id instead:",
+                    file=sys.stderr,
+                )
+                for ckey, cinfo in self.config.clusters.items():
+                    if cinfo.get("cluster_name", ckey) == self.cluster_name:
+                        print(f"  cluster_id: {ckey}", file=sys.stderr)
+                sys.exit(2)
+            if key:
+                cluster_info = self.config.clusters[key]
+                file_hosts = cluster_members(cluster_info.get("nodes"))
+                display_name = cluster_info.get("cluster_name", key)
+                print(f"\n=== Using saved cluster: {display_name} (id: {key}) ===")
                 print(f"  Nodes: {', '.join(file_hosts)}")
                 print(f"  Discovered from: {cluster_info.get('discovered_from', 'unknown')}")
                 # Clear old nodes - only check this cluster's nodes
                 self.config.nodes = {}
             else:
                 print(f"\n[WARNING] Cluster '{self.cluster_name}' not found in config")
-                print(f"  Known clusters: {', '.join(self.config.clusters.keys()) or '(none)'}")
+                known = ", ".join(
+                    f"{info.get('cluster_name', key)} ({key})"
+                    for key, info in self.config.clusters.items()
+                )
+                print(f"  Known clusters: {known or '(none)'}")
                 print("  Run with a node name first to discover the cluster")
 
         # hosts file / CLI
@@ -577,17 +583,19 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                         print(f"  [CLUSTER] Discovered {hostname} from SOSreport cluster info")
 
     def _filter_to_selected_cluster(self, file_hosts: list) -> None:
-        """When the probes found multiple clusters, prompt for one (or
-        all) and filter nodes/clusters accordingly. Verbatim from
-        discover_all."""
-        # Check if multiple clusters were discovered - prompt for selection
+        """When the probes found multiple clusters, select ONE and
+        filter nodes/clusters accordingly (multi-cluster work
+        instruction 2026-12-17: single-cluster by design - explicit
+        selection or fail-fast, never 'analyze all')."""
+        # Check if multiple clusters were discovered - select one
         if len(self.config.clusters) > 1:
-            # Build clusters dict in format expected by prompt_cluster_selection
+            # Build clusters dict in format expected by the selection
+            # flow (keyed by cluster_id, entries carry cluster_name)
             clusters_for_selection = {}
-            for cname, cinfo in self.config.clusters.items():
-                if cname == "(unknown)":
+            for key, cinfo in self.config.clusters.items():
+                if cinfo.get("cluster_name", key) == "(unknown)":
                     continue
-                cluster_nodes_list = cinfo.get("nodes", [])
+                cluster_nodes_list = cluster_members(cinfo.get("nodes"))
                 # Map nodes to their info
                 nodes_dict = {}
                 for node in cluster_nodes_list:
@@ -596,42 +604,35 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
                     else:
                         nodes_dict[node] = ""
                 if nodes_dict:
-                    clusters_for_selection[cname] = {"nodes": nodes_dict}
+                    clusters_for_selection[key] = {
+                        "cluster_name": cinfo.get("cluster_name", key),
+                        "cluster_id": cinfo.get("cluster_id", key),
+                        "nodes": nodes_dict,
+                    }
 
             if len(clusters_for_selection) > 1:
-                print("\n" + "=" * 63)
-                print(" Multiple clusters discovered from hosts")
-                print("=" * 63)
-                # Default to the cluster containing CLI-specified nodes
-                default_cluster = None
-                if file_hosts:
-                    for cname, cinfo in clusters_for_selection.items():
-                        if set(file_hosts) & set(cinfo["nodes"].keys()):
-                            default_cluster = cname
-                            break
-                selected_cluster = self.prompt_cluster_selection(
-                    clusters_for_selection, default_cluster=default_cluster
+                selected_cluster = self._select_cluster_or_abort(
+                    clusters_for_selection, cli_hosts=file_hosts
+                )
+                selected_name = clusters_for_selection[selected_cluster].get(
+                    "cluster_name", selected_cluster
                 )
 
-                if selected_cluster is None:
-                    print("\n[INFO] Cluster selection cancelled.")
-                    sys.exit(0)
-                elif selected_cluster != "__all__":
-                    # Filter to only selected cluster's nodes
-                    selected_nodes = self.config.clusters[selected_cluster].get("nodes", [])
-                    filtered_nodes = {
-                        n: self.config.nodes[n] for n in selected_nodes if n in self.config.nodes
-                    }
+                # Filter to only the selected cluster's nodes
+                selected_nodes = cluster_members(
+                    self.config.clusters[selected_cluster].get("nodes")
+                )
+                filtered_nodes = {
+                    n: self.config.nodes[n] for n in selected_nodes if n in self.config.nodes
+                }
 
-                    print(f"\n[INFO] Analyzing cluster '{selected_cluster}' only")
-                    print(f"       Nodes: {', '.join(sorted(filtered_nodes.keys()))}")
+                print(f"\n[INFO] Analyzing cluster '{selected_name}' only (id: {selected_cluster})")
+                print(f"       Nodes: {', '.join(sorted(filtered_nodes.keys()))}")
 
-                    # Remove nodes not in selected cluster
-                    self.config.nodes = filtered_nodes
-                    # Keep only selected cluster
-                    self.config.clusters = {
-                        selected_cluster: self.config.clusters[selected_cluster]
-                    }
+                # Remove nodes not in selected cluster
+                self.config.nodes = filtered_nodes
+                # Keep only selected cluster
+                self.config.clusters = {selected_cluster: self.config.clusters[selected_cluster]}
 
     def discover_all(self) -> AccessConfig:
         """
@@ -656,6 +657,14 @@ class AccessDiscovery(SOSReportDiscoveryMixin, SSHDiscoveryMixin):
             config = self._discover_sosreport_mode()
             if config is not None:
                 return config
+            # Multi-cluster work instruction (2026-12-17): an explicit
+            # -s directory with zero usable clusters is a clean error -
+            # no silent fallthrough to other inputs. The returned
+            # (nodeless) config makes the run exit non-zero.
+            print(f"\n[ERROR] No usable SOSreport clusters found in '{self.sosreport_dir}'.")
+            print("  Check that the directory contains sosreport-* archives with cluster data,")
+            print("  or point --sosreport-dir at a directory that holds them.")
+            return self.config
 
         all_hosts, file_hosts = self._collect_host_candidates()
 
@@ -771,6 +780,11 @@ def main():
     )
     parser.add_argument("--hosts-file", "-H", help="File containing list of hosts (one per line)")
     parser.add_argument(
+        "--cluster",
+        "-C",
+        help="Cluster to analyze: the unique cluster_id, or the cluster_name when unique",
+    )
+    parser.add_argument(
         "--sosreport-dir",
         "-s",
         help="Directory containing SOSreport archives/directories",
@@ -820,6 +834,11 @@ def main():
         sosreport_dir=args.sosreport_dir,
         hosts_file=args.hosts_file,
         force_rediscover=args.force,
+        cluster_name=args.cluster,
+        # Multi-cluster work instruction (2026-12-17): non-TTY runs are
+        # non-interactive - several clusters without -C abort with the
+        # cluster list and exit code 2 instead of blocking on a prompt.
+        noninteractive=not sys.stdin.isatty(),
     )
     discovery.MAX_WORKERS = args.workers
 

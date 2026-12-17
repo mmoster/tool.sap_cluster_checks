@@ -6,15 +6,16 @@ methods for AccessDiscovery.
 """
 
 import logging
+import hashlib
 import os
 import re
-import select
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
 from .archive_safety import run_sosreport_extraction
+from .cluster_id import cluster_id_for, cluster_members
 from typing import Dict, List, Optional, Any
 
 logger = logging.getLogger(__name__)
@@ -156,33 +157,51 @@ class SOSReportDiscoveryMixin:
                     except Exception as e:
                         print(f"    [ERROR] {archive_name}: {e}")
 
+        # Every archive directory as (hostname, path), one entry per
+        # DIRECTORY. Multi-cluster work instruction (2026-12-17):
+        # different clusters can share the cluster name AND the
+        # hostnames, so the per-hostname map below must not be the only
+        # view - discover_sosreports_with_clusters groups this list by
+        # the corosync fingerprints instead.
+        entries = []
+        seen_paths = set()
         # Look for sosreport directories (pattern: sosreport-<hostname>-<id>)
-        for item in os.listdir(self.sosreport_dir):
+        # and extracted trees carrying etc/hostname. Shared resolver
+        # (review round 2, C24 / S4): /etc/hostname inside the archive
+        # is authoritative, filename and crm_report collector are
+        # fallbacks, and every value passes the plausibility check
+        for item in sorted(os.listdir(self.sosreport_dir)):
             item_path = os.path.join(self.sosreport_dir, item)
-            if os.path.isdir(item_path) and item.startswith("sosreport-"):
-                # Shared resolver (review round 2, C24): /etc/hostname
-                # inside the archive is authoritative, filename and
-                # crm_report collector are fallbacks
-                hostname = self._resolve_sosreport_hostname(item_path, item)
-                if hostname:
-                    sosreports[hostname] = item_path
-                    print(f"  Found: {hostname} -> {item}")
+            if not os.path.isdir(item_path) or item_path in seen_paths:
+                continue
+            if not (
+                item.startswith("sosreport-")
+                or os.path.exists(os.path.join(item_path, "etc/hostname"))
+            ):
+                continue
+            hostname = self._resolve_sosreport_hostname(item_path, item)
+            if hostname:
+                seen_paths.add(item_path)
+                entries.append((hostname, item_path))
+                print(f"  Found: {hostname} -> {item}")
+        self._last_sosreport_entries = entries
 
-        # Also check for extracted sosreports by reading etc/hostname.
-        # Same shared resolver as above: this loop used to read the file
-        # raw - bypassing the S4 plausibility check (remote-controlled
-        # content became a config key unvalidated) and crashing the
-        # whole discovery on an unreadable etc/hostname
-        for item in os.listdir(self.sosreport_dir):
-            item_path = os.path.join(self.sosreport_dir, item)
-            hostname_file = os.path.join(item_path, "etc/hostname")
-            if os.path.isdir(item_path) and os.path.exists(hostname_file):
-                hostname = self._resolve_sosreport_hostname(item_path, item)
-                if hostname and hostname not in sosreports:
-                    sosreports[hostname] = item_path
-                    print(f"  Found: {hostname} -> {item}")
+        for hostname, item_path in entries:
+            if hostname in sosreports:
+                # same hostname twice: a re-capture of one node, or a
+                # same-named node of ANOTHER cluster - the cluster
+                # grouping tells them apart by fingerprint; this flat
+                # map keeps the first archive
+                logger.info(
+                    "two sosreports for hostname %s (%s, %s) - grouped by cluster fingerprint",
+                    hostname,
+                    os.path.basename(sosreports[hostname]),
+                    os.path.basename(item_path),
+                )
+                continue
+            sosreports[hostname] = item_path
 
-        print(f"Found {len(sosreports)} SOSreports")
+        print(f"Found {len(entries)} SOSreports")
 
         # Check for extended SAP HANA HA data and suggest configuration if missing
         if sosreports:
@@ -424,6 +443,44 @@ class SOSReportDiscoveryMixin:
                     logger.debug("systemctl cluster-running probe failed: %s", e)
         # Default: unknown, assume running (to avoid false positives)
         return (True, "cluster status unknown from sosreport")
+
+    @staticmethod
+    def corosync_fingerprints(sosreport_path: str) -> tuple:
+        """(authkey_fp, conf_fp) of an archive - membership evidence.
+
+        Different clusters can share the cluster name AND the hostnames
+        (multi-cluster work instruction 2026-12-17), so the name and the
+        nodelist cannot separate them. Two files can:
+        - etc/corosync/authkey: the shared secret, identical on every
+          member and different between clusters - authoritative. Only a
+          truncated SHA-256 fingerprint is returned; the key itself
+          never leaves this function (it is never stored or printed).
+        - etc/corosync/corosync.conf: pcs distributes it verbatim to all
+          members; normalized (comments and blank lines dropped,
+          whitespace stripped) it also carries the ring addresses that
+          differ between same-named clusters.
+        Either is None when the file is missing, empty or unreadable.
+        """
+        sos_path = Path(sosreport_path)
+        authkey_fp = None
+        conf_fp = None
+        try:
+            key = (sos_path / "etc/corosync/authkey").read_bytes()
+            if key:
+                authkey_fp = hashlib.sha256(key).hexdigest()[:16]
+        except OSError as e:
+            logger.debug("corosync authkey fingerprint unavailable: %s", e)
+        try:
+            text = (sos_path / "etc/corosync/corosync.conf").read_text(
+                encoding="utf-8", errors="replace"
+            )
+            lines = [ln.split("#", 1)[0].strip() for ln in text.splitlines()]
+            normalized = "\n".join(ln for ln in lines if ln)
+            if normalized:
+                conf_fp = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+        except OSError as e:
+            logger.debug("corosync.conf fingerprint unavailable: %s", e)
+        return authkey_fp, conf_fp
 
     def get_cluster_name_from_sosreport(self, sosreport_path: str) -> Optional[str]:
         """Cluster name of a sosreport - see read_cluster_name_from_sosreport."""
@@ -782,6 +839,7 @@ class SOSReportDiscoveryMixin:
         """
         discovered = {}
         cluster_name = None
+        cluster_key = None
 
         # Get cluster nodes from existing node's sosreport
         for hostname, node_info in self.config.nodes.items():
@@ -793,16 +851,24 @@ class SOSReportDiscoveryMixin:
             if not cluster_name:
                 cluster_name = self.get_cluster_name_from_sosreport(sos_path)
                 if cluster_name:
-                    # Add cluster to config
-                    if cluster_name not in self.config.clusters:
-                        self.config.clusters[cluster_name] = {
+                    # Multi-cluster work instruction (2026-12-17): the
+                    # entry is keyed by cluster_id (name + configured
+                    # nodelist), never the bare name
+                    nodelist = self.get_cluster_nodes_from_sosreport(sos_path) or [hostname]
+                    cluster_key = cluster_id_for(cluster_name, nodelist)
+                    if cluster_key not in self.config.clusters:
+                        self.config.clusters[cluster_key] = {
+                            "cluster_name": cluster_name,
+                            "cluster_id": cluster_key,
                             "nodes": [hostname],
                             "discovered_from": f"sosreport:{hostname}",
                         }
                         print(f"  [CLUSTER] Detected cluster name: {cluster_name}")
                     # Add existing node to cluster
-                    if hostname not in self.config.clusters[cluster_name].get("nodes", []):
-                        self.config.clusters[cluster_name].setdefault("nodes", []).append(hostname)
+                    if hostname not in cluster_members(
+                        self.config.clusters[cluster_key].get("nodes")
+                    ):
+                        self.config.clusters[cluster_key].setdefault("nodes", []).append(hostname)
 
             # Get cluster nodes from this sosreport
             cluster_nodes = self.get_cluster_nodes_from_sosreport(sos_path)
@@ -820,9 +886,11 @@ class SOSReportDiscoveryMixin:
                 if cluster_node in available_sosreports:
                     discovered[cluster_node] = available_sosreports[cluster_node]
                     # Add to cluster nodes list
-                    if cluster_name and cluster_name in self.config.clusters:
-                        if cluster_node not in self.config.clusters[cluster_name].get("nodes", []):
-                            self.config.clusters[cluster_name].setdefault("nodes", []).append(
+                    if cluster_key and cluster_key in self.config.clusters:
+                        if cluster_node not in cluster_members(
+                            self.config.clusters[cluster_key].get("nodes")
+                        ):
+                            self.config.clusters[cluster_key].setdefault("nodes", []).append(
                                 cluster_node
                             )
                 else:
@@ -836,11 +904,11 @@ class SOSReportDiscoveryMixin:
                         if sos_hostname.split(".")[0] == node_short:
                             discovered[cluster_node] = sos_path_match
                             # Add to cluster nodes list
-                            if cluster_name and cluster_name in self.config.clusters:
-                                if cluster_node not in self.config.clusters[cluster_name].get(
-                                    "nodes", []
+                            if cluster_key and cluster_key in self.config.clusters:
+                                if cluster_node not in cluster_members(
+                                    self.config.clusters[cluster_key].get("nodes")
                                 ):
-                                    self.config.clusters[cluster_name].setdefault(
+                                    self.config.clusters[cluster_key].setdefault(
                                         "nodes", []
                                     ).append(cluster_node)
                             break
@@ -850,41 +918,107 @@ class SOSReportDiscoveryMixin:
     def discover_sosreports_with_clusters(self) -> Dict[str, Dict[str, Any]]:
         """
         Discover SOSreports and group them by cluster.
-        Returns dict: {cluster_name: {'nodes': {hostname: sosreport_path}}}
+        Returns dict: {cluster_id: {'cluster_name': str, 'cluster_id': str,
+                                    'nodes': {hostname: sosreport_path}}}
+
+        Multi-cluster work instruction (2026-12-17): keyed by the unique
+        cluster_id, never the bare name - two same-named clusters with
+        different members stay separate entries instead of merging.
+
+        Membership evidence, strongest first (multi-cluster work
+        instruction + user notes 2026-12-17 - different clusters can
+        share the cluster name AND the hostnames, so neither separates
+        them on its own):
+        1. corosync authkey fingerprint - identical on every member,
+           different between clusters: decides whenever both sides
+           carry one (equal joins, different splits)
+        2. corosync.conf fingerprint - pcs distributes the file
+           verbatim; decides when no authkey comparison is possible
+        3. name + nodelist - an archive joins a same-named group when
+           the nodelists overlap or its hostname is a listed member;
+           only evidence-free archives group by name alone
+        Grouping runs over every archive DIRECTORY (not the per-hostname
+        map), so same-named nodes of different clusters both survive.
         """
-        clusters = {}  # cluster_name -> {'nodes': {hostname: path}}
-        unassigned = {}  # hostname -> path (for sosreports without cluster info)
+        groups = []  # [{"name", "members": set, "nodes": {host: path}, "akeys", "cfps"}]
+        unassigned = []  # [(hostname, path, authkey_fp)] without cluster info
 
-        # First discover all sosreports
+        # First discover all sosreports (extracts archives, fills the
+        # per-directory entry list)
         sosreports = self.discover_sosreports()
-
         if not sosreports:
-            return clusters
+            return {}
+        entries = getattr(self, "_last_sosreport_entries", None) or list(sosreports.items())
 
         print("\n=== Detecting cluster membership from SOSreports ===")
 
-        for hostname, sos_path in sosreports.items():
+        def _known_members(group):
+            return group["members"] | set(group["nodes"])
+
+        def _compatible(group, hostname, nodelist, akey, cfp):
+            if akey and group["akeys"]:
+                return akey in group["akeys"]
+            if cfp and group["cfps"]:
+                return cfp in group["cfps"]
+            known = _known_members(group)
+            if nodelist:
+                return bool(known & (nodelist | {hostname}))
+            return hostname in known or not group["members"]
+
+        for hostname, sos_path in entries:
             cluster_name = self.get_cluster_name_from_sosreport(sos_path)
+            akey, cfp = self.corosync_fingerprints(sos_path)
 
             if cluster_name:
-                if cluster_name not in clusters:
-                    clusters[cluster_name] = {"nodes": {}}
-                clusters[cluster_name]["nodes"][hostname] = sos_path
+                nodelist = set(self.get_cluster_nodes_from_sosreport(sos_path) or [])
+                group = next(
+                    (
+                        g
+                        for g in groups
+                        if g["name"] == cluster_name
+                        and _compatible(g, hostname, nodelist, akey, cfp)
+                    ),
+                    None,
+                )
+                if group is None:
+                    group = {
+                        "name": cluster_name,
+                        "members": set(),
+                        "nodes": {},
+                        "akeys": set(),
+                        "cfps": set(),
+                    }
+                    groups.append(group)
+                if hostname in group["nodes"] and group["nodes"][hostname] != sos_path:
+                    # same node captured twice in one cluster: keep the
+                    # later archive (sorted names carry the capture date)
+                    logger.info(
+                        "cluster '%s': two sosreports for %s - using %s",
+                        cluster_name,
+                        hostname,
+                        os.path.basename(sos_path),
+                    )
+                group["members"] |= nodelist
+                group["nodes"][hostname] = sos_path
+                if akey:
+                    group["akeys"].add(akey)
+                if cfp:
+                    group["cfps"].add(cfp)
                 print(f"  {hostname}: cluster '{cluster_name}'")
             else:
-                unassigned[hostname] = sos_path
+                unassigned.append((hostname, sos_path, akey))
                 print(f"  {hostname}: (no cluster info)")
 
-        # If there are unassigned nodes, try to match them to existing clusters
-        # by checking if their hostnames appear in any cluster's nodelist
-        if unassigned and clusters:
-            for cluster_name, cluster_info in clusters.items():
-                # Get expected nodes from first sosreport in this cluster
-                # Use CIBParser for accurate node list from cib.xml
-                first_sos_path = list(cluster_info["nodes"].values())[0]
-                expected_nodes = self.get_cluster_nodes_from_sosreport(first_sos_path)
-
-                # Also try to get nodes from cib.xml for more accurate matching
+        # Unassigned archives: an authkey match is decisive; otherwise
+        # the hostname must be a listed member of exactly ONE group
+        # (same hostnames in two clusters stay unknown, never guessed)
+        if unassigned and groups:
+            expected = {}
+            for idx, group in enumerate(groups):
+                nodes = set(group["members"])
+                # Prefer the cib.xml node list of the first archive in
+                # this group (more accurate than corosync.conf)
+                first_sos_path = list(group["nodes"].values())[0]
                 try:
                     from ..lib.cib_parser import CIBParser
 
@@ -892,40 +1026,81 @@ class SOSReportDiscoveryMixin:
                     if parser and parser.is_available():
                         cib_nodes = parser.get_nodes()
                         if cib_nodes.get("success") and cib_nodes.get("nodes"):
-                            expected_nodes = cib_nodes["nodes"]
+                            nodes = set(cib_nodes["nodes"])
                 except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
                     # fall back to the corosync.conf nodes
                     logger.debug("cib.xml node list for cluster matching failed: %s", e)
+                expected[idx] = nodes
 
-                for hostname, sos_path in list(unassigned.items()):
-                    # Check if hostname exactly matches any expected node
-                    if hostname in expected_nodes:
-                        clusters[cluster_name]["nodes"][hostname] = sos_path
-                        del unassigned[hostname]
-                        print(f"  {hostname}: matched to cluster '{cluster_name}' (from nodelist)")
-                        continue
+            still_unassigned = []
+            for hostname, sos_path, akey in unassigned:
+                matches = [g for g in groups if akey and akey in g["akeys"]]
+                how = "authkey"
+                if not matches:
+                    matches = [g for i, g in enumerate(groups) if hostname in expected[i]]
+                    how = "nodelist"
+                if len(matches) == 1:
+                    matches[0]["nodes"][hostname] = sos_path
+                    print(f"  {hostname}: matched to cluster '{matches[0]['name']}' (from {how})")
+                else:
+                    if len(matches) > 1:
+                        logger.warning(
+                            "sosreport %s: hostname %s is listed in %d clusters - left unassigned",
+                            os.path.basename(sos_path),
+                            hostname,
+                            len(matches),
+                        )
+                    still_unassigned.append((hostname, sos_path, akey))
+            unassigned = still_unassigned
 
         # Put remaining unassigned in 'unknown' cluster
         if unassigned:
-            clusters["(unknown)"] = {"nodes": unassigned}
+            groups.append(
+                {
+                    "name": "(unknown)",
+                    "members": {h for h, _p, _k in unassigned},
+                    "nodes": {h: p for h, p, _k in unassigned},
+                    "akeys": set(),
+                    "cfps": set(),
+                }
+            )
 
+        # Re-key by cluster_id (name + configured membership). Two
+        # clusters with the same name AND the same members get the
+        # fingerprint as salt, so their IDs never collide.
+        clusters: Dict[str, Dict[str, Any]] = {}
+        for group in groups:
+            members = sorted(_known_members(group))
+            cluster_id = cluster_id_for(group["name"], members)
+            if cluster_id in clusters:
+                salt = (
+                    (min(group["akeys"]) if group["akeys"] else "")
+                    or (min(group["cfps"]) if group["cfps"] else "")
+                    or str(len(clusters))
+                )
+                cluster_id = cluster_id_for(group["name"], members, salt=salt)
+            clusters[cluster_id] = {
+                "cluster_name": group["name"],
+                "cluster_id": cluster_id,
+                "nodes": group["nodes"],
+            }
         return clusters
 
-    def merge_first_sosreport_cluster_config(self, cluster_name: str, first_sosreport: str):
+    def merge_first_sosreport_cluster_config(self, cluster_key: str, first_sosreport: str):
         """Extract and merge the first sosreport's cluster configuration.
 
-        C23 (review round 2): the merge was guarded by
-        'cluster_name in config.clusters', but 'Analyze all clusters
-        together' and '(unknown)' never registered an entry - the
-        extracted SID/VIP/stonith config was silently discarded. The
-        entry is created when missing; an empty extraction creates
-        nothing.
+        cluster_key is the cluster_id key in config.clusters (the entry
+        must already carry cluster_name/cluster_id - the selection flow
+        registers it before merging). C23 (review round 2): the merge
+        used to be guarded by membership and '(unknown)' selections
+        discarded the extracted SID/VIP/stonith config; the entry is
+        created when missing, an empty extraction creates nothing.
         """
         cluster_config = self.extract_cluster_config_from_cib(first_sosreport)
         if not cluster_config:
             return
         entry = self.config.clusters.setdefault(
-            cluster_name,
+            cluster_key,
             {
                 "nodes": [],
                 "discovered_from": "sosreport",
@@ -949,50 +1124,44 @@ class SOSReportDiscoveryMixin:
         self, clusters: Dict[str, Dict[str, Any]], default_cluster: str = None
     ) -> Optional[str]:
         """
-        Prompt user to select which cluster to analyze when multiple clusters are found.
-        If default_cluster is set, pressing Enter selects that cluster.
-        Returns selected cluster name or None if user cancels.
+        Interactive prompt: which cluster to analyze when several were found.
+
+        Multi-cluster work instruction (2026-12-17): single-cluster by
+        design - there is no 'analyze all' option, and no timeout
+        auto-select (that was a blind fallback). Non-interactive runs
+        must never reach this prompt; callers abort before it (exit 2
+        with the cluster list).
+
+        Returns the selected cluster_id key or None if the user cancels.
         """
         if len(clusters) <= 1:
             return list(clusters.keys())[0] if clusters else None
 
         cluster_list = list(clusters.keys())
         default_idx = None
-        for i, cluster_name in enumerate(cluster_list, 1):
-            nodes = list(clusters[cluster_name]["nodes"].keys())
-            marker = " (default)" if cluster_name == default_cluster else ""
+        for i, cluster_id in enumerate(cluster_list, 1):
+            info = clusters[cluster_id]
+            cluster_name = info.get("cluster_name", cluster_id)
+            nodes = list(info.get("nodes", {}).keys())
+            marker = " (default)" if cluster_id == default_cluster else ""
             print(f"\n  [{i}] Cluster: {cluster_name}{marker}")
+            print(f"      cluster_id: {cluster_id}")
             print(f"      Nodes ({len(nodes)}): {', '.join(sorted(nodes))}")
-            if cluster_name == default_cluster:
+            if cluster_id == default_cluster:
                 default_idx = i
 
-        print("\n  [a] Analyze all clusters together")
-        print("  [q] Quit")
-
-        timeout_seconds = 10
+        print("\n  [q] Quit")
 
         if default_idx:
-            prompt = f"\nSelect cluster to analyze [1-{len(cluster_list)}/a/q] (Enter={default_idx}, auto-select in {timeout_seconds}s): "
+            prompt = f"\nSelect cluster to analyze [1-{len(cluster_list)}, Enter={default_idx}]: "
         else:
-            prompt = f"\nSelect cluster to analyze [1-{len(cluster_list)}/a/q]: "
+            prompt = f"\nSelect cluster to analyze [1-{len(cluster_list)}]: "
 
         while True:
             try:
                 sys.stdout.write(prompt)
                 sys.stdout.flush()
-
-                if default_idx:
-                    # Wait for input with timeout; auto-select default if no response
-                    ready, _wlist, _xlist = select.select([sys.stdin], [], [], timeout_seconds)
-                    if ready:
-                        choice = sys.stdin.readline().strip().lower()
-                    else:
-                        # Timeout reached, auto-select default
-                        selected = cluster_list[default_idx - 1]
-                        print(f"\n\n  Auto-selected (timeout): {selected}")
-                        return selected
-                else:
-                    choice = input().strip().lower()
+                choice = input().strip().lower()
             except (EOFError, KeyboardInterrupt):
                 return None
 
@@ -1002,8 +1171,6 @@ class SOSReportDiscoveryMixin:
                 return selected
             if choice == "q":
                 return None
-            if choice == "a":
-                return "__all__"  # Special value to indicate all clusters
             if choice.isdigit():
                 idx = int(choice)
                 if 1 <= idx <= len(cluster_list):
@@ -1011,4 +1178,4 @@ class SOSReportDiscoveryMixin:
                     print(f"\n  Selected: {selected}")
                     return selected
 
-            print(f"  Invalid choice. Enter 1-{len(cluster_list)}, 'a' for all, or 'q' to quit.")
+            print(f"  Invalid choice. Enter 1-{len(cluster_list)} or 'q' to quit.")

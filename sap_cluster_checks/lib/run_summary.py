@@ -179,13 +179,14 @@ def _print_run_banner(check) -> None:
     # Show cluster and nodes info
     if check.access_config:
         nodes = list(check.access_config.nodes.keys())
-        # Find cluster name from config
+        # Find cluster name from config (display name, never the
+        # cluster_id key - multi-cluster work instruction 2026-12-17)
         cluster_name = None
-        for cname, cinfo in check.access_config.clusters.items():
+        for ckey, cinfo in check.access_config.clusters.items():
             if set(cinfo.get("nodes", [])) == set(nodes) or any(
                 n in nodes for n in cinfo.get("nodes", [])
             ):
-                cluster_name = cname
+                cluster_name = cinfo.get("cluster_name", ckey)
                 break
 
         if cluster_name:

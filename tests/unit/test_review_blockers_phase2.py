@@ -322,47 +322,44 @@ class TestM1OneTruth:
 
 
 class TestOpenQuestion1MultiClusterAttribution:
-    def test_live_hardware_lands_under_each_owning_cluster(self, tmp_path, monkeypatch):
-        """Open question 1 of the review: in --all mode the live hardware
-        of every node used to land under the FIRST cluster's entry."""
+    def test_live_hardware_lands_under_the_analyzed_cluster(self, tmp_path, monkeypatch, capsys):
+        """Open question 1 of the review, re-anchored on the multi-cluster
+        work instruction (2026-12-17): a run analyzes exactly ONE
+        cluster, and the live hardware of ITS members lands under its
+        own cluster entry (keyed by cluster_id). The old failure mode -
+        'analyze all' dumping every node's hardware under the FIRST
+        cluster - can no longer occur: the mode is gone."""
         import sap_cluster_checks.executor as ex
+        import sap_cluster_checks.lib.node_hardware as nh
         from sap_cluster_checks.access import discover_access as da
 
-        disc = da.AccessDiscovery(config_dir=str(tmp_path), sosreport_dir=str(tmp_path))
-        # two clusters, node data with preferred_method ssh so the live
-        # block runs
-        disc.config = da.AccessConfig.__new__(da.AccessConfig)
-        disc.config.clusters = {
-            "cluA": {"nodes": ["na1", "na2"]},
-            "cluB": {"nodes": ["nb1"]},
-        }
-        disc.config.nodes = {
-            "na1": {"preferred_method": "ssh", "ssh_user": "root"},
-            "na2": {"preferred_method": "ssh", "ssh_user": "root"},
-            "nb1": {"preferred_method": "ssh", "ssh_user": "root"},
-        }
+        sos = tmp_path / "sos"
+        conf = (
+            "totem {\n cluster_name: cluA\n}\nnodelist {\n"
+            "  node {\n    ring0_addr: 10.0.0.1\n    name: na1\n  }\n"
+            "  node {\n    ring0_addr: 10.0.0.2\n    name: na2\n  }\n}\n"
+        )
+        for node in ("na1", "na2"):
+            d = sos / f"sosreport-{node}-1"
+            (d / "etc" / "corosync").mkdir(parents=True)
+            (d / "etc" / "hostname").write_text(node + "\n")
+            (d / "etc" / "corosync" / "corosync.conf").write_text(conf)
 
-        def fake_run_ssh(host, cmd, user=None, **kw):
-            return True, f"hw-of-{host}"
-
-        monkeypatch.setattr(ex, "run_ssh", fake_run_ssh)
-        import sap_cluster_checks.lib.node_hardware as nh
-
-        monkeypatch.setattr(nh, "collect_via_ssh", lambda run: {"model": run("x")[:64]})
+        disc = da.AccessDiscovery(config_dir=str(tmp_path / "cfg"), sosreport_dir=str(sos))
+        monkeypatch.setattr(disc, "check_ssh_access", lambda host, user=None: (True, "root"))
+        monkeypatch.setattr(disc, "get_machine_id", lambda host, user=None: None)
+        monkeypatch.setattr(disc, "get_local_hostname", lambda: "workstation")
+        monkeypatch.setattr(ex, "run_ssh", lambda host, cmd, **kw: (True, f"hw-{host}"))
+        monkeypatch.setattr(nh, "collect_via_ssh", lambda run: {"model": "x"})
         monkeypatch.setattr(disc, "save_config", lambda: None)
         monkeypatch.setattr(disc, "_print_summary", lambda: None)
 
-        disc.force_offline = False
-        # replay the --all live-hardware block via the real code path:
-        # call discover_all? Too heavy - exercise the block directly by
-        # sourcing it: the block lives in discover_all; simplest is the
-        # behavior test below on the config dict after running the block.
-        # Instead: run the real code through discover_all's sosreport
-        # branch is heavy; assert the block's semantics by executing the
-        # same statements through the function that owns them.
-        import inspect
+        config = disc.discover_all()
 
-        # M2: the block moved verbatim into _discover_sosreport_mode
-        src = inspect.getsource(da.AccessDiscovery._discover_sosreport_mode)
-        assert "for cname, cinfo in self.config.clusters.items()" in src
-        assert 'self.config.clusters[cluster_name]["node_hardware"] = live_hw' not in src
+        assert len(config.clusters) == 1, "single cluster by design"
+        entry = next(iter(config.clusters.values()))
+        assert entry["cluster_name"] == "cluA"
+        assert entry["cluster_id"] in config.clusters
+        assert set(entry["node_hardware"]) == {"na1", "na2"}, (
+            "the analyzed cluster's members carry their live hardware"
+        )

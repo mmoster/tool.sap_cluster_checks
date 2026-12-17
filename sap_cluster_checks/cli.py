@@ -55,6 +55,7 @@ import yaml
 
 from .access.discover_access import AccessDiscovery
 from .access.config_display import show_config, delete_config, export_ansible_vars
+from .access.models import resolve_cluster_key
 from .access.sosreport_ops import fetch_sosreports, create_and_fetch_sosreports
 from .rules.dispatch import CheckDispatch
 from .rules.handlers.detection import cluster_type_from_clone_max
@@ -298,24 +299,31 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
             cluster_name = "unknown"
             if self.access_config and hasattr(self.access_config, "clusters"):
                 # Find cluster name from nodes
-                for cname, cinfo in self.access_config.clusters.items():
+                for ckey, cinfo in self.access_config.clusters.items():
                     nodes = cinfo.get("nodes", [])
                     if any(n in (self.access_config.nodes or {}) for n in nodes):
-                        cluster_name = cname
+                        cluster_name = cinfo.get("cluster_name", ckey)
                         break
                 # Fallback: use most recently discovered cluster
                 if cluster_name == "unknown":
                     latest = None
-                    for cname, cinfo in self.access_config.clusters.items():
+                    for ckey, cinfo in self.access_config.clusters.items():
                         discovered_at = cinfo.get("discovered_at", "")
                         if latest is None or discovered_at > latest:
                             latest = discovered_at
-                            cluster_name = cname
+                            cluster_name = cinfo.get("cluster_name", ckey)
 
-        # Get cluster configuration from access_config
+        # Get cluster configuration from access_config. -C accepts the
+        # cluster_id or the cluster_name (multi-cluster work instruction
+        # 2026-12-17); resolve to the entry key, then read the display
+        # name from the entry.
         cluster_config = {}
         if self.access_config and hasattr(self.access_config, "clusters"):
-            cluster_config = self.access_config.clusters.get(cluster_name, {})
+            cluster_key = resolve_cluster_key(self.access_config.clusters, cluster_name)
+            if cluster_key and cluster_key != "ambiguous":
+                entry = self.access_config.clusters[cluster_key]
+                cluster_name = entry.get("cluster_name", cluster_key)
+                cluster_config = dict(entry)
 
         # Extract detailed config from pcs config output
         # This fills in SAP HANA parameters, VIPs, STONITH, etc.
@@ -782,7 +790,10 @@ Examples:
     )
     parser.add_argument("--group", "-g", help="Only check hosts from this Ansible inventory group")
     parser.add_argument(
-        "--cluster", "-C", help="Use saved cluster by name (from previous discovery)"
+        "--cluster",
+        "-C",
+        help="Cluster to analyze: the unique cluster_id, or the cluster_name "
+        "when unique (from previous discovery or a -s directory with several clusters)",
     )
     parser.add_argument(
         "--config-dir",
@@ -1568,7 +1579,11 @@ def main():
         strict_mode=args.strict,
         generate_pdf=generate_pdf,
         force_offline=args.offline,
-        noninteractive=args.cron,  # F2 (external audit): no prompt may block --cron
+        # F2 (external audit): no prompt may block --cron. The
+        # multi-cluster instruction (2026-12-17) extends this: any
+        # non-TTY run (CI/CD) is non-interactive - several clusters
+        # without -C abort with exit 2 instead of a prompt.
+        noninteractive=args.cron or not sys.stdin.isatty(),
     )
 
     # Temp-file cleanup (E4): write_temp_hosts_file registers every temp
