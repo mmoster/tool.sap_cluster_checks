@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- S-1: `INSTALL_STEP_KEYS` exists once (install_checks); run_summary's
+  hand copy is gone.
+- S-3: the hadr_provider tests import via
+  `sap_cluster_checks.lib.hadr_provider`; the `sap_cluster_checks/lib`
+  entry left pyproject's pythonpath (no second top-level name, no
+  double enum identities).
+- S-10 debris: run_summary's leftover `if True:` and the unreachable
+  `if not needs_install`; next_steps' duplicated line; cib_parser's
+  double `mm_constraints`; ssh_discovery's orphaned comments moved to
+  their constant; sosreport_ops' hand-rolled SSH probe closure (use
+  `_probe_ssh`) and the second sudo spelling; install_guide's dead
+  else branches; cli's always-empty `missing_recommended`; step_report
+  uses `menu.pdf_filename` (the PDF naming scheme has one definition).
+- C13: several fence devices no longer overwrite each other's stonith
+  fields - every device is kept under `stonith.devices`, the first
+  owns the flat keys.
+- C27: the PDF page header shows the ANALYSIS date (same derivation as
+  the body's "Analysis Date" row, compact format for the narrow
+  header cell) - a re-rendered PDF no longer claims a new date.
 - N8 (follow-up review): `--report` and the standalone
   `python -m sap_cluster_checks.report_generator` default their output
   to the input YAML's directory (the results directory) with the

@@ -75,4 +75,4 @@ target-version = "py39"
 select = ["E4", "E7", "E9", "F", "W"]
 
 [tool.pytest.ini_options]
-pythonpath = [".", "sap_cluster_checks/lib", "tests/unit"]
+pythonpath = [".", "tests/unit"]

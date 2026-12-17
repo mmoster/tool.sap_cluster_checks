@@ -109,8 +109,6 @@ def print_next_steps(check, results: dict, skip_steps: list = None):
     # Get results from rules engine if available
     all_results = check.check_results
 
-    all_results = check.check_results
-
     state = classify_run_state(check, all_results) if all_results else {}
     critical = state.get("critical", [])
     warnings = state.get("warnings", [])

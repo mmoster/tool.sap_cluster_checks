@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from hadr_provider.models import ArchType, Topology
-from hadr_provider.config_matrix import get_expected_config
-from hadr_provider.collector import parse_collected_output
-from hadr_provider.validator import HadrValidator
+from sap_cluster_checks.lib.hadr_provider.models import ArchType, Topology
+from sap_cluster_checks.lib.hadr_provider.config_matrix import get_expected_config
+from sap_cluster_checks.lib.hadr_provider.collector import parse_collected_output
+from sap_cluster_checks.lib.hadr_provider.validator import HadrValidator
 
 
 FIXTURES = Path(__file__).parent / "fixtures"

@@ -426,3 +426,41 @@ class TestR6ImplausibleCloneMax:
         assert hana["sid"] == "HA1", "the extraction survives"
         assert "clone_max" not in hana or hana["clone_max"] != "two"
         assert "implausible" in caplog.text and "clone-max" in caplog.text
+
+
+class TestC13MultipleStonithDevices:
+    MULTI_STONITH = """Cluster Name: clu
+Resources:
+  Resource: fence_ipmi_a (class=stonith type=fence_ipmilan)
+    Attributes: a
+      ip=10.0.0.1
+      username=admin
+      pcmk_host_map=node1:10.0.1.1;node2:10.0.1.2
+  Resource: fence_ipmi_b (class=stonith type=fence_ipmilan)
+    Attributes: b
+      ip=10.0.0.2
+      username=other
+      pcmk_host_map=node3:10.0.2.3
+"""
+
+    def test_every_device_is_kept_and_the_first_owns_the_flat_fields(self):
+        """C13 (follow-up review): with several fence devices the flat
+        stonith keys silently took the LAST device's value. All devices
+        are stored; the first owns the flat keys (F8 first-wins rule)."""
+        config = _extract(self.MULTI_STONITH)
+        stonith = config["stonith"]
+        assert stonith["device"] == "fence_ipmi_a", "the first device owns the flat key"
+        assert stonith["type"] == "fence_ipmilan"
+        assert stonith["ip"] == "10.0.0.1"
+        assert stonith["pcmk_host_map"] == "node1:10.0.1.1;node2:10.0.1.2"
+        assert stonith["host_map"] == {"node1": "10.0.1.1", "node2": "10.0.1.2"}
+        devices = stonith["devices"]
+        assert [d["name"] for d in devices] == ["fence_ipmi_a", "fence_ipmi_b"]
+        assert devices[1]["attributes"]["ip"] == "10.0.0.2"
+        assert devices[1]["host_map"] == {"node3": "10.0.2.3"}, "second device keeps its own map"
+
+    def test_single_device_unchanged(self):
+        single = self.MULTI_STONITH.split("  Resource: fence_ipmi_b")[0] + "\n"
+        config = _extract(single)
+        assert config["stonith"]["device"] == "fence_ipmi_a"
+        assert len(config["stonith"]["devices"]) == 1

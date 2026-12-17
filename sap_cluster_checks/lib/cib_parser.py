@@ -456,7 +456,6 @@ class CIBParser:
         it is the remaining M1.3 follow-up."""
         sections = {"location": [], "colocation": [], "order": []}
         resource_discovery = []
-        mm_constraints = {}
         current_section = None
         previous_line = ""
 

@@ -13,7 +13,12 @@ import re
 from ..access.config_display import delete_config, show_config
 from ..access.discover_access import AccessDiscovery
 from ..rules.engine import CheckStatus, Severity
-from .install_checks import evaluate_install_steps
+
+# S-1 (re-review 2026-12-17): INSTALL_STEP_KEYS used to be a hand copy
+# of install_checks' table here - "complete" was measured against the
+# copy, ready to drift. The original is the only definition; imported
+# for the existing `from .run_summary import INSTALL_STEP_KEYS` callers.
+from .install_checks import INSTALL_STEP_KEYS, evaluate_install_steps  # noqa: F401
 from .utils import prompt_choice
 
 logger = logging.getLogger(__name__)
@@ -27,17 +32,6 @@ ESSENTIAL_COMMANDS = ["pacemaker", "corosync", "pcs", "crm_mon"]
 # loops on it instead of recursing (five-pillar M2 nit: run_all_checks ->
 # finish_run -> run_all_checks burned a stack frame per monitor rerun).
 RERUN = object()
-
-
-INSTALL_STEP_KEYS = [
-    ("subscription", "subscription_registered"),
-    ("repos", "repos_enabled"),
-    ("packages", "packages_installed"),
-    ("pcsd", "pcsd_running"),
-    ("cluster", "cluster_configured"),
-    ("stonith", "stonith_configured"),
-    ("hana_resources", "hana_resources"),
-]
 
 
 def results_count_line(check_results: list) -> str:
@@ -294,80 +288,78 @@ def _install_prompt_loop(check):
 
     Returns exit code 2 - or RERUN, which run_all_checks loops on.
     Verbatim from finish_run."""
-    # needs_install was checked by the caller
-    if True:
-        print("\n" + "=" * 63)
-        print(" [ACTION REQUIRED] Cluster packages not installed.")
-        print("=" * 63)
+    # needs_install was checked by the caller (S-10: this block sat
+    # behind a leftover `if True:` from a removed guard)
+    print("\n" + "=" * 63)
+    print(" [ACTION REQUIRED] Cluster packages not installed.")
+    print("=" * 63)
 
-        # Show first suggested commands
-        print("\n  Quick start (run on cluster nodes):")
-        print(
-            "    dnf install -y pacemaker pcs sap-hana-ha  # or resource-agents-sap-hana-scaleout"
-        )
-        print("    systemctl enable --now pcsd")
-        print("    ... (more steps required)")
-        print("\n  For full guide: ./sap_cluster_checks.py -i")
+    # Show first suggested commands
+    print("\n  Quick start (run on cluster nodes):")
+    print("    dnf install -y pacemaker pcs sap-hana-ha  # or resource-agents-sap-hana-scaleout")
+    print("    systemctl enable --now pcsd")
+    print("    ... (more steps required)")
+    print("\n  For full guide: ./sap_cluster_checks.py -i")
 
-        if getattr(check, "noninteractive", False):
-            # F2 (external audit 2026-12-16): --cron must never reach an
-            # interactive prompt. The CLI cron guard only protects the
-            # interactive STARTUP path; this end-of-run prompt used to
-            # block on stdin (hung systemd units, prompt garbage in
-            # cron mail). The "installation needed" exit contract is 2.
-            print("\n  Non-interactive mode: rerun without --cron for the installation guide.")
-            return 2
+    if getattr(check, "noninteractive", False):
+        # F2 (external audit 2026-12-16): --cron must never reach an
+        # interactive prompt. The CLI cron guard only protects the
+        # interactive STARTUP path; this end-of-run prompt used to
+        # block on stdin (hung systemd units, prompt garbage in
+        # cron mail). The "installation needed" exit contract is 2.
+        print("\n  Non-interactive mode: rerun without --cron for the installation guide.")
+        return 2
 
-        print("\nOptions:")
-        print("  [Enter]  Rerun health check (monitor installation progress)")
+    print("\nOptions:")
+    print("  [Enter]  Rerun health check (monitor installation progress)")
+    print("  [i]      Show installation guide")
+    print("  [d]      Delete report files")
+    print("  [q]      Quit")
+
+    response = prompt_choice("\nYour choice: ", cancel_note="")
+    if response is None:
+        response = "q"
+    else:
+        response = response.lower()
+
+    while True:
+        if response == "":
+            # Rerun health check: run_all_checks loops on RERUN (this
+            # used to recurse; see RERUN above)
+            print("\n" + "=" * 63)
+            print(" Rerunning health check...")
+            print("=" * 63)
+            return RERUN
+        if response == "i":
+            print()
+            check.print_dynamic_install_guide()
+        elif response == "d":
+            delete_config(check.config_dir / AccessDiscovery.CONFIG_FILE)
+            print("  Restarting health check...\n")
+            # Single restart helper: temp-file cleanup (execv
+            # bypasses atexit, E4) and correct -m re-entry (E8)
+            from .utils import restart_process_without_flags
+
+            restart_process_without_flags()
+        elif response == "q":
+            break
+        else:
+            print("Invalid option.")
+
+        # Show options again
+        print("\n" + "-" * 63)
+        print("Options:")
+        print("  [Enter]  Rerun health check")
         print("  [i]      Show installation guide")
         print("  [d]      Delete report files")
         print("  [q]      Quit")
 
         response = prompt_choice("\nYour choice: ", cancel_note="")
         if response is None:
-            response = "q"
-        else:
-            response = response.lower()
+            break
+        response = response.lower()
 
-        while True:
-            if response == "":
-                # Rerun health check: run_all_checks loops on RERUN (this
-                # used to recurse; see RERUN above)
-                print("\n" + "=" * 63)
-                print(" Rerunning health check...")
-                print("=" * 63)
-                return RERUN
-            if response == "i":
-                print()
-                check.print_dynamic_install_guide()
-            elif response == "d":
-                delete_config(check.config_dir / AccessDiscovery.CONFIG_FILE)
-                print("  Restarting health check...\n")
-                # Single restart helper: temp-file cleanup (execv
-                # bypasses atexit, E4) and correct -m re-entry (E8)
-                from .utils import restart_process_without_flags
-
-                restart_process_without_flags()
-            elif response == "q":
-                break
-            else:
-                print("Invalid option.")
-
-            # Show options again
-            print("\n" + "-" * 63)
-            print("Options:")
-            print("  [Enter]  Rerun health check")
-            print("  [i]      Show installation guide")
-            print("  [d]      Delete report files")
-            print("  [q]      Quit")
-
-            response = prompt_choice("\nYour choice: ", cancel_note="")
-            if response is None:
-                break
-            response = response.lower()
-
-        return 2
+    return 2
 
 
 def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
@@ -599,10 +591,11 @@ def finish_run(check, results: dict, failed_steps: list, skip_steps: list):
     missing_steps = []
     unknown_steps = 0
     install_status = {}
-    if not needs_install:
-        install_complete, steps_done, missing_steps, unknown_steps, install_status = (
-            final_install_status(check)
-        )
+    # S-10: `if not needs_install` was unreachable - needs_install
+    # returned at the _install_prompt_loop above
+    install_complete, steps_done, missing_steps, unknown_steps, install_status = (
+        final_install_status(check)
+    )
 
     # Determine overall status
     if failed_steps or has_failures or has_warning_findings:

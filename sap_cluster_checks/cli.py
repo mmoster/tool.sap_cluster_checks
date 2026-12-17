@@ -1633,27 +1633,24 @@ def main():
             pdf_packages = {
                 "fpdf2": "fpdf",  # PDF generation library (import name differs)
             }
+            # M2 (five-pillar review): the 'recommended' probe listed
+            # PyYAML (a hard dependency, imported at module level -
+            # cannot fail) and paramiko (never imported by the tool).
+            # Only fpdf2 is genuinely optional-and-required-for-PDF, so
+            # the always-empty missing_recommended branch is gone (S-10).
             missing_required = []
-            missing_recommended = []
             for pkg_name, import_name in pdf_packages.items():
                 try:
                     __import__(import_name)
                 except ImportError:
                     missing_required.append(pkg_name)
-            # M2 (five-pillar review): the 'recommended' probe listed
-            # PyYAML (a hard dependency, imported at module level -
-            # cannot fail) and paramiko (never imported by the tool).
-            # Only fpdf2 is genuinely optional-and-required-for-PDF.
 
             print("\n  [INFO] PDF report cannot be created - missing packages")
             print("  " + "-" * 50)
             if missing_required:
                 print(f"    Required (for PDF):   {', '.join(missing_required)}")
-            if missing_recommended:
-                print(f"    Recommended:          {', '.join(missing_recommended)}")
-            install_all = missing_required + missing_recommended
-            if install_all:
-                print(f"\n    Install with: pip install {' '.join(install_all)}")
+            if missing_required:
+                print(f"\n    Install with: pip install {' '.join(missing_required)}")
             print("  " + "-" * 50)
             generate_pdf = False
 

@@ -2,7 +2,10 @@
 
 from pathlib import Path
 
-from hadr_provider.collector import parse_collected_output, _parse_ini_sections
+from sap_cluster_checks.lib.hadr_provider.collector import (
+    parse_collected_output,
+    _parse_ini_sections,
+)
 
 
 FIXTURES = Path(__file__).parent / "fixtures"

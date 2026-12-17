@@ -22,12 +22,6 @@ from .. import executor
 logger = logging.getLogger(__name__)
 
 
-# Node names from 'pcs status nodes': only the words after a status
-# label. Splitting every line into words let 'Standby with resource(s)
-# running:' contribute the phantom node 'with' (valid hostname shape)
-# whenever crm_node -l failed and this fallback ran.
-# B1: messages starting like this mean "could not determine" (probe or
-# transport failure) - callers must not report the cluster as stopped
 def _filter_plausible_hostnames(lines, source: str) -> list:
     """S4 (review round 2): discovery output is remote-controlled - only
     plausible hostnames enter the cluster node list or the saved config.
@@ -75,7 +69,13 @@ def parse_systemctl_is_active(output: str):
     return lines[0] == "active", lines[1] == "active"
 
 
+# S-10: this comment was orphaned above _filter_plausible_hostnames;
+# it describes the filter, its home is the constant
 PCS_STATUS_NODES_FILTER = (
+    # only the words after a status label. Splitting every line into
+    # words let 'Standby with resource(s) running:' contribute the
+    # phantom node 'with' (valid hostname shape) whenever crm_node -l
+    # failed and this fallback ran.
     "sed -nE 's/^[[:space:]]*(Online|Standby|Standby with resource\\(s\\) running|"
     "Maintenance|Offline):[[:space:]]*//p' | tr ' ' '\\n' | grep -v '^$'"
 )

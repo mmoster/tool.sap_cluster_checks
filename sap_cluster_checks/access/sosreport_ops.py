@@ -424,7 +424,7 @@ def remove_sos_sap_extensions(hostname: str, ssh_user: str = "root") -> tuple:
     Returns:
         (success: bool, message: str)
     """
-    sudo_prefix = "" if ssh_user == "root" else "sudo "
+    sudo_prefix = "sudo " if ssh_user != "root" else ""
 
     cleanup_script = f"""
 # Remove the extras.d file
@@ -879,15 +879,11 @@ def fetch_sosreports(  # pylint: disable=unknown-option-value,too-many-positiona
                 reachable = []
                 unreachable = []
 
+                # S-10: the hand-rolled probe closure duplicated
+                # _probe_ssh (F20 debris) - one helper now
                 def check_ssh(hostname):
-                    try:
-                        success, output = executor.run_ssh(
-                            hostname, "echo ok", user=ssh_user, timeout=15
-                        )
-                        return (hostname, success and "ok" in output)
-                    except Exception as e:  # noqa: BLE001 - E1-Rest: visible below
-                        logger.debug("ssh probe to %s raised: %s", hostname, e)
-                        return (hostname, False)
+                    success, output = _probe_ssh(hostname, "echo ok", ssh_user)
+                    return (hostname, success and "ok" in output)
 
                 with ThreadPoolExecutor(max_workers=min(len(discovery["nodes"]), 5)) as pool:
                     futures = {pool.submit(check_ssh, n): n for n in discovery["nodes"]}

@@ -346,14 +346,15 @@ class InstallGuideMixin:
             print("    ./sap_cluster_checks.py")
             return
 
-        # Determine the immediate next step
-        next_step = steps_needed[0] if steps_needed else None
+        # S-10: steps_needed is non-empty here (the empty case
+        # returned above) - the dead else branches are gone
+        next_step = steps_needed[0]
 
         # Print summary and next step with prominent separator
         print("\n")
         print("=" * 63)
         print("=" * 63)
-        print(f" NEXT STEP: {next_step.upper().replace('_', ' ') if next_step else 'DONE'}")
+        print(f" NEXT STEP: {next_step.upper().replace('_', ' ')}")
         print("=" * 63)
         print("=" * 63)
 

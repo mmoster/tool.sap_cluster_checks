@@ -95,7 +95,19 @@ def generate_health_check_report(  # pylint: disable=redefined-outer-name
     cluster_name = cluster_info.get("cluster_name", "Unknown Cluster")
     nodes = cluster_info.get("nodes", [])
 
-    pdf = HealthCheckPDF(cluster_name=cluster_name)
+    # C27 (follow-up review): the page header used to show the RENDER
+    # date; the body's "Analysis Date" row shows the analysis date. The
+    # header uses the same derivation now (compact format for the
+    # width-constrained header cell) - a re-render keeps the analysis
+    # date on every page.
+    from .report.sections import analysis_date_label
+
+    pdf = HealthCheckPDF(
+        cluster_name=cluster_name,
+        report_date=analysis_date_label(
+            cluster_info, now=lambda: datetime.now(), fmt="%Y-%m-%d %H:%M"
+        ),
+    )
     pdf.alias_nb_pages()
     pdf.add_page()
 

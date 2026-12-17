@@ -77,7 +77,7 @@ def is_valid_ip(value: str) -> bool:
         return False
 
 
-def analysis_date_label(cluster_info: dict, now=None) -> str:
+def analysis_date_label(cluster_info: dict, now=None, fmt: str = "%d %B %Y, %H:%M") -> str:
     """The report's date row: the ANALYSIS timestamp, not the render date.
 
     (review round 2, C27): re-rendering a saved analysis YAML (the
@@ -87,6 +87,8 @@ def analysis_date_label(cluster_info: dict, now=None) -> str:
     timestamp travels in cluster_info['timestamp'] (written once at
     analysis time); legacy YAMLs without it fall back to now, and a
     garbage timestamp falls back instead of crashing the render.
+    fmt allows the width-constrained page header to use the compact
+    form (C27 follow-up: the header showed the RENDER date).
     """
     from datetime import datetime as _dt
 
@@ -94,10 +96,10 @@ def analysis_date_label(cluster_info: dict, now=None) -> str:
     raw = cluster_info.get("timestamp")
     if raw:
         try:
-            return _dt.fromisoformat(str(raw)).strftime("%d %B %Y, %H:%M")
+            return _dt.fromisoformat(str(raw)).strftime(fmt)
         except (ValueError, TypeError):
             pass
-    return now().strftime("%d %B %Y, %H:%M")
+    return now().strftime(fmt)
 
 
 def install_completion(install_status: dict) -> tuple:

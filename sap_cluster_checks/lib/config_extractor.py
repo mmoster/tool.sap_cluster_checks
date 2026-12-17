@@ -571,6 +571,11 @@ class ConfigExtractor:
 
         in_stonith = False
         current_device = None
+        # C13 (follow-up review 2026-12-17): with several fence devices
+        # every flat key took the LAST device's value. Every device is
+        # kept now; the FIRST owns the flat keys (the same first-wins
+        # rule as the multi-SID sap_hana flat fields, F8).
+        self.config["stonith"].setdefault("devices", [])
 
         for line in lines:
             stripped = line.strip()
@@ -584,8 +589,9 @@ class ConfigExtractor:
                         "type": match.group(2),
                         "attributes": {},
                     }
-                    self.config["stonith"]["device"] = match.group(1)
-                    self.config["stonith"]["type"] = match.group(2)
+                    self.config["stonith"]["devices"].append(current_device)
+                    self.config["stonith"].setdefault("device", match.group(1))
+                    self.config["stonith"].setdefault("type", match.group(2))
                     in_stonith = True
                 continue
 
@@ -606,18 +612,21 @@ class ConfigExtractor:
                     value = match.group(2).strip()
                     current_device["attributes"][key] = value
 
-                    # Extract key STONITH attributes
+                    # Extract key STONITH attributes (first device owns
+                    # the flat keys - C13)
                     if key == "pcmk_host_map":
-                        self.config["stonith"]["pcmk_host_map"] = value
+                        current_device["pcmk_host_map"] = value
                         # Parse host map into structured format
                         host_map = {}
                         for mapping in value.split(";"):
                             if ":" in mapping:
                                 node, target = mapping.split(":", 1)
                                 host_map[node.strip()] = target.strip()
-                        self.config["stonith"]["host_map"] = host_map
+                        current_device["host_map"] = host_map
+                        self.config["stonith"].setdefault("pcmk_host_map", value)
+                        self.config["stonith"].setdefault("host_map", host_map)
                     elif key in ("ip", "username", "ssl", "ssl_insecure", "power_wait"):
-                        self.config["stonith"][key] = value
+                        self.config["stonith"].setdefault(key, value)
 
     def _parse_constraints(self):
         """Extract location, colocation, and order constraints."""

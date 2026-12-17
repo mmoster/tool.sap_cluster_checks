@@ -167,14 +167,13 @@ def step_generate_report(check) -> bool:
         try:
             from ..report_generator import generate_report_from_yaml
 
-            # PDF filename format:
-            # YYYYMMDD_health_check_report_clustername_HHMM_hc_id.pdf
-            # Same run timestamp as the data and the YAML filename (C32)
-            pdf_timestamp = run_dt.strftime("%Y%m%d")
-            pdf_time = run_dt.strftime("%H%M")
-            pdf_file = (
-                check.config_dir
-                / f"{pdf_timestamp}_health_check_report_{cluster_name_safe}_{pdf_time}{file_suffix}.pdf"
+            # Same run timestamp as the data and the YAML filename
+            # (C32). S-10: the name came from a hand-kept copy of the
+            # naming scheme - menu.pdf_filename is THE definition now
+            from .menu import pdf_filename
+
+            pdf_file = check.config_dir / pdf_filename(
+                file_name, now=run_dt, cluster_id=file_cluster_id
             )
 
             # Use spinner for PDF generation (can take a while in verbose mode)

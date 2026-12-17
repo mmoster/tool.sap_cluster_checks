@@ -1,8 +1,8 @@
 """Tests for the configuration matrix."""
 
 import pytest
-from hadr_provider.models import ArchType, Topology
-from hadr_provider.config_matrix import (
+from sap_cluster_checks.lib.hadr_provider.models import ArchType, Topology
+from sap_cluster_checks.lib.hadr_provider.config_matrix import (
     get_expected_config,
     detect_arch_type,
     validate_rhel_arch_compatibility,

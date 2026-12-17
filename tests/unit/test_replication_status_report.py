@@ -9,6 +9,10 @@
   lack the HANA data) - never hidden, never guessed.
 """
 
+import shutil
+import subprocess
+
+import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -209,3 +213,60 @@ class TestPdfSection:
         out = _drawn(pdf)
         assert "Replication Mode" in out and "Operation Mode" in out
         assert "sync" in out and "logreplay" in out
+
+
+class TestC27PageHeaderAnalysisDate:
+    def test_header_shows_the_analysis_date(self):
+        """C27 (follow-up review): the page header showed the RENDER
+        date while the body showed the analysis date - a re-rendered
+        PDF contradicted itself. The header uses the same derivation
+        (compact format for its narrow cell)."""
+        from sap_cluster_checks.report.sections import analysis_date_label
+
+        info = {"timestamp": "2026-10-05T14:30:00"}
+        assert analysis_date_label(info, fmt="%Y-%m-%d %H:%M") == "2026-10-05 14:30", (
+            "the header date is the ANALYSIS date, not now()"
+        )
+
+    def test_header_falls_back_on_garbage_timestamp(self):
+        from datetime import datetime
+
+        from sap_cluster_checks.report.sections import analysis_date_label
+
+        label = analysis_date_label(
+            {"timestamp": "not-a-date"},
+            now=lambda: datetime(2026, 12, 17, 12, 0),
+            fmt="%Y-%m-%d %H:%M",
+        )
+        assert label == "2026-12-17 12:00", "a garbage timestamp falls back to now"
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="poppler pdftotext not installed")
+class TestC27PdfHeaderEndToEnd:
+    def test_rendered_pdf_header_carries_the_analysis_date(self, tmp_path):
+        """C27 end to end, through the single PDF path: render a saved
+        analysis YAML whose timestamp is months old and read the PDF
+        text back - the page header must carry the ANALYSIS date, not
+        the render date."""
+        pytest.importorskip("fpdf")
+        from sap_cluster_checks.report_generator import generate_report_from_yaml
+
+        yaml_file = tmp_path / "20261005_143000_old_cluster_hc_deadbeef.yaml"
+        yaml_file.write_text(
+            "version: '2.0'\n"
+            "timestamp: '2026-10-05T14:30:00'\n"
+            "cluster_name: old_cluster\n"
+            "cluster_id: old_cluster-deadbeef\n"
+            "nodes: [n1]\n"
+            "results: []\n"
+            "summary: {total: 0, passed: 0, failed: 0, skipped: 0, errors: 0,"
+            " critical_count: 0, warning_count: 0}\n"
+        )
+        out = generate_report_from_yaml(str(yaml_file))
+        text = subprocess.run(
+            ["pdftotext", "-layout", out, "-"], capture_output=True, text=True, check=True
+        ).stdout
+        assert "2026-10-05 14:30" in text, (
+            "the page header must show the analysis date (compact format)"
+        )
+        assert "old_cluster" in text
