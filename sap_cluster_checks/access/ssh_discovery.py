@@ -328,6 +328,86 @@ class SSHDiscoveryMixin:
         # Updates required to support SLES/crmsh resource detection by agent type.
         pcs_config_output = run_ssh_cmd("pcs resource config 2>/dev/null")
 
+        self._parse_pcs_resource_config(pcs_config_output, hana_info)
+
+        # === Cluster Node Information ===
+        nodes = cluster_nodes or []
+        if len(nodes) >= 2:
+            # Get FQDN for node1
+            node1_fqdn = run_ssh_cmd("hostname -f 2>/dev/null || hostname", nodes[0])
+            if node1_fqdn:
+                hana_info["node1_fqdn"] = node1_fqdn
+            hana_info["node1_hostname"] = nodes[0]
+
+            # Get IP for node1
+            node1_ip = run_ssh_cmd("hostname -i 2>/dev/null | awk '{print $1}'", nodes[0])
+            if node1_ip:
+                hana_info["node1_ip"] = node1_ip
+
+            # Get FQDN for node2
+            node2_fqdn = run_ssh_cmd("hostname -f 2>/dev/null || hostname", nodes[1])
+            if node2_fqdn:
+                hana_info["node2_fqdn"] = node2_fqdn
+            hana_info["node2_hostname"] = nodes[1]
+
+            # Get IP for node2
+            node2_ip = run_ssh_cmd("hostname -i 2>/dev/null | awk '{print $1}'", nodes[1])
+            if node2_ip:
+                hana_info["node2_ip"] = node2_ip
+
+        # Check if secondary read is enabled (look for second VIP or AUTOMATED_REGISTER)
+        auto_reg = run_ssh_cmd(
+            "pcs resource config 2>/dev/null | grep -i 'AUTOMATED_REGISTER' | grep -oE 'true|false' | head -1"
+        )
+        if auto_reg:
+            hana_info["automated_register"] = auto_reg.lower() == "true"
+
+        # Check for secondary read (multiple VIPs or specific config)
+        hana_info["secondary_read"] = "secondary_vip" in hana_info
+
+        self._probe_stonith(run_ssh_cmd, hana_info)
+
+        # === Cluster Properties ===
+        # Get resource-stickiness
+        stickiness = run_ssh_cmd(
+            "pcs property show 2>/dev/null | grep -i 'resource-stickiness' | grep -oE '[0-9]+' | head -1"
+        )
+        if stickiness:
+            hana_info["resource_stickiness"] = int(stickiness)
+
+        # Get migration-threshold
+        migration = run_ssh_cmd(
+            "pcs resource config 2>/dev/null | grep -i 'migration-threshold' | grep -oE '[0-9]+' | head -1"
+        )
+        if migration:
+            hana_info["migration_threshold"] = int(migration)
+
+        self._probe_sr_attributes(run_ssh_cmd, hana_info)
+
+        self._collect_node_hardware(run_ssh_cmd, hana_info, cluster_nodes, host)
+
+        if probe_transport_failures:
+            # E1 (review round 2): make the unreachable-node case
+            # distinguishable from 'reachable node without attributes'
+            logger.warning(
+                "HANA discovery: %d SSH probe(s) failed on transport level "
+                "(first: %s on %s) - the collected parameters may be "
+                "missing because the node was unreachable, not unconfigured",
+                len(probe_transport_failures),
+                probe_transport_failures[0][1],
+                probe_transport_failures[0][0],
+            )
+
+        return hana_info
+
+    def _parse_pcs_resource_config(self, pcs_config_output: str, hana_info: dict) -> None:
+        """The pcs resource config state machine: classify resources by
+        agent type (SAPHana(Controller), SAPHanaTopology, IPaddr2 VIPs),
+        extract SID/InstanceNumber and the VIP addresses. Verbatim from
+        discover_hana_info (M2, five-pillar review).
+
+        NOTE: SLES/crmsh ('crm configure show') is not supported - the
+        equivalent would need a different output parser."""
         if pcs_config_output:
             resource_re = re.compile(
                 r"\s*Resource:\s*(\S+)\s*\(class=(\S+)\s+(?:provider=(\S+)\s+)?type=(\S+)\)"
@@ -399,41 +479,11 @@ class SSHDiscoveryMixin:
                         hana_info["secondary_vip"] = second_vip["ip"]
                     hana_info["secondary_vip_resource"] = second_vip["name"]
 
-        # === Cluster Node Information ===
-        nodes = cluster_nodes or []
-        if len(nodes) >= 2:
-            # Get FQDN for node1
-            node1_fqdn = run_ssh_cmd("hostname -f 2>/dev/null || hostname", nodes[0])
-            if node1_fqdn:
-                hana_info["node1_fqdn"] = node1_fqdn
-            hana_info["node1_hostname"] = nodes[0]
-
-            # Get IP for node1
-            node1_ip = run_ssh_cmd("hostname -i 2>/dev/null | awk '{print $1}'", nodes[0])
-            if node1_ip:
-                hana_info["node1_ip"] = node1_ip
-
-            # Get FQDN for node2
-            node2_fqdn = run_ssh_cmd("hostname -f 2>/dev/null || hostname", nodes[1])
-            if node2_fqdn:
-                hana_info["node2_fqdn"] = node2_fqdn
-            hana_info["node2_hostname"] = nodes[1]
-
-            # Get IP for node2
-            node2_ip = run_ssh_cmd("hostname -i 2>/dev/null | awk '{print $1}'", nodes[1])
-            if node2_ip:
-                hana_info["node2_ip"] = node2_ip
-
-        # Check if secondary read is enabled (look for second VIP or AUTOMATED_REGISTER)
-        auto_reg = run_ssh_cmd(
-            "pcs resource config 2>/dev/null | grep -i 'AUTOMATED_REGISTER' | grep -oE 'true|false' | head -1"
-        )
-        if auto_reg:
-            hana_info["automated_register"] = auto_reg.lower() == "true"
-
-        # Check for secondary read (multiple VIPs or specific config)
-        hana_info["secondary_read"] = "secondary_vip" in hana_info
-
+    def _probe_stonith(self, run_ssh_cmd, hana_info: dict) -> None:
+        """STONITH device, type (both pcs output generations, C19) and
+        parameters - with the secret-filter (S5: the strictest of the
+        executor vocabulary and the legacy 'pass' substring). Verbatim
+        from discover_hana_info."""
         # === STONITH/Fencing Configuration ===
         # Get STONITH device name and type
         stonith_name = run_ssh_cmd(
@@ -487,21 +537,10 @@ class SSHDiscoveryMixin:
                 if params:
                     hana_info["stonith_params"] = params
 
-        # === Cluster Properties ===
-        # Get resource-stickiness
-        stickiness = run_ssh_cmd(
-            "pcs property show 2>/dev/null | grep -i 'resource-stickiness' | grep -oE '[0-9]+' | head -1"
-        )
-        if stickiness:
-            hana_info["resource_stickiness"] = int(stickiness)
-
-        # Get migration-threshold
-        migration = run_ssh_cmd(
-            "pcs resource config 2>/dev/null | grep -i 'migration-threshold' | grep -oE '[0-9]+' | head -1"
-        )
-        if migration:
-            hana_info["migration_threshold"] = int(migration)
-
+    def _probe_sr_attributes(self, run_ssh_cmd, hana_info: dict) -> None:
+        """System replication attributes: mode, operation mode, sites
+        (Global-line columns), PREFER_SITE_TAKEOVER,
+        DUPLICATE_PRIMARY_TIMEOUT. Verbatim from discover_hana_info."""
         # === SAP HANA System Replication ===
         # Get replication mode from SAPHanaSR
         repl_mode = run_ssh_cmd(
@@ -554,6 +593,12 @@ class SSHDiscoveryMixin:
         if dup_timeout:
             hana_info["duplicate_primary_timeout"] = int(dup_timeout)
 
+    def _collect_node_hardware(
+        self, run_ssh_cmd, hana_info: dict, cluster_nodes: list, host: str
+    ) -> None:
+        """Per-node hardware (CPU count, RAM, primary IP) via lscpu,
+        /proc/meminfo and hostname -I (no root needed). Verbatim from
+        discover_hana_info."""
         # Collect node hardware (CPU count, RAM, primary IP) per cluster
         # node. lscpu, /proc/meminfo, and hostname -I need no root
         # privileges (see the RHEL CPU and RAM inspection guide). Skipped
@@ -571,20 +616,6 @@ class SSHDiscoveryMixin:
                     node_hardware[hw_node] = hardware
             if node_hardware:
                 hana_info["node_hardware"] = node_hardware
-
-        if probe_transport_failures:
-            # E1 (review round 2): make the unreachable-node case
-            # distinguishable from 'reachable node without attributes'
-            logger.warning(
-                "HANA discovery: %d SSH probe(s) failed on transport level "
-                "(first: %s on %s) - the collected parameters may be "
-                "missing because the node was unreachable, not unconfigured",
-                len(probe_transport_failures),
-                probe_transport_failures[0][1],
-                probe_transport_failures[0][0],
-            )
-
-        return hana_info
 
     def get_local_hostname(self) -> str:
         """Get the local hostname (short form)."""
