@@ -328,14 +328,13 @@ class HadrValidator:
         """Detect hooks from the wrong architecture generation."""
         findings: List[Finding] = []
 
+        from .config_matrix import expected_hooks
         from .models import ArchType
 
         if expected.arch_type == ArchType.ANGI:
             # Check for legacy hook sections that shouldn't be there
-            legacy_sections = [
-                "ha_dr_provider_SAPHanaSR",
-                "ha_dr_provider_suschksrv",
-            ]
+            # (M1.9: derived from the one hook table, not hand-synced)
+            legacy_sections = [h.section_name for h in expected_hooks(ArchType.LEGACY)]
             for legacy_name in legacy_sections:
                 actual_name, _sec = self._ci_get(actual.global_ini_sections, legacy_name)
                 if actual_name is not None:
@@ -350,7 +349,11 @@ class HadrValidator:
                                 f"Legacy hook [{legacy_name}] found but ANGI "
                                 f"(sap-hana-ha) package is installed"
                             ),
-                            expected_value="ANGI hooks: [ha_dr_provider_hanasr]",
+                            expected_value=(
+                                "ANGI hooks: ["
+                                + expected_hooks(ArchType.ANGI)[0].section_name
+                                + "]"
+                            ),
                             actual_value=f"Legacy hook: [{legacy_name}]",
                             fix_description=desc,
                             fix_command=cmd,
@@ -361,10 +364,8 @@ class HadrValidator:
 
         elif expected.arch_type == ArchType.LEGACY:
             # Check for ANGI hook sections that shouldn't be there
-            angi_sections = [
-                "ha_dr_provider_hanasr",
-                "ha_dr_provider_chksrv",
-            ]
+            # (M1.9: derived from the one hook table)
+            angi_sections = [h.section_name for h in expected_hooks(ArchType.ANGI)]
             for angi_name in angi_sections:
                 actual_name, _sec = self._ci_get(actual.global_ini_sections, angi_name)
                 if actual_name is not None:
@@ -379,7 +380,11 @@ class HadrValidator:
                                 f"ANGI hook [{angi_name}] found but legacy "
                                 f"resource-agents package is installed"
                             ),
-                            expected_value="Legacy hooks: [ha_dr_provider_SAPHanaSR]",
+                            expected_value=(
+                                "Legacy hooks: ["
+                                + expected_hooks(ArchType.LEGACY)[0].section_name
+                                + "]"
+                            ),
                             actual_value=f"ANGI hook: [{angi_name}]",
                             fix_description=desc,
                             fix_command=cmd,

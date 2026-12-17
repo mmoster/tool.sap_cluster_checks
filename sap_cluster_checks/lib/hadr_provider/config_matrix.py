@@ -193,6 +193,18 @@ _LEGACY_PROVIDER_FILES = [
 # ---------------------------------------------------------------------------
 
 
+def expected_hooks(arch_type) -> List[HookConfig]:
+    """THE hook expectation table per architecture (M1.9, five-pillar
+    review): the validator's wrong-arch detection derives its section
+    lists from here - a hook rename used to need three coordinated
+    edits (this table, the validator, the suggestions)."""
+    from .models import ArchType
+
+    if arch_type == ArchType.ANGI:
+        return _angi_hooks()
+    return _legacy_hooks()
+
+
 def validate_rhel_arch_compatibility(rhel_major: int, arch_type: ArchType) -> Tuple[bool, str]:
     """Check whether the RHEL version supports the detected resource agent type.
 
