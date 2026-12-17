@@ -179,27 +179,6 @@ class CIBParser:
         """
         return cls.from_file(cls.DEFAULT_CIB_PATH)
 
-    @classmethod
-    def find_cib(cls, sosreport_path: str = None) -> Optional["CIBParser"]:
-        """Find and create parser from best available source.
-
-        Tries in order:
-        1. SOSreport path if provided
-        2. Live system cib.xml
-
-        Args:
-            sosreport_path: Optional path to SOSreport
-
-        Returns:
-            CIBParser instance or None if no cib.xml found
-        """
-        if sosreport_path:
-            parser = cls.from_sosreport(sosreport_path)
-            if parser:
-                return parser
-
-        return cls.from_live_system()
-
     def is_available(self) -> bool:
         """Check if parser can execute pcs commands."""
         return self._pcs_available and Path(self.cib_path).exists()

@@ -95,11 +95,7 @@ class HadrMixin:
                 )
 
         # Gather context from prior check results
-        rhel_major = self._get_rhel_major()
-        topology = self._get_hadr_topology()
         sid = self._get_hadr_sid()
-        arch_type = self._detect_hadr_arch_type()
-
         if not sid:
             return CheckResult(
                 check_id=rule.check_id,
@@ -109,6 +105,19 @@ class HadrMixin:
                 message="Skipped: SID not detected (CHK_HANA_INSTALLED may have failed)",
                 node=node,
             )
+
+        # S-11 (re-review 2026-12-17): the capture's OWN package/RHEL
+        # sections are consumed. rhel/arch used to come only from OTHER
+        # checks (CHK_PACKAGE_CONSISTENCY), which can be absent while
+        # the HADR capture itself carries the answer - the collected
+        # fields were parsed and never read. The capture wins; the
+        # other-check derivations stay as fallbacks.
+        from ...lib.hadr_provider.config_matrix import detect_arch_type
+
+        actual = parse_collected_output(raw_output, node, sid)
+        arch_type = detect_arch_type(actual.installed_packages) or self._detect_hadr_arch_type()
+        rhel_major = self._rhel_major_from(actual.rhel_version) or self._get_rhel_major()
+        topology = self._get_hadr_topology()
 
         if arch_type is None:
             return CheckResult(
@@ -133,9 +142,8 @@ class HadrMixin:
                 node=node,
             )
 
-        # Get expected config and parse actual config
+        # Get expected config (actual was parsed once above - S-11)
         expected = get_expected_config(rhel_major, topology, arch_type, sid)
-        actual = parse_collected_output(raw_output, node, sid)
 
         # Validate
         findings = HadrValidator().validate(actual, expected)
@@ -267,8 +275,18 @@ class HadrMixin:
 
         return result
 
+    @staticmethod
+    def _rhel_major_from(rhel_version: str):
+        """RHEL major from the HADR capture's own RHEL section (S-11),
+        or None when the capture does not carry it."""
+        if not rhel_version:
+            return None
+        m = re.match(r"^(\d+)", str(rhel_version).strip())
+        return int(m.group(1)) if m else None
+
     def _get_rhel_major(self) -> int:
-        """Get RHEL major version from access config or prior results."""
+        """Get RHEL major version from access config or prior results
+        (the FALLBACK - the HADR capture's own section wins, S-11)."""
         result = get_rhel_major(self.access_config)
         if result != 9:
             return result

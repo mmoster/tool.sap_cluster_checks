@@ -15,6 +15,14 @@
   `_probe_ssh`) and the second sudo spelling; install_guide's dead
   else branches; cli's always-empty `missing_recommended`; step_report
   uses `menu.pdf_filename` (the PDF naming scheme has one definition).
+- S-7 dead code: `cib_parser.find_cib` and `config_extractor.from_cib_file`
+  (no production callers) are gone; the stale `.pyc` orphans in
+  tests/unit are purged (none were left).
+- S-11: the HADR validation consumes its own capture - the arch type
+  comes from the capture's PACKAGES section (detect_arch_type) and the
+  RHEL major from its RHEL section, with the other-check derivations
+  as fallbacks. The check no longer skips when CHK_PACKAGE_CONSISTENCY
+  did not run; the collected-but-never-read fields are gone.
 - C13: several fence devices no longer overwrite each other's stonith
   fields - every device is kept under `stonith.devices`, the first
   owns the flat keys.

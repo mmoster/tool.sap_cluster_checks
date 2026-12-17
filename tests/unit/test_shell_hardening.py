@@ -8,7 +8,6 @@ from sosreport archive/extraction names - untrusted filesystem input.
 """
 
 import sap_cluster_checks.lib.cib_parser as cib_parser_mod  # noqa: E402
-import sap_cluster_checks.lib.config_extractor as ce_mod  # noqa: E402
 import sap_cluster_checks.executor as executor_mod  # noqa: E402
 from sap_cluster_checks.lib.cib_parser import CIBParser  # noqa: E402
 from sap_cluster_checks.lib.config_extractor import ConfigExtractor  # noqa: E402
@@ -45,27 +44,6 @@ def test_cib_parser_run_pcs_builds_argv_list(tmp_path, monkeypatch):
     success, output = parser._run_pcs("resource config")
     assert success and output == "ok"
     assert captured["argv"] == ["pcs", "-f", str(cib), "resource", "config"]
-    assert captured["kwargs"].get("shell") is not True
-
-
-# --- config_extractor.from_cib_file: argv list, no shell ---
-
-
-def test_config_extractor_from_cib_file_argv(tmp_path, monkeypatch):
-    cib = tmp_path / "cib;rm -rf" / "cib.xml"
-    cib.parent.mkdir()
-    cib.write_text("<cib/>")
-    captured = {}
-
-    def fake_run(argv, **kwargs):
-        captured["argv"] = argv
-        captured["kwargs"] = kwargs
-        return _FakeResult(stdout="Cluster Name: t")
-
-    monkeypatch.setattr(ce_mod.subprocess, "run", fake_run)
-    extractor = ConfigExtractor.from_cib_file(str(cib))
-    assert extractor is not None
-    assert captured["argv"][:3] == ["pcs", "-f", str(cib)]
     assert captured["kwargs"].get("shell") is not True
 
 

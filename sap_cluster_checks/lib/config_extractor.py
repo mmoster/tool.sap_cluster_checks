@@ -172,34 +172,6 @@ class ConfigExtractor:
             return None
 
     @classmethod
-    def from_cib_file(cls, cib_path: str) -> Optional["ConfigExtractor"]:
-        """Create extractor from a local cib.xml file.
-
-        Runs pcs against the file as an argv list - the cib path derives
-        from sosreport extraction names (filesystem input) and must never
-        pass through a shell.
-        """
-        try:
-            result = subprocess.run(
-                ["pcs", "-f", str(cib_path), "config"],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            if result.returncode != 0:
-                return None
-
-            extractor = cls()  # pylint: disable=redefined-outer-name
-            extractor._raw_output = result.stdout
-            extractor._source = f"cib_file:{cib_path}"
-            extractor._parse_pcs_config()
-            return extractor
-        except Exception as e:  # noqa: BLE001 - B3/E1: degrade visibly, never crash
-            logger.warning("pcs config extraction failed (source=cib_file:%s): %s", cib_path, e)
-            return None
-
-    @classmethod
     def from_ssh_offline(
         cls, host: str, user: str = "root", cib_path: str = None
     ) -> Optional["ConfigExtractor"]:

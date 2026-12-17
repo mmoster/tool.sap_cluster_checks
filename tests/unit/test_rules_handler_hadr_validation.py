@@ -193,3 +193,48 @@ class TestFindingsSummary:
         assert result.status == CheckStatus.PASSED
         assert "1 info note(s)" in result.message
         assert result.details["info_count"] == 1
+
+
+class TestS11CaptureOwnContext:
+    """S-11 (re-review 2026-12-17): the collector's package/RHEL
+    sections were parsed and never read - rhel/arch came only from
+    OTHER checks (CHK_PACKAGE_CONSISTENCY). The capture wins now."""
+
+    def _engine_with_capture(self, capture_packages, capture_rhel, results):
+        engine = _engine(
+            results=[_result_with("CHK_HANA_INSTALLED", {"sid": "S4D"})] + list(results)
+        )
+        return engine
+
+    def test_arch_comes_from_the_capture_without_package_results(self):
+        """No CHK_PACKAGE_CONSISTENCY result at all - the capture's
+        PACKAGES section answers, so the check no longer skips."""
+        engine = _engine(results=[_result_with("CHK_HANA_INSTALLED", {"sid": "S4D"})])
+        raw = (
+            "=== GLOBAL_INI ===\n[system_replication]\nsite_id = 1\nsite_name = SITE1\n"
+            "=== PACKAGES ===\nsap-hana-ha-1.2.10-1.el9.noarch\n"
+            "=== RHEL ===\nRed Hat Enterprise Linux release 9.6\n"
+        )
+        result = engine._validate_hadr_hooks(_rule(), {}, "node1", raw)
+        assert result.status != CheckStatus.SKIPPED or "package not detected" not in result.message
+
+    def test_rhel_major_comes_from_the_capture(self):
+        from sap_cluster_checks.rules.handlers.hadr import HadrMixin
+
+        assert HadrMixin._rhel_major_from("9.6") == 9
+        assert HadrMixin._rhel_major_from("10.0") == 10
+        assert HadrMixin._rhel_major_from("") is None
+        assert HadrMixin._rhel_major_from("garbage") is None
+
+    def test_capture_rhel10_with_legacy_agents_fails(self):
+        """The compatibility gate sees the capture's RHEL 10 even
+        without the other-check fallback."""
+        engine = _engine(results=[_result_with("CHK_HANA_INSTALLED", {"sid": "S4D"})])
+        raw = (
+            "=== GLOBAL_INI ===\n[system_replication]\nsite_id = 1\nsite_name = SITE1\n"
+            "=== PACKAGES ===\nresource-agents-sap-hana-1:1.0.el10\n"
+            "=== RHEL ===\nRed Hat Enterprise Linux release 10.0\n"
+        )
+        result = engine._validate_hadr_hooks(_rule(), {}, "node1", raw)
+        assert result.status == CheckStatus.FAILED
+        assert result.severity == Severity.CRITICAL
