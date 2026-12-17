@@ -102,21 +102,28 @@ class TestSuggestAutoStatusReading:
 
 class TestDiscoveryConfigReuseReading:
     def _load(self, tmp_path, capsys):
+        """S-2 (re-review 2026-12-17): the env var used to be set AFTER
+        AccessDiscovery.__init__ - but __init__ loads the saved config,
+        so the reuse path these tests claim to cover never ran (vacuous
+        pass). The env var is set BEFORE construction now, and the
+        warning line proves the unreadable-file branch executed."""
+        import os
+
         from sap_cluster_checks.access.discover_access import AccessDiscovery
 
-        disc = AccessDiscovery(config_dir=str(tmp_path))
-        with capsys.disabled():
-            import os
-
-            old = os.environ.get("SAP_HA_CHECK_REUSE_CONFIG")
-            os.environ["SAP_HA_CHECK_REUSE_CONFIG"] = "1"
-            try:
+        old = os.environ.get("SAP_HA_CHECK_REUSE_CONFIG")
+        os.environ["SAP_HA_CHECK_REUSE_CONFIG"] = "1"
+        try:
+            disc = AccessDiscovery(config_dir=str(tmp_path))
+            out = capsys.readouterr().out
+            assert "Saved config is unreadable" in out, "the reuse branch really ran"
+            with capsys.disabled():
                 config = disc.discover_all()
-            finally:
-                if old is None:
-                    os.environ.pop("SAP_HA_CHECK_REUSE_CONFIG", None)
-                else:
-                    os.environ["SAP_HA_CHECK_REUSE_CONFIG"] = old
+        finally:
+            if old is None:
+                os.environ.pop("SAP_HA_CHECK_REUSE_CONFIG", None)
+            else:
+                os.environ["SAP_HA_CHECK_REUSE_CONFIG"] = old
         return config
 
     def test_corrupt_saved_config_falls_back_to_fresh(self, tmp_path, capsys):

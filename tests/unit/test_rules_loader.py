@@ -62,8 +62,12 @@ class TestLoadRulesEdges:
     def test_disabled_rule_is_not_loaded(self, tmp_path):
         rules_dir = tmp_path / "rules"
         rules_dir.mkdir()
+        # S-2 (re-review 2026-12-17): the fixture had no expectations,
+        # so the empty-expectations rule dropped it anyway and the
+        # 'enabled' check was never what excluded it. A rule that would
+        # load if enabled isolates the enabled: false behavior.
         (rules_dir / "CHK_DISABLED.yaml").write_text(
-            "check_id: CHK_DISABLED\ndescription: off\nenabled: false\n"
+            VALID_RULE.replace("CHK_TEST_ONE", "CHK_DISABLED") + "enabled: false\n"
         )
         (rules_dir / "CHK_ENABLED.yaml").write_text(VALID_RULE)
 

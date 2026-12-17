@@ -339,6 +339,34 @@ class TestAllNodesEqualScope:
         assert "expected for MajorityMaker" in comparison[0].message
         assert comparison[0].details["majority_maker_expected"] is True
 
+    def test_mixed_critical_and_sap_hana_diffs_fail(self, monkeypatch):
+        """S-2 (re-review 2026-12-17, surviving probe): the
+        CRITICAL-vs-HANA-package distinction was unpinned - only the
+        HANA-only case was tested. A pacemaker difference next to a HANA
+        package difference is NOT majority-maker territory: it fails."""
+        engine = RulesEngine()
+        rule = _rule(scope="all_nodes_equal")
+        _install(
+            engine,
+            monkeypatch,
+            {
+                "n1": _result(
+                    node="n1",
+                    parsed={"pacemaker_version": "2.1.9-1.el9", "saphanasr_version": "2.1.0"},
+                ),
+                "n2": _result(
+                    node="n2",
+                    parsed={"pacemaker_version": "2.1.7-1.el9", "saphanasr_version": "1.2.0"},
+                ),
+            },
+        )
+        results = engine.run_check(rule, {"n1": SSH, "n2": SSH})
+
+        comparison = [r for r in results if r.node == "(comparison)"]
+        assert len(comparison) == 1
+        assert comparison[0].status == CheckStatus.FAILED
+        assert "majority_maker_expected" not in (comparison[0].details or {})
+
 
 class TestTopologyAndWorkloadFilters:
     def test_topology_filter_skips_mismatched_topology(self):
