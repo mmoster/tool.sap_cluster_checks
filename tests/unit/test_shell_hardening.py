@@ -35,12 +35,13 @@ def test_cib_parser_run_pcs_builds_argv_list(tmp_path, monkeypatch):
 
     captured = {}
 
-    def fake_run(argv, **kwargs):
+    def fake_run(argv, timeout=None):
         captured["argv"] = argv
-        captured["kwargs"] = kwargs
-        return _FakeResult(stdout="ok")
+        captured["kwargs"] = {"timeout": timeout}
+        return True, "ok"
 
-    monkeypatch.setattr(cib_parser_mod.subprocess, "run", fake_run)
+    # S-5: the local pcs calls run through executor.run_local
+    monkeypatch.setattr(cib_parser_mod._executor_mod, "run_local", fake_run)
     success, output = parser._run_pcs("resource config")
     assert success and output == "ok"
     assert captured["argv"] == ["pcs", "-f", str(cib), "resource", "config"]
@@ -169,3 +170,31 @@ def test_engine_sos_cmd_neutralizes_shell_metacharacters_in_paths(tmp_path, monk
         assert not marker.exists()
     finally:
         os.chdir(cwd)
+
+
+def test_cib_parser_pcs_lands_in_the_recording_corpus(tmp_path, monkeypatch):
+    """S-5 (re-review 2026-12-17): the local 'pcs -f' calls ran through
+    a direct subprocess.run - no SAP_HC_RECORD corpus entries (M3's
+    known gap). Through executor.run_local they are recorded."""
+    import json
+
+    import sap_cluster_checks.lib.cib_parser as cib_parser_mod
+    from sap_cluster_checks import executor as ex
+    from sap_cluster_checks.lib.cib_parser import CIBParser
+
+    corpus = tmp_path / "corpus.jsonl"
+    ex.set_recording_path(str(corpus))
+
+    cib = tmp_path / "cib.xml"
+    cib.write_text("<cib/>")
+    monkeypatch.setattr(cib_parser_mod.shutil, "which", lambda n: "/usr/sbin/pcs")
+    parser = CIBParser(str(cib))
+    # the REAL run_local (a missing pcs binary records a failure -
+    # presence of the record is what proves the seam)
+    parser._run_pcs("resource config")
+
+    ex.set_recording_path(None)
+    records = [json.loads(line) for line in corpus.read_text().splitlines()]
+    pcs = [r for r in records if r["kind"] == "local" and r["cmd"].startswith("pcs -f")]
+    assert pcs, "the pcs -f call is recorded for replay corpora"
+    assert pcs[0]["cmd"].startswith(f"pcs -f {cib}")

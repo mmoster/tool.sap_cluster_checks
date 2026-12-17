@@ -15,6 +15,12 @@
   `_probe_ssh`) and the second sudo spelling; install_guide's dead
   else branches; cli's always-empty `missing_recommended`; step_report
   uses `menu.pdf_filename` (the PDF naming scheme has one definition).
+- S-5: the local check commands run through the executor - the
+  `pcs -f` calls of CIBParser, ConfigExtractor's local `pcs config`
+  and the sosreport tar extraction record into SAP_HC_RECORD corpora
+  (M3's known gap) and get the central E2 stderr/timeout handling.
+  Documented exceptions: `--update`/`check_for_updates` (cwd-bound
+  installation probes, never check data) and the PDF viewer opener.
 - S-9 (E1 residue): the silent swallows log with the offending value -
   cib_parser (selector regex, clone-max, DUPLICATE_PRIMARY_TIMEOUT),
   config_extractor, sections' garbage timestamp fallback,

@@ -198,10 +198,11 @@ class TestCibParserKeepsStderr:
             stdout = ""
             stderr = "Error: unable to parse cib.xml - XML parse error"
 
+        # S-5: run_local keeps stderr on failure (E2)
         monkeypatch.setattr(
-            cib_parser.subprocess,
-            "run",
-            lambda *a, **kw: R(),
+            cib_parser._executor_mod,
+            "run_local",
+            lambda argv, timeout=None: (False, "Error: unable to parse cib.xml - XML parse error"),
         )
         monkeypatch.setattr(cib_parser.Path, "exists", lambda self: True)
         ok, output = parser._run_pcs("resource")
@@ -214,12 +215,9 @@ class TestCibParserKeepsStderr:
         parser._pcs_available = True
         parser._cache = {}
 
-        class R:
-            returncode = 0
-            stdout = "resources\n"
-            stderr = ""
-
-        monkeypatch.setattr(cib_parser.subprocess, "run", lambda *a, **kw: R())
+        monkeypatch.setattr(
+            cib_parser._executor_mod, "run_local", lambda argv, timeout=None: (True, "resources\n")
+        )
         monkeypatch.setattr(cib_parser.Path, "exists", lambda self: True)
         assert parser._run_pcs("resource", cache_key="r") == (True, "resources")
         assert parser._cache["r"] == "resources"

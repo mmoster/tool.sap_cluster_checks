@@ -786,6 +786,10 @@ def _rhel_major_from_config(config_dir: Path) -> int:
 def _open_pdf_if_possible(pdf_file) -> None:
     """Open a PDF with the system viewer; best effort, never raises."""
     import platform
+
+    # S-5 (re-review 2026-12-17): documented exception to the executor
+    # rule - a detached GUI opener (xdg-open), never check data, never
+    # corpus-relevant
     import subprocess
 
     try:

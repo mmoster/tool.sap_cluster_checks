@@ -25,7 +25,8 @@ Requires: pcs package installed locally (dnf install pcs)
 
 import re
 import logging
-import subprocess
+
+from .. import executor as _executor_mod  # S-5: local pcs through the executor
 import shutil
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
@@ -218,44 +219,26 @@ class CIBParser:
             return False, f"cib.xml not found: {self.cib_path}"
 
         # Argv list: the cib path derives from sosreport extraction names
-        # (filesystem input) and must never pass through a shell
+        # (filesystem input) and must never pass through a shell.
+        # S-5 (re-review 2026-12-17): through the executor now - the
+        # call lands in SAP_HC_RECORD corpora and gets the central E2
+        # stderr handling (pcs rejects malformed CIBs with the reason
+        # on stderr; run_local's _failed_output keeps it).
         argv = ["pcs", "-f", str(self.cib_path)] + subcommand.split()
 
-        try:
-            # capture_output captures stdout AND stderr; passing an
-            # explicit stderr= alongside it raises ValueError in
-            # subprocess.run, which made every real (unmocked) pcs call
-            # fail with "stdout and stderr arguments may not be used with
-            # capture_output" (found verifying the C1 fix against real TDC
-            # sosreports, 2026-12-11 - mocked tests never execute this).
-            result = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            output = result.stdout.strip()
+        success, output = _executor_mod.run_local(argv, timeout=30)
+        output = output.strip()
+        if not success and not output:
+            output = "pcs failed (no stderr)"
 
-            # M3 (five-pillar review): pcs rejects malformed CIBs with
-            # the reason on stderr - the consumers used to store an
-            # empty/generic error instead ('Error parsing CIB')
-            if result.returncode != 0 and not output:
-                output = (result.stderr or "").strip() or "pcs failed (no stderr)"
+        # C17 (review round 2): cache SUCCESSFUL outputs only. The
+        # cache hit above returns True unconditionally, so caching a
+        # failed call replayed its error output as a success on
+        # every later call with the same key.
+        if cache_key and success:
+            self._cache[cache_key] = output
 
-            # C17 (review round 2): cache SUCCESSFUL outputs only. The
-            # cache hit above returns True unconditionally, so caching a
-            # failed call replayed its error output as a success on
-            # every later call with the same key.
-            if cache_key and result.returncode == 0:
-                self._cache[cache_key] = output
-
-            return result.returncode == 0, output
-
-        except subprocess.TimeoutExpired:
-            return False, "Command timed out"
-        except Exception as e:
-            return False, str(e)
+        return success, output
 
     def get_resources(self) -> Dict[str, Any]:
         """Get cluster resources.

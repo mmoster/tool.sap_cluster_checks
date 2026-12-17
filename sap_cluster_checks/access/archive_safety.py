@@ -31,10 +31,11 @@ skipped with an error message ('alarm'), never silently extracted.
 
 from __future__ import annotations
 
+from .. import executor  # S-5: local tar through the executor
+
 import os
 import posixpath
 import shutil
-import subprocess
 import tarfile
 
 # Files/directories every sos report contains (sos_commands is created
@@ -293,21 +294,10 @@ def _run_tar_extraction(archive_path: str, dest_dir: str, timeout: int) -> tuple
     else:
         return (False, f"Unknown archive format: {archive_name}")
 
-    try:
-        result = subprocess.run(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            universal_newlines=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as e:
-        return (False, f"Extract timed out after {timeout}s: {(e.stderr or '')[-200:]}")
-    except Exception as e:  # noqa: BLE001 - reason kept
-        return (False, str(e))
-
-    if result.returncode != 0:
-        return (False, f"Extract failed: {(result.stderr or '').strip()[-200:]}")
+    # S-5 (re-review 2026-12-17): through the executor - corpus
+    # recording + the central E2/timeout handling (the reason comes
+    # last in tar's stderr)
+    success, output = executor.run_local(cmd, timeout=timeout)
+    if not success:
+        return (False, f"Extract failed: {output.strip()[-200:]}")
     return (True, "")

@@ -46,7 +46,7 @@ class TestB3ConfigExtractor:
         def boom(*a, **kw):
             raise RuntimeError("pcs exploded")
 
-        monkeypatch.setattr(ce.subprocess, "run", boom)
+        monkeypatch.setattr(ce.executor, "run_local", boom)
         with caplog.at_level(logging.WARNING, logger="sap_cluster_checks.lib.config_extractor"):
             assert ce.ConfigExtractor.from_running_cluster() is None
         assert "pcs exploded" in caplog.text

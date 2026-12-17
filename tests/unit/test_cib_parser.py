@@ -1,8 +1,12 @@
-"""Tests for CIBParser with mocked subprocess and filesystem."""
+"""Tests for CIBParser with mocked executor and filesystem.
 
-import subprocess
+S-5 (re-review 2026-12-17): the local 'pcs -f' calls run through
+executor.run_local - the mocks patch that seam (argv list + E2
+output), not subprocess.
+"""
+
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from sap_cluster_checks.lib.cib_parser import CIBParser
 
@@ -19,12 +23,15 @@ def _make_parser(cib_path="/tmp/test/cib.xml", pcs_available=True):
 
 
 def _mock_run(stdout="", returncode=0):
-    """Create a mock subprocess.run result."""
-    result = MagicMock()
-    result.stdout = stdout
-    result.stderr = ""
-    result.returncode = returncode
-    return result
+    """A run_local fake: (success, output) - a failed call keeps its
+    stderr (E2), mirroring _failed_output."""
+
+    def fake_run(argv, timeout=None):
+        if returncode == 0:
+            return True, stdout
+        return False, stdout
+
+    return fake_run
 
 
 class TestFromFile:
@@ -98,10 +105,10 @@ class TestRunPcs:
         assert success is False
         assert "not found" in output
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_caching(self, mock_exists, mock_run):
-        mock_run.return_value = _mock_run("cached output")
+        mock_run.side_effect = _mock_run("cached output")
         parser = _make_parser(pcs_available=True)
 
         # First call should invoke subprocess
@@ -116,10 +123,14 @@ class TestRunPcs:
         assert output2 == "cached output"
         assert mock_run.call_count == 1  # still 1
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_timeout_handling(self, mock_exists, mock_run):
-        mock_run.side_effect = subprocess.TimeoutExpired(cmd="pcs", timeout=30)
+        # S-5: the timeout now lives inside executor.run_local
+        mock_run.side_effect = lambda argv, timeout=None: (
+            False,
+            f"Command timed out after {timeout}s",
+        )
         parser = _make_parser(pcs_available=True)
         success, output = parser._run_pcs("resource")
         assert success is False
@@ -127,11 +138,11 @@ class TestRunPcs:
 
 
 class TestGetResources:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_resource_list(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_resource_output.txt").read_text()
-        mock_run.return_value = _mock_run(fixture_output)
+        mock_run.side_effect = _mock_run(fixture_output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_resources()
@@ -141,10 +152,10 @@ class TestGetResources:
         assert "SAPHanaTopology" in resources_text
         assert "SAPHanaController" in resources_text
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_error_returns_failure(self, mock_exists, mock_run):
-        mock_run.return_value = _mock_run("Error: something failed", returncode=1)
+        mock_run.side_effect = _mock_run("Error: something failed", returncode=1)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_resources()
@@ -152,7 +163,7 @@ class TestGetResources:
 
 
 class TestGetResourceConfig:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_extracts_sap_hana_config(self, mock_exists, mock_run):
         config_output = """Clone: SAPHanaController_S4D_HDB00-clone
@@ -166,7 +177,7 @@ class TestGetResourceConfig:
     Meta Attributes:
       clone-max=2
       promotable=true"""
-        mock_run.return_value = _mock_run(config_output)
+        mock_run.side_effect = _mock_run(config_output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_resource_config()
@@ -180,11 +191,11 @@ class TestGetResourceConfig:
 
 
 class TestGetConstraints:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_constraint_sections(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_constraint_output.txt").read_text()
-        mock_run.return_value = _mock_run(fixture_output)
+        mock_run.side_effect = _mock_run(fixture_output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -197,11 +208,11 @@ class TestGetConstraints:
         assert "majority1" in location_text
         assert "SAPHanaTopology" in location_text
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_detects_majority_maker(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_constraint_output.txt").read_text()
-        mock_run.return_value = _mock_run(fixture_output)
+        mock_run.side_effect = _mock_run(fixture_output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -210,11 +221,11 @@ class TestGetConstraints:
         assert result["majority_maker_info"]["has_topology_constraint"] is True
         assert result["majority_maker_info"]["has_controller_constraint"] is True
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_detects_resource_discovery(self, mock_exists, mock_run):
         fixture_output = (FIXTURES / "pcs_constraint_output.txt").read_text()
-        mock_run.return_value = _mock_run(fixture_output)
+        mock_run.side_effect = _mock_run(fixture_output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -224,19 +235,19 @@ class TestGetConstraints:
 
 
 class TestGetStonith:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_stonith_devices(self, mock_exists, mock_run):
-        def side_effect(cmd, **kwargs):
+        def side_effect(cmd, timeout=None):
             # _run_pcs passes an argv list; join for string matching
             if isinstance(cmd, list):
                 cmd = " ".join(cmd)
             if "stonith config" in cmd:
-                return _mock_run("Resource: stonith-sbd (class=stonith type=external/sbd)")
+                return True, "Resource: stonith-sbd (class=stonith type=external/sbd)"
             elif "property config" in cmd:
                 # Use format with both ':' and '=' for property to be parsed
-                return _mock_run(" stonith-enabled: true (default=true)")
-            return _mock_run("")
+                return True, " stonith-enabled: true (default=true)"
+            return True, ""
 
         mock_run.side_effect = side_effect
         parser = _make_parser(pcs_available=True)
@@ -247,7 +258,7 @@ class TestGetStonith:
         # The parsed value is "true (default=true)" which doesn't match "true" exactly
         # This reflects the actual parser behavior with combined ':' and '=' format
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_stonith_enabled_stays_none_when_property_format_has_extra_text(
         self, mock_exists, mock_run
@@ -257,7 +268,7 @@ class TestGetStonith:
         When the property value contains extra text (e.g. parenthetical defaults),
         the parser cannot match it and enabled stays None.
         """
-        mock_run.return_value = _mock_run("Resource: stonith-sbd (class=stonith type=external/sbd)")
+        mock_run.side_effect = _mock_run("Resource: stonith-sbd (class=stonith type=external/sbd)")
         parser = _make_parser(pcs_available=True)
 
         parser._cache["properties"] = " stonith-enabled: true (default=true)"
@@ -266,18 +277,16 @@ class TestGetStonith:
         assert "stonith-sbd" in result["devices"]
         assert result["enabled"] is None
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_stonith_device_star_format(self, mock_exists, mock_run):
-        def side_effect(cmd, **kwargs):
+        def side_effect(cmd, timeout=None):
             # _run_pcs passes an argv list; join for string matching
             if isinstance(cmd, list):
                 cmd = " ".join(cmd)
             if "stonith config" in cmd:
-                return _mock_run("* fence_vmware (stonith:fence_vmware_rest)")
-            elif "property config" in cmd:
-                return _mock_run("")
-            return _mock_run("")
+                return True, "* fence_vmware (stonith:fence_vmware_rest)"
+            return True, ""
 
         mock_run.side_effect = side_effect
         parser = _make_parser(pcs_available=True)
@@ -287,13 +296,13 @@ class TestGetStonith:
 
 
 class TestGetNodes:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_parses_node_names(self, mock_exists, mock_run):
         output = """Pacemaker Nodes:
  Online: node1 node2
  Offline: node3"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_nodes()
@@ -304,27 +313,27 @@ class TestGetNodes:
 
 
 class TestConstraintsNoMajorityMaker:
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_no_majority_maker_when_only_topology_constraint(self, mock_exists, mock_run):
         output = """Location Constraints:
   resource 'SAPHanaTopology_S4D_HDB00-clone' avoids node 'appserver1' with score INFINITY
 Colocation Constraints:
 Ordering Constraints:"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
         # Only topology constraint, no controller constraint -> not a majority maker
         assert result["majority_maker"] is None
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_no_constraints_no_majority_maker(self, mock_exists, mock_run):
         output = """Location Constraints:
 Colocation Constraints:
 Ordering Constraints:"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -337,7 +346,7 @@ class TestMajorityMakerModernFormats:
     scale-out cluster (2026-12-02): pattern-based constraints and
     truncated ANGI resource names."""
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_rhel10_pattern_constraints(self, mock_exists, mock_run):
         """RHEL 10 prints "resource pattern '.*SAPHana.*' avoids node 'X'".
@@ -346,7 +355,7 @@ class TestMajorityMakerModernFormats:
         keyword - majority-maker detection returned None on RHEL 10.
         """
         fixture_output = (FIXTURES / "pcs_constraint_output_rhel10.txt").read_text()
-        mock_run.return_value = _mock_run(fixture_output)
+        mock_run.side_effect = _mock_run(fixture_output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -357,7 +366,7 @@ class TestMajorityMakerModernFormats:
         assert info["has_controller_constraint"] is True
         assert info["has_resource_discovery"] is True
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_truncated_angi_resource_names(self, mock_exists, mock_run):
         """Real ANGI resources are truncated to the 16-char Pacemaker limit
@@ -368,7 +377,7 @@ class TestMajorityMakerModernFormats:
   resource 'rsc_SAPHanaCon_S4D_HDB00' avoids node 'mm01' with score INFINITY
 Colocation Constraints:
 Ordering Constraints:"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -376,7 +385,7 @@ Ordering Constraints:"""
         assert result["majority_maker_info"]["has_topology_constraint"] is True
         assert result["majority_maker_info"]["has_controller_constraint"] is True
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_vip_only_avoidance_is_not_majority_maker(self, mock_exists, mock_run):
         """A node avoided only by VIP resources is not a majority maker."""
@@ -385,7 +394,7 @@ Ordering Constraints:"""
     resource-discovery=never
 Colocation Constraints:
 Ordering Constraints:"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -399,7 +408,7 @@ class TestConstraintSectionHeaders:
     Defaults:'/'Cluster Properties:' in full 'pcs config' dumps) must
     not leak into the colocation list."""
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_order_constraints_header_modern_spelling(self, mock_exists, mock_run):
         output = """Location Constraints:
@@ -408,7 +417,7 @@ Colocation Constraints:
 Order Constraints:
   start resource 'cln_SAPHanaTop_S4D_HDB00' then start resource 'cln_SAPHanaCon_S4D_HDB00' (id: order-1)
     symmetrical=0"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -423,7 +432,7 @@ Order Constraints:
             "currently leak into the colocation list"
         )
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_ticket_constraints_section_stops_colocation(self, mock_exists, mock_run):
         # RHEL 8 pcs renderer (syz/ANL corpus): sections run Location,
@@ -434,7 +443,7 @@ Colocation Constraints:
   Started resource 'rsc_a' with resource 'rsc_b' (id: colo-1)
 Ticket Constraints:
   rsc_b loses ticket 't1' (id: ticket-1)"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -501,7 +510,7 @@ class TestMultipleExcludedNodes:
     matching node and broke out of the loop. Plural fields carry them
     all (data-faithful); the legacy singular fields keep the first."""
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_two_avoided_nodes_both_reported(self, mock_exists, mock_run):
         output = """Location Constraints:
@@ -511,7 +520,7 @@ class TestMultipleExcludedNodes:
     resource-discovery=never
 Colocation Constraints:
 Order Constraints:"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_constraints()
@@ -523,7 +532,7 @@ Order Constraints:"""
         assert result["majority_maker"] == "dc1mm", "legacy singular keeps the first"
         assert result["majority_maker_info"]["node"] == "dc1mm"
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_report_summary_exposes_plurals(self, mock_exists, mock_run):
         output = """Location Constraints:
@@ -531,7 +540,7 @@ Order Constraints:"""
   resource pattern '.*SAPHana.*' avoids node 'dc2mm' with score INFINITY
 Colocation Constraints:
 Order Constraints:"""
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         summary_keys = parser.get_report_summary()
@@ -557,10 +566,10 @@ class TestGetProperties:
         "  stonith-timeout=90\n"
     )
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_properties_parsed_from_real_shape(self, mock_exists, mock_run):
-        mock_run.return_value = _mock_run(self.PROPS_OUTPUT)
+        mock_run.side_effect = _mock_run(self.PROPS_OUTPUT)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_properties()
@@ -571,19 +580,19 @@ class TestGetProperties:
         assert result["properties"]["cluster-name"] == "hana_scaleout_cluster"
         assert len(result["properties"]) == 6
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_values_may_contain_equals(self, mock_exists, mock_run):
         # pcs build strings carry '=' - partition at the FIRST '='
-        mock_run.return_value = _mock_run("  dc-version=2.1.7-5.el9_4 (Build=0f7f88)\n")
+        mock_run.side_effect = _mock_run("  dc-version=2.1.7-5.el9_4 (Build=0f7f88)\n")
         parser = _make_parser(pcs_available=True)
         result = parser.get_properties()
         assert result["properties"]["dc-version"] == "2.1.7-5.el9_4 (Build=0f7f88)"
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_header_line_is_not_a_property(self, mock_exists, mock_run):
-        mock_run.return_value = _mock_run(self.PROPS_OUTPUT)
+        mock_run.side_effect = _mock_run(self.PROPS_OUTPUT)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_properties()
@@ -591,12 +600,12 @@ class TestGetProperties:
             "the section header must not become a property entry"
         )
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_failed_property_query_reports_failure(self, mock_exists, mock_run):
         # negative: a failed pcs call must surface success=False with
         # the error - never an empty-but-successful result
-        mock_run.return_value = _mock_run("pcs: unable to read cib", returncode=1)
+        mock_run.side_effect = _mock_run("pcs: unable to read cib", returncode=1)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_properties()
@@ -613,15 +622,15 @@ class TestRunPcsCache:
     def test_failed_call_is_not_served_from_cache_as_success(self, mock_exists):
         calls = []
 
-        def fake_run(argv, **kwargs):
+        def fake_run(argv, timeout=None):
             calls.append(argv)
             if len(calls) == 1:
                 # first invocation: pcs fails (e.g. cib unreadable)
-                return _mock_run("pcs: CIB read failed", returncode=1)
+                return _mock_run("pcs: CIB read failed", returncode=1)(argv, timeout)
             # second invocation: recovered (e.g. cib became readable)
-            return _mock_run("recovered output")
+            return _mock_run("recovered output")(argv, timeout)
 
-        with patch("sap_cluster_checks.lib.cib_parser.subprocess.run", fake_run):
+        with patch("sap_cluster_checks.executor.run_local", fake_run):
             parser = _make_parser(pcs_available=True)
 
             ok1, out1 = parser._run_pcs("constraint", "constraints")
@@ -660,10 +669,10 @@ class TestResourceBlockIsolation:
         "      clone-max=99\n"
     )
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_alien_blocks_do_not_leak_attributes(self, mock_exists, mock_run):
-        mock_run.return_value = _mock_run(self.OUTPUT)
+        mock_run.side_effect = _mock_run(self.OUTPUT)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_resource_config()
@@ -673,13 +682,13 @@ class TestResourceBlockIsolation:
         )
         assert "ip" not in entry, "the VIP block's attributes must not leak in"
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_missing_clone_max_stays_missing(self, mock_exists, mock_run):
         # negative: a SAPHana entry whose own block has NO clone-max must
         # not acquire one from a later foreign block
         output = self.OUTPUT.replace("      clone-max=2\n", "")
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_resource_config()
@@ -689,7 +698,7 @@ class TestResourceBlockIsolation:
         )
         assert entry["SID"] == "S4D"
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_real_tdc_shape_clean_parse(self, mock_exists, mock_run):
         # positive: the real TDC RHEL10 shape (which interleaves VIP and
@@ -712,7 +721,7 @@ class TestResourceBlockIsolation:
             "      Attributes: fsprops\n"
             "        SID=RH1\n"
         )
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
 
         result = parser.get_resource_config()
@@ -742,10 +751,10 @@ class TestGetNodesJunkFree:
         " Offline:\n"
     )
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_flat_render_yields_only_nodes(self, mock_exists, mock_run):
-        mock_run.return_value = _mock_run(self.TDC_RENDER)
+        mock_run.side_effect = _mock_run(self.TDC_RENDER)
         parser = _make_parser(pcs_available=True)
         result = parser.get_nodes()
         assert sorted(result["nodes"]) == sorted(
@@ -761,7 +770,7 @@ class TestGetNodesJunkFree:
         )
         assert "Pacemaker" not in result["nodes"]
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_bulleted_render_no_state_words_as_nodes(self, mock_exists, mock_run):
         # negative: ' * Node hana-03 (1): online, feature set 3.20.1'
@@ -772,27 +781,27 @@ class TestGetNodesJunkFree:
             "  * Node hana-03 (1): online, feature set 3.20.1\n"
             "  * Node hana-04 (2): online, feature set 3.20.1\n"
         )
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
         result = parser.get_nodes()
         assert sorted(result["nodes"]) == ["hana-03", "hana-04"]
         for junk in ("online", "feature", "set", "3.20.1"):
             assert junk not in result["nodes"]
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_bracket_render_no_brackets_as_nodes(self, mock_exists, mock_run):
         output = "Online: [ node1 node2 ]\nStandby: [ ]\nOffline: [ ]\n"
-        mock_run.return_value = _mock_run(output)
+        mock_run.side_effect = _mock_run(output)
         parser = _make_parser(pcs_available=True)
         result = parser.get_nodes()
         assert sorted(result["nodes"]) == ["node1", "node2"]
 
-    @patch("sap_cluster_checks.lib.cib_parser.subprocess.run")
+    @patch("sap_cluster_checks.executor.run_local")
     @patch("sap_cluster_checks.lib.cib_parser.Path.exists", return_value=True)
     def test_no_nodes_means_empty_list(self, mock_exists, mock_run):
         # negative: an all-offline/empty render must not invent nodes
-        mock_run.return_value = _mock_run("Pacemaker Nodes:\n Online:\n Offline:\n")
+        mock_run.side_effect = _mock_run("Pacemaker Nodes:\n Online:\n Offline:\n")
         parser = _make_parser(pcs_available=True)
         result = parser.get_nodes()
         assert result["nodes"] == []

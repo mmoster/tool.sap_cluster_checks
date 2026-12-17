@@ -131,27 +131,30 @@ def test_extract_tar_failure_and_exceptions(tmp_path, monkeypatch):
     safety = safety_mod
     monkeypatch.setattr(safety, "validate_sosreport_archive", lambda p: (True, ""))
 
+    # S-5: the tar call runs through executor.run_local
     monkeypatch.setattr(
-        safety.subprocess,
-        "run",
-        lambda cmd, **kw: SimpleNamespace(returncode=1, stderr="corrupt archive"),
+        safety.executor,
+        "run_local",
+        lambda cmd, timeout=None: (False, "corrupt archive"),
     )
     ok, result = disc._extract_sosreport(str(tmp_path / "sosreport-a-1.tar"))
     assert ok is False and "Extract failed" in result
 
-    import subprocess
-
-    def timeout_run(cmd, **kwargs):
-        raise subprocess.TimeoutExpired(cmd=cmd, timeout=300)
-
-    monkeypatch.setattr(safety.subprocess, "run", timeout_run)
+    monkeypatch.setattr(
+        safety.executor,
+        "run_local",
+        lambda cmd, timeout=None: (False, f"Command timed out after {timeout}s"),
+    )
     ok, result = disc._extract_sosreport(str(tmp_path / "sosreport-a-1.tar"))
     assert ok is False and "timed out" in result
 
-    def boom(cmd, **kwargs):
-        raise OSError("no space left")
-
-    monkeypatch.setattr(safety.subprocess, "run", boom)
+    # run_local's own boundary catches everything; the fake mirrors
+    # its contract: (False, reason), never a raise
+    monkeypatch.setattr(
+        safety.executor,
+        "run_local",
+        lambda cmd, timeout=None: (False, "Command failed: no space left"),
+    )
     ok, result = disc._extract_sosreport(str(tmp_path / "sosreport-a-1.tar"))
     assert ok is False and "no space left" in result
 

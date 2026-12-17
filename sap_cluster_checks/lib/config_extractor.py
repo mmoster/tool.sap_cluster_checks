@@ -12,7 +12,6 @@ Output: YAML file with standardized cluster configuration for PDF report generat
 
 import re
 import shlex
-import subprocess
 from pathlib import Path
 
 from .. import executor
@@ -141,24 +140,16 @@ class ConfigExtractor:
         try:
             if host:
                 # Remote: through the unified executor (argv list, strict
-                # host keys, sudo prefix for non-root users)
-                from .. import executor
-
+                # host keys, sudo prefix for non-root users; module import)
                 success, output = executor.run_ssh(host, "pcs config", user=user)
                 if not success:
                     return None
             else:
-                # Local: argv list, no shell
-                result = subprocess.run(
-                    ["pcs", "config"],
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
-                if result.returncode != 0:
+                # Local: argv list, no shell. S-5 (re-review 2026-12-17):
+                # through the executor - corpus recording + E2 stderr
+                success, output = executor.run_local(["pcs", "config"], timeout=30)
+                if not success:
                     return None
-                output = result.stdout
 
             extractor = cls()  # pylint: disable=redefined-outer-name
             extractor._raw_output = output

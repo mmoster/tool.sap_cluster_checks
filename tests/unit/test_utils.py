@@ -147,15 +147,13 @@ def test_extract_parallel_unknown_format(tmp_path, capsys, monkeypatch):
 def test_extract_parallel_tar_error_and_empty(tmp_path, capsys, monkeypatch):
     """A failing tar (through the shared extraction helper) is reported
     per archive; the extracted list stays empty."""
-    from types import SimpleNamespace
-
     import sap_cluster_checks.access.archive_safety as safety
 
     archive = _make_archive(tmp_path, "sosreport-b-2.tar.xz", "sosreport-b-2")
     monkeypatch.setattr(
-        safety.subprocess,
-        "run",
-        lambda cmd, **kw: SimpleNamespace(returncode=1, stdout="", stderr="corrupt xz stream"),
+        safety.executor,
+        "run_local",
+        lambda cmd, timeout=None: (False, "corrupt xz stream"),
     )
     extracted = extract_sosreports_parallel([str(archive)])
     assert extracted == []

@@ -296,7 +296,13 @@ def extract_sosreports_parallel(archives: list, max_workers: int = 4) -> list:
 
 
 def check_for_updates(script_dir: Path = None):
-    """Check if a newer version is available via git and offer to update."""
+    """Check if a newer version is available via git and offer to update.
+
+    S-5 (re-review 2026-12-17): documented exception to the executor
+    rule - these git probes run with cwd=script_dir (the installed
+    package), inspect the INSTALLATION, not check data, and must never
+    land in a replay corpus. update.py's own _git is the same class.
+    """
     if script_dir is None:
         script_dir = SCRIPT_DIR
 
