@@ -62,6 +62,20 @@ class DetectionMixin:
             node=node,
         )
 
+    def _glob_topology_scaleout(self, parsed: Dict, node_count: int):
+        """THE glob_topology scale-out read (M1.12, five-pillar review):
+        two hand-synced copies of this branch existed - the standby-
+        secondary path (hdbnsutil sees only itself) and the hdbnsutil-
+        gave-nothing path. Returns (is_scaleout, message)."""
+        sr_topology_attr = parsed.get("sr_topology_attr")
+        if sr_topology_attr and sr_topology_attr.lower() == "scaleout":
+            return True, (
+                f"Scale-Out configuration (hana glob_topology attribute: "
+                f"{sr_topology_attr}, {node_count} cluster nodes) "
+                f"- no SAPHana/SAPHanaController CIB resources found"
+            )
+        return False, None
+
     def _detect_cluster_type(self, rule: RuleDefinition, parsed: Dict, node: str) -> CheckResult:
         """Detect SAP HANA HA cluster configuration type.
 
@@ -179,15 +193,11 @@ class DetectionMixin:
             elif hdbnsutil_host_count == 1:
                 # hdbnsutil from a standby secondary sees only itself; the
                 # glob_topology CIB attribute corrects a false Scale-Up read
-                sr_topology_attr = parsed.get("sr_topology_attr")
-                if sr_topology_attr and sr_topology_attr.lower() == "scaleout":
+                is_glob_scaleout, glob_message = self._glob_topology_scaleout(parsed, node_count)
+                if is_glob_scaleout:
                     cluster_type = "Scale-Out"
                     details["inferred_from_hana_topology"] = True
-                    message = (
-                        f"Scale-Out configuration (hana glob_topology attribute: "
-                        f"{sr_topology_attr}, {node_count} cluster nodes) "
-                        f"- no SAPHana/SAPHanaController CIB resources found"
-                    )
+                    message = glob_message
                 else:
                     cluster_type = "Scale-Up"
                     details["inferred_from_hana_topology"] = True
@@ -200,15 +210,11 @@ class DetectionMixin:
                 # hdbnsutil gave nothing (e.g. all secondaries in standby);
                 # the SAPHanaTopology RA's glob_topology CIB attribute is
                 # independent of node states and still identifies scale-out
-                sr_topology_attr = parsed.get("sr_topology_attr")
-                if sr_topology_attr and sr_topology_attr.lower() == "scaleout":
+                is_glob_scaleout, glob_message = self._glob_topology_scaleout(parsed, node_count)
+                if is_glob_scaleout:
                     cluster_type = "Scale-Out"
                     details["inferred_from_hana_topology"] = True
-                    message = (
-                        f"Scale-Out configuration (hana glob_topology attribute: "
-                        f"{sr_topology_attr}, {node_count} cluster nodes) "
-                        f"- no SAPHana/SAPHanaController CIB resources found"
-                    )
+                    message = glob_message
                 else:
                     cluster_type = "Unknown"
                     message = (
