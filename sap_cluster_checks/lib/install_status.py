@@ -552,7 +552,11 @@ class InstallStatusMixin:
         if success:
             if "NO stonith" in output or "no stonith" in output.lower():
                 status["stonith_configured"] = False
-                status["stonith_enabled"] = False
+                # F-18 (re-review 2026-12-17): the ABSENCE of a device
+                # is not the stonith-enabled property - overwriting it
+                # here turned a read property into 'disabled'. The
+                # property keeps its own value; stonith_configured says
+                # the device is missing.
             elif "Started" in output:
                 status["stonith_configured"] = True
             elif "Stopped" in output or "disabled" in output.lower():

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- F-14: `preflight_check` in `source_definitions` is legal (schema) -
+  the engine read a knob the schema forbade.
+- F-15: the schema requires non-empty `expectations` unless the rule
+  is a detection check or uses a `custom_check` handler (if/then); the
+  operator and custom_check enums are pinned against the code by a
+  test.
+- F-16: `--try-rule` runs the real loader on a scratch dir - rules the
+  loader drops (unknown severity, empty expectations, unknown
+  custom_check) are rejected with the loader's reasons; without the
+  schema file (wheel install) this is the only guard.
+- F-18: a missing STONITH device no longer overwrites the separately
+  read `stonith-enabled` property (`stonith_configured` says the
+  device is absent).
+- F-20: `any_node` with all results SKIPPED/ERROR reports "could not
+  check" instead of "Failed on all nodes".
 - F-12: `--update` verifies the import reports the TARGET tag's version
   (read from the merged tree) - a stale or shadowing installation
   printed "Upgrade complete" with the old version.

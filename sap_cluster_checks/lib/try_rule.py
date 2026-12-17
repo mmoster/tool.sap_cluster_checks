@@ -127,12 +127,49 @@ def run_try_rule(rule_path: str, input_path: str = None, fixtures_dir: Path = FI
     2 the rule file is unreadable or schema-invalid."""
     try:
         data = yaml.safe_load(Path(rule_path).read_text(encoding="utf-8"))
-        rule = rule_from_yaml(data)
+        rule = rule_from_yaml(data)  # replaced by the loader result below
     except (OSError, yaml.YAMLError, KeyError, TypeError) as e:
         print(f"[ERROR] cannot load rule {rule_path}: {e}")
         return 2
     if not _validate_schema(data):
         return 2
+
+    # F-16 (re-review 2026-12-17): --try-rule mapped the YAML itself,
+    # so it OKed rules the real loader drops (unknown severity, empty
+    # expectations, unknown custom_check) - the loader decision is the
+    # authority. Run it on a scratch dir; its warnings are printed.
+    import tempfile
+
+    from ..rules.engine import RulesEngine
+
+    name = Path(rule_path).name
+    if not name.startswith("CHK_"):
+        name = f"CHK_{name}"
+    with tempfile.TemporaryDirectory() as tmp:
+        rules_dir = Path(tmp) / "rules"
+        rules_dir.mkdir()
+        (rules_dir / name).write_text(Path(rule_path).read_text(encoding="utf-8"), "utf-8")
+        import logging as _logging
+
+        captured = []
+
+        class _Capture(_logging.Handler):
+            def emit(self, record):
+                captured.append(record.getMessage())
+
+        handler = _Capture(level=_logging.WARNING)
+        lg = _logging.getLogger("sap_cluster_checks.rules.loader")
+        lg.addHandler(handler)
+        try:
+            loaded = RulesEngine(rules_path=str(rules_dir)).load_rules()
+        finally:
+            lg.removeHandler(handler)
+        for msg in captured:
+            print(f"  loader: {msg}")
+        if not loaded:
+            print("[ERROR] the rule loader drops this rule (see 'loader:' above)")
+            return 2
+        rule = loaded[0]
 
     if input_path:
         text = sys.stdin.read() if input_path == "-" else Path(input_path).read_text()

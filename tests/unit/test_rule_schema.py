@@ -112,3 +112,65 @@ def test_schema_rejects_defective_rules(rule_schema):
 
     # check_id that stops matching the CHK_<NAME>.yaml convention
     assert _mutated_errors(base, rule_schema, lambda r: r.update(check_id="chk_quorum"))
+
+
+class TestF15ExpectationsRequired:
+    """F-15 (re-review 2026-12-17): an empty expectations list passed the
+    schema while the loader silently dropped the rule - the schema says
+    it now: expectations is required and non-empty unless the rule is a
+    detection check or uses a custom_check handler."""
+
+    def test_plain_rule_without_expectations_is_rejected(self, rule_schema):
+        base = _load_first_rule()
+        errors = _mutated_errors(
+            base,
+            rule_schema,
+            lambda r: (
+                r["validation_logic"].pop("type", None),
+                r["validation_logic"].pop("custom_check", None),
+                r["validation_logic"].update({"scope": "node", "expectations": []}),
+            ),
+        )
+        assert any(list(e.absolute_path)[-1:] == ["expectations"] for e in errors), [
+            (list(e.absolute_path), e.message) for e in errors
+        ]
+
+    def test_detection_without_expectations_still_valid(self, rule_schema):
+        base = _load_first_rule()
+        rule = copy.deepcopy(base)
+        rule["validation_logic"] = {"scope": "cluster", "type": "detection"}
+        assert not list(rule_schema.iter_errors(rule))
+
+
+class TestSchemaEnumsPinned:
+    """The operator/custom_check enums are hand-synced with the code -
+    S-8 (re-review 2026-12-17): one pinning test instead."""
+
+    def test_operator_enum_matches_supported_operators(self, rule_schema):
+        from sap_cluster_checks.rules.operators import SUPPORTED_OPERATORS
+
+        enum = set(
+            rule_schema.schema["properties"]["validation_logic"]["properties"]["expectations"][
+                "items"
+            ]["properties"]["operator"]["enum"]
+        )
+        assert enum == set(SUPPORTED_OPERATORS)
+
+    def test_custom_check_enum_matches_the_registry(self, rule_schema):
+        from sap_cluster_checks.rules.handlers import CUSTOM_CHECK_HANDLERS
+
+        enum = set(
+            rule_schema.schema["properties"]["validation_logic"]["properties"]["custom_check"][
+                "enum"
+            ]
+        )
+        assert enum == set(CUSTOM_CHECK_HANDLERS) - {"detection"}, (
+            "detection is a type, not a custom_check"
+        )
+
+    def test_scope_enum_matches_the_engine(self, rule_schema):
+        enum = set(
+            rule_schema.schema["properties"]["validation_logic"]["properties"]["scope"]["enum"]
+        )
+        # every scope the engine can dispatch is in the schema enum
+        assert enum >= {"cluster", "node", "per_node", "any_node", "all_nodes_equal"}

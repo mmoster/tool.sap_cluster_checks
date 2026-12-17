@@ -164,3 +164,28 @@ class TestUnreadableArchiveFiles:
             "proc/mounts hana-install parse failed",
         ):
             assert fragment in logged, f"missing debug line: {fragment}"
+
+
+class TestF18StonithPropertyVsDevice:
+    def test_no_device_does_not_unset_the_property(self, monkeypatch):
+        """F-18: 'NO stonith device' overwrote the separately-read
+        stonith-enabled property with False - device-absent and
+        property-off are different facts."""
+        from sap_cluster_checks.lib.install_status import InstallStatusMixin
+
+        m = InstallStatusMixin()
+        m._install_status_cache = {}
+        m.debug = False
+        m.access_config = None
+
+        def fake_exec(cmd, node, method, user):
+            if "stonith-enabled" in cmd:
+                return True, "stonith-enabled: true"
+            if "pcs stonith status" in cmd:
+                return True, "NO stonith devices and stonith-enabled is not false"
+            return True, ""
+
+        monkeypatch.setattr(m, "_execute_check_cmd", fake_exec)
+        status = m.check_install_status(node="n1", method="ssh")
+        assert status["stonith_enabled"] is True, "the property keeps its own value"
+        assert status["stonith_configured"] is False, "the device is absent"

@@ -238,8 +238,14 @@ class ScopesMixin:
 
     def _aggregate_any_node(self, rule: RuleDefinition, results: list) -> List[CheckResult]:
         """any_node scope: pass when at least one node passed.
-        Verbatim from run_check."""
-        # Pass if at least one node passed
+
+        F-20 (re-review 2026-12-17): nothing PASSED and nothing FAILED
+        (all SKIPPED/ERROR) used to read 'Failed on all nodes' - a
+        verdict about checks that never evaluated. That case is now an
+        honest 'could not check' result; only real FAILED results are
+        a failure. Latent today (no shipped rule uses any_node), but
+        the schema allows the scope.
+        """
         passed = [r for r in results if r.status == CheckStatus.PASSED]
         if passed:
             return [
@@ -250,6 +256,21 @@ class ScopesMixin:
                     severity=Severity[rule.severity],
                     message=f"Passed on {len(passed)}/{len(results)} node(s)",
                     details={"passed_nodes": [r.node for r in passed]},
+                    node=None,
+                )
+            ]
+        real_failed = [r for r in results if r.status == CheckStatus.FAILED]
+        if not real_failed:
+            return [
+                CheckResult(
+                    check_id=rule.check_id,
+                    description=rule.description,
+                    status=CheckStatus.ERROR,
+                    severity=Severity[rule.severity],
+                    message=(
+                        f"Could not check on any node ({len(results)} node(s) skipped or errored)"
+                    ),
+                    details={"results": [{"node": r.node, "message": r.message} for r in results]},
                     node=None,
                 )
             ]

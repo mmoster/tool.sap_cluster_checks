@@ -6,6 +6,8 @@ worker exceptions, any_node aggregation, and all_nodes_equal
 comparison with the mismatch categorization.
 """
 
+from types import SimpleNamespace
+
 from sap_cluster_checks.rules.engine import (
     CheckResult,
     CheckStatus,
@@ -404,3 +406,33 @@ class TestTopologyAndWorkloadFilters:
         results = engine.run_check(rule, {"n1": SSH})
         assert len(results) == 1
         assert results[0].status == CheckStatus.PASSED
+
+
+class TestF20AnyNodeAggregation:
+    def _aggregate(self, results):
+        engine = RulesEngine()
+        rule = _rule(scope="any_node")
+        return engine._aggregate_any_node(rule, results)
+
+    def test_all_skipped_is_not_a_failure_verdict(self):
+        """F-20: all-SKIPPED/ERROR read 'Failed on all nodes' - a verdict
+        about checks that never evaluated."""
+        results = [self._res("n1", CheckStatus.SKIPPED), self._res("n2", CheckStatus.ERROR)]
+        agg = self._aggregate(results)
+        assert agg[0].status == CheckStatus.ERROR
+        assert "Could not check" in agg[0].message
+
+    def test_real_failures_still_fail(self):
+        results = [self._res("n1", CheckStatus.FAILED), self._res("n2", CheckStatus.SKIPPED)]
+        agg = self._aggregate(results)
+        assert agg[0].status == CheckStatus.FAILED
+        assert agg[0].message == "Failed on all nodes"
+
+    def test_one_pass_still_passes(self):
+        results = [self._res("n1", CheckStatus.PASSED), self._res("n2", CheckStatus.FAILED)]
+        agg = self._aggregate(results)
+        assert agg[0].status == CheckStatus.PASSED
+
+    @staticmethod
+    def _res(node, status):
+        return SimpleNamespace(node=node, status=status, message="m")

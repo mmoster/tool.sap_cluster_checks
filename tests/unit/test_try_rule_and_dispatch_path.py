@@ -226,3 +226,65 @@ class TestSchemaAvailability:
         monkeypatch.setattr(try_rule, "SCHEMA_PATH", tmp_path / "none.json")
         assert try_rule.run_try_rule(str(REPLICATION)) == 0
         assert "not found" in capsys.readouterr().out
+
+
+class TestF16TryRuleRunsTheRealLoader:
+    """F-16: --try-rule mapped the YAML itself and OKed rules the real
+    loader drops. The loader now decides (scratch rules dir); with the
+    schema file absent (a wheel install), it is the only guard."""
+
+    def _rule(self, tmp_path, body):
+        p = tmp_path / "CHK_TRY.yaml"
+        p.write_text(body)
+        return str(p)
+
+    PARSER = "parser:\n  type: regex\n  search_patterns:\n    - name: k\n      regex: 'k: (\\S+)'\n      group: 1\n"
+
+    def test_rule_the_loader_drops_is_rejected(self, tmp_path, capsys, monkeypatch):
+        import sap_cluster_checks.lib.try_rule as tr
+
+        monkeypatch.setattr(tr, "SCHEMA_PATH", tmp_path / "no-schema.json")
+        from sap_cluster_checks.lib.try_rule import run_try_rule
+
+        path = self._rule(
+            tmp_path,
+            "check_id: CHK_TRY\ndescription: d\nversion: '1.0'\nseverity: WARNING\n"
+            "enabled: true\nvalidation_logic:\n  scope: node\n"
+            f"source_definitions:\n  live_cmd: /usr/bin/true\n{self.PARSER}",
+        )
+        assert run_try_rule(path) == 2
+        out = capsys.readouterr().out
+        assert "loader drops this rule" in out
+        assert "empty expectations" in out
+
+    def test_unknown_severity_is_rejected(self, tmp_path, capsys, monkeypatch):
+        import sap_cluster_checks.lib.try_rule as tr
+
+        monkeypatch.setattr(tr, "SCHEMA_PATH", tmp_path / "no-schema.json")
+        from sap_cluster_checks.lib.try_rule import run_try_rule
+
+        path = self._rule(
+            tmp_path,
+            "check_id: CHK_TRY\ndescription: d\nversion: '1.0'\nseverity: FATAL\n"
+            "enabled: true\nvalidation_logic:\n  scope: node\n"
+            "  expectations:\n    - key: k\n      operator: exists\n"
+            f"source_definitions:\n  live_cmd: /usr/bin/true\n{self.PARSER}",
+        )
+        assert run_try_rule(path) == 2
+        assert "unknown severity" in capsys.readouterr().out
+
+    def test_loadable_rule_still_runs_its_cases(self, tmp_path, capsys):
+        from sap_cluster_checks.lib.try_rule import run_try_rule
+
+        path = self._rule(
+            tmp_path,
+            "check_id: CHK_TRY\ndescription: d\nversion: '1.0'\nseverity: WARNING\n"
+            "enabled: true\noptional: false\n"
+            "validation_logic:\n  scope: node\n"
+            "  expectations:\n    - key: k\n      operator: exists\n"
+            f"source_definitions:\n  live_cmd: /usr/bin/true\n{self.PARSER}"
+            "acceptance:\n  - case: holds\n    input: 'k: yes'\n    expect:\n"
+            "      status: PASSED\n      parsed:\n        k: 'yes'\n",
+        )
+        assert run_try_rule(path) == 0
+        assert "1/1 cases as specified" in capsys.readouterr().out

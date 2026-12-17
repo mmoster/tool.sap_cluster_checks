@@ -27,7 +27,11 @@
       "description": "Rule definition version. Keep quoted: unquoted 1.10 is parsed as the float 1.1 by YAML."
     },
     "severity": {
-      "enum": ["CRITICAL", "WARNING", "INFO"],
+      "enum": [
+        "CRITICAL",
+        "WARNING",
+        "INFO"
+      ],
       "description": "Report severity when the check fails. Expectations may override per-expectation."
     },
     "description": {
@@ -59,21 +63,43 @@
     "topology_filter": {
       "description": "Only run when the detected cluster topology matches (e.g. Scale-Out). String, list of strings, or null for all topologies.",
       "oneOf": [
-        { "type": "string" },
-        { "type": "array", "items": { "type": "string" }, "minItems": 1 },
-        { "type": "null" }
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "workload_filter": {
       "description": "Only run when the detected SAP workload matches (sap_hana or sap_app). String, list of strings, or null for all workloads. sap_hana: SAPHana/SAPHanaController/SAPHanaTopology clusters; sap_app: SAP application server instances (ASCS/ERS/PAS/AAS) managed by SAPInstance/SAPStartSrv agents. Cost-optimized S/4HANA clusters carry both, so rules of either kind run there.",
       "anyOf": [
-        { "enum": ["sap_hana", "sap_app"] },
+        {
+          "enum": [
+            "sap_hana",
+            "sap_app"
+          ]
+        },
         {
           "type": "array",
-          "items": { "enum": ["sap_hana", "sap_app"] },
+          "items": {
+            "enum": [
+              "sap_hana",
+              "sap_app"
+            ]
+          },
           "minItems": 1
         },
-        { "type": "null" }
+        {
+          "type": "null"
+        }
       ]
     },
     "source_definitions": {
@@ -81,9 +107,21 @@
       "additionalProperties": false,
       "description": "How the engine collects raw output. At least one source is required: live_cmd (SSH/local execution), sos_path (file glob in the sosreport), or sos_cmd (command executed against a sosreport file).",
       "anyOf": [
-        { "required": ["live_cmd"] },
-        { "required": ["sos_path"] },
-        { "required": ["sos_cmd"] }
+        {
+          "required": [
+            "live_cmd"
+          ]
+        },
+        {
+          "required": [
+            "sos_path"
+          ]
+        },
+        {
+          "required": [
+            "sos_cmd"
+          ]
+        }
       ],
       "properties": {
         "live_cmd": {
@@ -98,7 +136,10 @@
         },
         "sos_path_alternates": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "Fallback sos_paths tried in order when sos_path does not match."
         },
         "timeout": {
@@ -116,22 +157,39 @@
           "type": "string",
           "minLength": 1,
           "description": "sosreport file (path or glob, may contain {file}-independent wildcards) that sos_cmd operates on. Required together with sos_cmd."
+        },
+        "preflight_check": {
+          "type": "boolean",
+          "description": "Skip the command-availability pre-probe when false (default true). F-14 (re-review 2026-12-17): the engine read this key but the schema forbade it - a dead knob."
         }
       },
       "allOf": [
         {
-          "if": { "required": ["sos_cmd"] },
-          "then": { "required": ["sos_cmd_file"] }
+          "if": {
+            "required": [
+              "sos_cmd"
+            ]
+          },
+          "then": {
+            "required": [
+              "sos_cmd_file"
+            ]
+          }
         }
       ]
     },
     "parser": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "search_patterns"],
+      "required": [
+        "type",
+        "search_patterns"
+      ],
       "properties": {
         "type": {
-          "enum": ["regex"],
+          "enum": [
+            "regex"
+          ],
           "description": "Parser implementation. Only the regex parser exists today; new parser types must be added to the engine and here together."
         },
         "multiline": {
@@ -144,7 +202,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "regex"],
+            "required": [
+              "name",
+              "regex"
+            ],
             "properties": {
               "name": {
                 "type": "string",
@@ -174,17 +235,31 @@
     "validation_logic": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["scope"],      "properties": {
+      "required": [
+        "scope"
+      ],
+      "properties": {
         "scope": {
-          "enum": ["cluster", "node", "per_node", "any_node", "all_nodes_equal"],
+          "enum": [
+            "cluster",
+            "node",
+            "per_node",
+            "any_node",
+            "all_nodes_equal"
+          ],
           "description": "Aggregation scope: cluster (one passing node represents the cluster), node/per_node (every node evaluated, per_node is the enforced variant), all_nodes_equal (compared across nodes via compare_keys)."
         },
         "type": {
-          "enum": ["detection"],
+          "enum": [
+            "detection"
+          ],
           "description": "Special handling: detection checks gather information instead of validating expectations (expects an empty expectations list)."
         },
         "match_mode": {
-          "enum": ["all", "any"],
+          "enum": [
+            "all",
+            "any"
+          ],
           "description": "Whether all (default) or at least one expectation must pass."
         },
         "cluster_retry_if": {
@@ -193,13 +268,19 @@
           "description": "Parsed key name; if it has a value, the engine retries the check on the next node (e.g. hdbnsutil_failed for majority maker nodes without HANA)."
         },
         "custom_check": {
-          "enum": ["clone_max_validation", "hadr_hooks_validation"],
+          "enum": [
+            "clone_max_validation",
+            "hadr_hooks_validation"
+          ],
           "description": "Name of a registered custom_check handler (rules/handlers/), used when expectations cannot express the check. New custom checks are a new handler module plus a registry entry plus this enum - nothing in the execution path changes."
         },
         "compare_keys": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "Parsed keys compared for equality across all nodes (scope: all_nodes_equal only)."
         },
         "expectations": {
@@ -207,7 +288,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["key", "operator"],
+            "required": [
+              "key",
+              "operator"
+            ],
             "properties": {
               "key": {
                 "type": "string",
@@ -236,7 +320,11 @@
                 "description": "Reference for value comparison operators (eq/ne/in/not_in/contains/regex/gt/lt). Scalar, list, or boolean; exists/not_exists ignore it (value: true is a harmless convention)."
               },
               "severity": {
-                "enum": ["CRITICAL", "WARNING", "INFO"],
+                "enum": [
+                  "CRITICAL",
+                  "WARNING",
+                  "INFO"
+                ],
                 "description": "Per-expectation severity override."
               },
               "message": {
@@ -252,7 +340,42 @@
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "type": {
+                      "const": "detection"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "required": [
+                    "custom_check"
+                  ]
+                }
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "expectations"
+            ],
+            "properties": {
+              "expectations": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
     },
     "acceptance": {
       "type": "array",
@@ -261,10 +384,21 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["case", "expect"],
+        "required": [
+          "case",
+          "expect"
+        ],
         "oneOf": [
-          { "required": ["input"] },
-          { "required": ["input_file"] }
+          {
+            "required": [
+              "input"
+            ]
+          },
+          {
+            "required": [
+              "input_file"
+            ]
+          }
         ],
         "properties": {
           "case": {
@@ -284,14 +418,25 @@
           "expect": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["status"],
+            "required": [
+              "status"
+            ],
             "properties": {
               "status": {
-                "enum": ["PASSED", "FAILED", "SKIPPED", "ERROR"],
+                "enum": [
+                  "PASSED",
+                  "FAILED",
+                  "SKIPPED",
+                  "ERROR"
+                ],
                 "description": "Engine result status for this input."
               },
               "severity": {
-                "enum": ["CRITICAL", "WARNING", "INFO"],
+                "enum": [
+                  "CRITICAL",
+                  "WARNING",
+                  "INFO"
+                ],
                 "description": "Optional: also assert the result severity (pins per-expectation overrides)."
               },
               "parsed": {
@@ -301,13 +446,19 @@
               "message_contains": {
                 "type": "array",
                 "minItems": 1,
-                "items": { "type": "string", "minLength": 1 },
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "description": "Optional substrings the result message must contain."
               },
               "not_message_contains": {
                 "type": "array",
                 "minItems": 1,
-                "items": { "type": "string", "minLength": 1 },
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "description": "Optional substrings the result message must NOT contain."
               }
             }
