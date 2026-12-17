@@ -99,6 +99,16 @@ design with a unique cluster_id.
   reports why a dispatch manifest failed to load.
 - R-6: an implausible clone-max value in a sosreport drops that field
   with a warning instead of losing the whole configuration extraction.
+- F-11: the crm_node fallback in `discover_cluster_from_node` uses the
+  shared pcs-status node pipeline again - it had drifted to a grep that
+  matched the `cluster_name:` line (phantom node) and dropped Standby
+  members.
+- R-8: the remote-derived node list passes the S4 plausibility filter
+  (it was the only list without it; the names become SSH targets for
+  the sosreport fetch).
+- R-7: reading untrusted sosreport files is capped (64 MiB) and the
+  node name passes valid_hostname before it feeds the path join;
+  empty-file semantics (F5) unchanged.
 - HADR sudoers (audit F3 leftover, follow-up review): a Cmnd_Alias
   form counts only when a sidadm NOPASSWD grant actually uses that
   alias - `Defaults!OTHER_CMDS !requiretty` plus an unrelated sidadm

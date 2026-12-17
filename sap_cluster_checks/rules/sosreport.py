@@ -20,6 +20,27 @@ from .models import RuleDefinition
 
 logger = logging.getLogger(__name__)
 
+# R-7 (re-review 2026-12-17): shared capped read for untrusted archive
+# files. Keeps the F5 empty-file failure semantics.
+MAX_SOS_READ = 64 * 1024 * 1024
+
+
+def _read_capped(path, max_bytes: int = None) -> Tuple[bool, str]:
+    """Read a file up to max_bytes (default: the module cap); (False,
+    reason) on empty or oversize."""
+    if max_bytes is None:
+        max_bytes = MAX_SOS_READ
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        content = f.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        return False, f"File exceeds the {max_bytes // (1024 * 1024)} MiB read cap: {path}"
+    if not content.strip():
+        # F5 (external audit 2026-12-16): an existing-but-empty capture
+        # is not data - fail like a missing file so the consumer's
+        # "Data not available in SOSreport" skip picks it up.
+        return False, f"File is empty: {path}"
+    return True, content
+
 
 class SosreportMixin:
     """Offline analysis: resolve, read, and collect from SOSreports."""
@@ -115,6 +136,14 @@ class SosreportMixin:
         """Read data from SOSreport directory."""
         import glob as glob_module
 
+        # R-7 (re-review 2026-12-17): the node name comes from saved
+        # config / archive content and ends up in a path join - the
+        # same S4 plausibility rule as every other hostname source
+        from ..executor import valid_hostname
+
+        if not valid_hostname(node):
+            return False, f"Implausible node name '{node}'"
+
         sos_base_path = Path(sos_base)
 
         # Resolve the node's sosreport directory (shared resolver,
@@ -122,6 +151,10 @@ class SosreportMixin:
         node_sos = self._sosreport_dir_for_node(sos_base_path, node)
         if node_sos is None:
             return False, f"No sosreport directory for node '{node}' under {sos_base}"
+
+        # R-7: untrusted archive files are read with a size cap - a
+        # crafted 'file' could make the process read gigabytes
+        MAX_READ = 64 * 1024 * 1024
 
         # Check if sos_path contains glob patterns
         if "*" in sos_path or "?" in sos_path:
@@ -134,18 +167,7 @@ class SosreportMixin:
             if matches:
                 # Use first matching file
                 try:
-                    with open(matches[0], "r", encoding="utf-8", errors="replace") as f:
-                        content = f.read()
-                    if not content.strip():
-                        # F5 (external audit 2026-12-16): an existing-but-empty
-                        # capture is not data. The chain used to hand "" to the
-                        # parser, so every regex matched nothing and every
-                        # absence check passed vacuously - a truncated capture
-                        # reported "no failed resource actions". Fail like a
-                        # missing file; the consumer's "Data not available in
-                        # SOSreport" skip picks it up.
-                        return False, f"File is empty: {matches[0]}"
-                    return True, content
+                    return _read_capped(matches[0], MAX_READ)
                 except Exception as e:
                     return False, str(e)
             return False, f"No files matching pattern: {pattern}"
@@ -153,12 +175,7 @@ class SosreportMixin:
         file_path = node_sos / sos_path
         if file_path.exists():
             try:
-                with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                    content = f.read()
-                if not content.strip():
-                    # F5 (external audit 2026-12-16): see the glob branch above
-                    return False, f"File is empty: {file_path}"
-                return True, content
+                return _read_capped(file_path, MAX_READ)
             except Exception as e:
                 return False, str(e)
 

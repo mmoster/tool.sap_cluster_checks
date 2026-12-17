@@ -985,3 +985,43 @@ def test_fetch_sosreports_empty_config_degrades_not_crashes(tmp_path, capsys):
     result = fetch_sosreports(Path(str(cfg)), cluster_name="whatever")
     assert result == []
     assert "not found in configuration" in capsys.readouterr().err
+
+
+class TestF11R8NodeListFromRemote:
+    def test_implausible_node_names_are_excluded(self, monkeypatch):
+        """R-8: the remote-derived node list was the only one without the
+        S4 filter - a hostile node could smuggle an injection-shaped
+        value in (it becomes an SSH target for the fetch)."""
+        from sap_cluster_checks.access.sosreport_ops import discover_cluster_from_node
+
+        _fake_run_ssh(
+            monkeypatch,
+            [
+                ("echo ok", (True, "ok")),
+                (
+                    "CLUSTER_RUNNING",
+                    (
+                        True,
+                        "CLUSTER_RUNNING=yes\nCLUSTER_NAME=clu\n"
+                        "CLUSTER_NODES=hana-03 hana-04 evil;node node-1\n",
+                    ),
+                ),
+            ],
+        )
+        result = discover_cluster_from_node("hana-03")
+        assert result["nodes"] == ["hana-03", "hana-04", "node-1"]
+
+    def test_cluster_name_marker_is_not_a_node(self):
+        """F-11 anchor: the pcs fallback drift is pinned by the shared
+        filter import; the phantom 'cluster_name:' grep produced a node
+        named like the cluster. The remote script uses
+        PCS_STATUS_NODES_FILTER (same pipeline as ssh_discovery)."""
+        import inspect
+
+        from sap_cluster_checks.access import sosreport_ops
+        from sap_cluster_checks.access.ssh_discovery import PCS_STATUS_NODES_FILTER
+
+        src = inspect.getsource(sosreport_ops)
+        assert "PCS_STATUS_NODES_FILTER" in src
+        assert "(Online|Standby):\\s*\\K" not in src, "the drifted grep is gone"
+        assert "Standby" in PCS_STATUS_NODES_FILTER

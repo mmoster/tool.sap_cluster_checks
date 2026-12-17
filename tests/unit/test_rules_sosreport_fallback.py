@@ -561,3 +561,33 @@ class TestF5EmptyCaptureIsNotData:
         assert results[0].status == CheckStatus.PASSED, (
             "the chain must advance past the empty capture to the alternate"
         )
+
+
+class TestR7ReadSosreportGuards:
+    def test_implausible_node_name_is_rejected(self, tmp_path):
+        """R-7: the node name feeds the path join without the S4 check."""
+        from sap_cluster_checks.rules.engine import RulesEngine
+
+        ok, msg = RulesEngine()._read_sosreport("etc/hostname", "bad; node", str(tmp_path))
+        assert ok is False
+        assert "Implausible node" in msg
+
+    def test_file_over_the_cap_fails(self, tmp_path, monkeypatch):
+        """R-7: unbounded read on untrusted archive files - a crafted
+        file must not be read in full."""
+        import sap_cluster_checks.rules.sosreport as som
+
+        big = tmp_path / "big"
+        big.write_text("x" * 128)
+        monkeypatch.setattr(som, "MAX_SOS_READ", 64)
+        ok, msg = som._read_capped(big)
+        assert ok is False
+        assert "read cap" in msg
+
+    def test_empty_file_still_fails_like_missing(self, tmp_path):
+        from sap_cluster_checks.rules.sosreport import _read_capped
+
+        empty = tmp_path / "empty"
+        empty.write_text("")
+        ok, msg = _read_capped(empty)
+        assert ok is False and "empty" in msg

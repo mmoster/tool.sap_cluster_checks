@@ -28,6 +28,7 @@ import yaml
 
 from .. import executor  # unified SSH/SCP executor (pools below use 'pool')
 from ..lib.utils import prompt_choice
+from .ssh_discovery import PCS_STATUS_NODES_FILTER, _filter_plausible_hostnames
 
 logger = logging.getLogger(__name__)
 
@@ -518,7 +519,11 @@ echo "CLUSTER_NAME=$CLUSTER_NAME"
 # line alone skips standby nodes, which then got no sosreport (finding 21)
 NODES=""
 NODES=$({sudo_prefix}crm_node -l 2>/dev/null | awk '{{print $2}}' | sort -u | tr '\\n' ' ')
-[ -z "$NODES" ] && NODES=$({sudo_prefix}pcs status nodes 2>/dev/null | grep -oP '(Online|Standby):\\s*\\K.*' | tr -d '[]' | tr ' ' '\\n' | grep -v '^$' | sort -u | tr '\\n' ' ')
+# F-11 (re-review 2026-12-17): this fallback had drifted from the
+# discovery filter - 'pcs status nodes' also prints 'cluster_name:' and
+# the grep matched any line residue, inventing phantom nodes and
+# dropping Standby members. Same shared pipeline as ssh_discovery.
+[ -z "$NODES" ] && NODES=$({sudo_prefix}pcs status nodes 2>/dev/null | {PCS_STATUS_NODES_FILTER} | tr ' ' '\\n' | grep -v '^$' | sort -u | tr '\\n' ' ')
 [ -z "$NODES" ] && NODES=$(grep -oP 'ring0_addr:\\s*\\K\\S+' /etc/corosync/corosync.conf 2>/dev/null | tr '\\n' ' ')
 [ -z "$NODES" ] && NODES=$(grep -oP 'name:\\s*\\K\\S+' /etc/corosync/corosync.conf 2>/dev/null | grep -v '^$' | tr '\\n' ' ')
 echo "CLUSTER_NODES=$NODES"
@@ -545,7 +550,13 @@ echo "CLUSTER_NODES=$NODES"
             elif line.startswith("CLUSTER_NODES="):
                 nodes_str = line.split("=", 1)[1].strip()
                 if nodes_str:
-                    result["nodes"] = [n.strip() for n in nodes_str.split() if n.strip()]
+                    # R-8 (re-review 2026-12-17): the node names are
+                    # remote-controlled output (the ONLY list without
+                    # the S4 plausibility filter) - they become SSH
+                    # targets for fetching sosreports
+                    result["nodes"] = _filter_plausible_hostnames(
+                        nodes_str.split(), "pcs/crm_node node list"
+                    )
 
         # If no nodes found, at least include the seed node
         if not result["nodes"]:
