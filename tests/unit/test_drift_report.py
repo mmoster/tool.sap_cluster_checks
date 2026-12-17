@@ -29,6 +29,22 @@ class TestBuildRunDiff:
         assert diff["new_checks"] == []
         assert diff["removed_checks"] == []
 
+    def test_duplicate_result_key_keeps_last_and_logs(self, caplog):
+        # R-5 (five-pillar review): duplicate (check_id, node) entries
+        # must not silently disappear - last-wins stays, but a warning
+        # names the duplicate key (E1).
+        baseline = [_res("CHK_A", "PASSED", "n1")]
+        current = [
+            _res("CHK_A", "FAILED", "n1", severity="CRITICAL", message="first"),
+            _res("CHK_A", "FAILED", "n1", severity="WARNING", message="second"),
+        ]
+        with caplog.at_level("WARNING", logger="sap_cluster_checks.lib.drift_report"):
+            diff = build_run_diff(baseline, current)
+        # The kept result is the LAST one: a warning finding, not a new failure (B11)
+        assert diff["new_failures"] == []
+        assert diff["new_warnings"][0]["message"] == "second"
+        assert any("duplicate result key" in rec.message for rec in caplog.records)
+
     def test_new_failure_and_resolution(self):
         baseline = [
             _res("CHK_A", "PASSED", "n1", severity="CRITICAL"),

@@ -53,8 +53,25 @@ def _is_failing(result: dict) -> bool:
 
 
 def _index(results: list) -> dict:
-    """Index a result list by (check_id, node)."""
-    return {(r.get("check_id"), r.get("node")): r for r in results}
+    """Index a result list by (check_id, node).
+
+    R-5 (five-pillar review 2026-12-16): the plain dict comprehension
+    silently kept the LAST result for a duplicate (check_id, node) key -
+    whether any check legitimately emits such duplicates was an open
+    question. Duplicates are now logged (E1) and still last-wins, so
+    the drift report's behavior is unchanged but no longer invisible.
+    """
+    indexed = {}
+    for r in results:
+        key = (r.get("check_id"), r.get("node"))
+        if key in indexed:
+            logger.warning(
+                "drift_report: duplicate result key (check_id=%s, node=%s) - keeping the last result",
+                key[0],
+                key[1],
+            )
+        indexed[key] = r
+    return indexed
 
 
 def _short(message: str, limit: int = 80) -> str:
