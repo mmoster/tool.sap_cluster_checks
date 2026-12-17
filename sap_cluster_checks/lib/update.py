@@ -69,10 +69,35 @@ def _is_ancestor(repo, ancestor, descendant) -> bool:
     return _git(["merge-base", "--is-ancestor", ancestor, descendant], repo).returncode == 0
 
 
-def _dirty(repo) -> bool:
-    """Modified or staged files block the fast-forward; untracked do not."""
-    out = _git(["status", "--porcelain"], repo).stdout or ""
-    return any(not line.startswith("?? ") for line in out.splitlines())
+def _dirty(repo):
+    """Modified or staged files block the fast-forward; untracked do not.
+
+    R-10 (re-review 2026-12-17): a FAILED git status printed nothing
+    and counted as clean - fail closed now, an unreadable worktree
+    blocks the update.
+    """
+    res = _git(["status", "--porcelain"], repo)
+    if res.returncode != 0:
+        print(f"error: cannot read the worktree state ({(res.stderr or '').strip()[:120]})")
+        print("  - the update is refused (fail closed)")
+        return True  # refuse
+    return any(not line.startswith("?? ") for line in (res.stdout or "").splitlines())
+
+
+def _tag_signature_state(repo, tag) -> str:
+    """'signed', 'unsigned' or 'bad' for a tag (R-10, re-review
+    2026-12-17). A signed tag that fails git verify-tag is 'bad'; a
+    tag without a signature is 'unsigned' (warned, not fatal - all
+    tags to date are unsigned; releases should switch to signed tags)."""
+    if not tag:
+        return "unsigned"
+    raw = _git(["cat-file", "tag", tag], repo)
+    if raw.returncode != 0:
+        return "unsigned"
+    if "BEGIN PGP SIGNATURE" not in (raw.stdout or ""):
+        return "unsigned"
+    verified = _git(["verify-tag", tag], repo, timeout=60)
+    return "signed" if verified.returncode == 0 else "bad"
 
 
 def _confirm(prompt: str, assume_yes: bool) -> bool:
@@ -163,6 +188,19 @@ def run_update(target: str = "release", assume_yes: bool = False) -> int:
         return 1
 
     behind = _git(["rev-list", "--count", f"{head}..{ref_sha}"], repo).stdout.strip()
+
+    # R-10 (re-review 2026-12-17): a tag with a BAD signature is
+    # refused before anything is merged or installed. Unsigned tags
+    # warn (all tags to date are unsigned; releases should switch to
+    # signed tags).
+    if target != "main":
+        sig_state = _tag_signature_state(repo, ref)
+        if sig_state == "bad":
+            print(f"error: tag {ref} carries an INVALID signature - refusing to update.")
+            return 1
+        if sig_state == "unsigned":
+            print(f"\n  [NOTE] tag {ref} is unsigned - its origin is not verifiable.")
+            print("         (Releases should publish signed tags: git tag -s.)")
 
     print(f"\n  Current: {__version__}  ({head[:8]})")
     print(f"  Target:  {target_desc}  ({ref_sha[:8]})")

@@ -402,3 +402,85 @@ class TestF12VersionVerify:
         (tmp_path / "sap_cluster_checks.egg-info").mkdir()
         assert run_update(assume_yes=True) == 0
         assert "Upgrade complete: 3.2.0" in capsys.readouterr().out
+
+
+class TestR10TagSignatureAndDirtyFailClosed:
+    def test_failed_git_status_blocks_the_update(self, monkeypatch, tmp_path, capsys):
+        """R-10: a FAILED 'git status' printed nothing and counted as
+        clean - the update proceeded over an unreadable worktree. Fail
+        closed now."""
+        responses = [
+            (["rev-parse", "--git-dir"], _result()),
+            (["status", "--porcelain"], _result(rc=128, err="fatal: unsafe repository")),
+        ]
+        _harness(monkeypatch, tmp_path, responses)
+        assert run_update() == 1
+        out = capsys.readouterr().out
+        assert "cannot read the worktree state" in out
+
+    def test_bad_tag_signature_is_refused(self, monkeypatch, tmp_path, capsys):
+        """R-10: a tag whose signature fails verification is refused
+        before the merge."""
+        git = GIT_OK + [
+            (
+                ["cat-file", "tag", "v3.2.0"],
+                _result(
+                    out="object x\ntype tag\ntag v3.2.0\n"
+                    "-----BEGIN PGP SIGNATURE-----\nblah\n-----END PGP SIGNATURE-----\n"
+                ),
+            ),
+            (["verify-tag", "v3.2.0"], _result(rc=1, err="gpg: BAD signature")),
+        ]
+        _harness(monkeypatch, tmp_path, git)
+        assert run_update(assume_yes=True) == 1
+        out = capsys.readouterr().out
+        assert "INVALID signature" in out
+        assert not any(c[:2] == ["merge", "--ff-only"] for c in [])
+
+    def test_unsigned_tag_warns_but_proceeds(self, monkeypatch, tmp_path, capsys):
+        git = GIT_OK + [
+            (["cat-file", "tag", "v3.2.0"], _result(out="object x\ntype tag\ntag v3.2.0\n")),
+            (
+                ["show", "bbbb2222:sap_cluster_checks/version.py"],
+                _result(out='__version__ = "3.2.0"\n'),
+            ),
+        ]
+        _harness(
+            monkeypatch,
+            tmp_path,
+            git,
+            run_responses=[
+                ([sys_prefix(), "-m", "pip", "show"], _result(rc=1)),
+                ([sys_prefix(), "-c"], _result(out="3.2.0\n")),
+            ],
+        )
+        (tmp_path / "sap_cluster_checks.egg-info").mkdir()
+        assert run_update(assume_yes=True) == 0
+        out = capsys.readouterr().out
+        assert "unsigned" in out
+        assert "Upgrade complete: 3.2.0" in out
+
+    def test_good_signature_proceeds(self, monkeypatch, tmp_path, capsys):
+        git = GIT_OK + [
+            (
+                ["cat-file", "tag", "v3.2.0"],
+                _result(out="object x\n-----BEGIN PGP SIGNATURE-----\nblah\n"),
+            ),
+            (["verify-tag", "v3.2.0"], _result()),
+            (
+                ["show", "bbbb2222:sap_cluster_checks/version.py"],
+                _result(out='__version__ = "3.2.0"\n'),
+            ),
+        ]
+        _harness(
+            monkeypatch,
+            tmp_path,
+            git,
+            run_responses=[
+                ([sys_prefix(), "-m", "pip", "show"], _result(rc=1)),
+                ([sys_prefix(), "-c"], _result(out="3.2.0\n")),
+            ],
+        )
+        (tmp_path / "sap_cluster_checks.egg-info").mkdir()
+        assert run_update(assume_yes=True) == 0
+        assert "unsigned" not in capsys.readouterr().out

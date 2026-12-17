@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- R-10: `--update` refuses a tag whose signature fails verification
+  before anything is merged or installed, warns on unsigned tags, and
+  a FAILED `git status` blocks the update instead of counting as
+  clean.
 - F-14: `preflight_check` in `source_definitions` is legal (schema) -
   the engine read a knob the schema forbade.
 - F-15: the schema requires non-empty `expectations` unless the rule
