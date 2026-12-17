@@ -1189,6 +1189,14 @@ def _action_report(args, ctx):
 
     try:
         out = generate_report_from_yaml(args.report)
+    except ImportError as e:
+        # follow-up review (2026-12-17): without fpdf2 the action
+        # crashed with a traceback - the action table runs outside the
+        # run's error boundary. A missing optional package is an
+        # install hint, not a crash.
+        print(f"error: {e}", file=sys.stderr)
+        print("       Install the PDF extra: pip install fpdf2", file=sys.stderr)
+        sys.exit(2)
     except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         sys.exit(1)

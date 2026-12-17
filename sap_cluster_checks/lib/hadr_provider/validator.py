@@ -23,6 +23,34 @@ from .suggestions import (
 )
 
 
+def _sudoers_entry_satisfied(entry, all_sudoers: str) -> bool:
+    """Is this expected sudoers entry present as a real permission?
+
+    Direct forms are anchored to the sidadm on their own line and count
+    as found. Cmnd_Alias forms (named group 'aliases') cannot name the
+    sidadm on their line: F3 (external audit 2026-12-16) required SOME
+    sidadm grant line, but the follow-up review (2026-12-17) showed
+    that 'Defaults!OTHER_CMDS !requiretty' plus an unrelated sidadm
+    grant validated as 'requiretty disabled'. The alias match now
+    counts only when a sidadm NOPASSWD grant line USES one of the
+    matched alias names.
+    """
+    for m in re.finditer(entry.line_pattern, all_sudoers, re.IGNORECASE):
+        aliases = (m.groupdict() or {}).get("aliases")
+        if not aliases:
+            return True  # direct, sidadm-anchored form
+        if not entry.also_requires:
+            return True
+        for alias in re.split(r"\s*,\s*", aliases.strip()):
+            if alias and re.search(
+                rf"{entry.also_requires}[^\n]*\b{re.escape(alias)}\b",
+                all_sudoers,
+                re.IGNORECASE,
+            ):
+                return True
+    return False
+
+
 class HadrValidator:
     """Validate HA/DR provider hook configuration."""
 
@@ -250,16 +278,7 @@ class HadrValidator:
         )
 
         for entry in expected.sudoers_entries:
-            pattern = entry.line_pattern
-            matched = re.search(pattern, all_sudoers, re.IGNORECASE)
-            if matched and entry.also_requires:
-                # F3 (external audit 2026-12-16): the Cmnd_Alias forms
-                # cannot name the sidadm on their own line - an alias
-                # definition without a sidadm grant line somewhere is
-                # not a permission. Direct anchored grants satisfy this
-                # requirement with their own line.
-                if not re.search(entry.also_requires, all_sudoers, re.IGNORECASE):
-                    matched = None
+            matched = _sudoers_entry_satisfied(entry, all_sudoers)
             if not matched:
                 is_optional = entry.is_optional
                 # hookHelper becomes required when action_on_lost=fence

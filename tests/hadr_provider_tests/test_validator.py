@@ -597,6 +597,54 @@ class TestSudoersAnchoring:
         )
         assert self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers) == []
 
+    def test_requiretty_alias_must_be_granted_to_the_sidadm(self):
+        """Follow-up review (2026-12-17), audit F3 leftover:
+        'Defaults!OTHER_CMDS !requiretty' plus an UNRELATED sidadm grant
+        validated as 'requiretty disabled' - also_requires accepted any
+        sidadm grant, even one not using the alias."""
+        sudoers = "\n".join(
+            [
+                "Defaults!OTHER_CMDS !requiretty",
+                "Cmnd_Alias OTHER_CMDS = /usr/bin/true",
+                "s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_*",
+                "s4dadm ALL=(ALL) NOPASSWD: /usr/bin/SAPHanaSR-hookHelper --sid=S4D --case=*",
+            ]
+        )
+        findings = self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers)
+        assert [f.what_is_wrong for f in findings] == [
+            "Sudoers entry missing: Disable requiretty for sidadm"
+        ], "only requiretty is missing - OTHER_CMDS is not granted to s4dadm"
+
+    def test_hookhelper_alias_for_another_sid_is_not_a_permission(self):
+        """Follow-up review: the hookHelper Cmnd_Alias pattern did not
+        check --sid=; an alias for ANOTHER SID's hookHelper (granted to
+        s4dadm) validated as this SID's permission."""
+        sudoers = "\n".join(
+            [
+                "Defaults:s4dadm !requiretty",
+                "Cmnd_Alias FENCE = /usr/bin/SAPHanaSR-hookHelper --sid=RH1 --case=*",
+                "s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_*, FENCE",
+            ]
+        )
+        findings = self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers)
+        assert len(findings) == 1
+        assert "hookHelper" in findings[0].what_is_wrong
+
+    def test_ansible_role_alias_style_validates(self):
+        """The real community.sap_install layout (hana2 corpus): per-site
+        crm_attribute aliases, one sidadm grant over all of them, and a
+        Defaults! line over the same list."""
+        sudoers = "\n".join(
+            [
+                "Cmnd_Alias SITE1_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE1 -v SOK -t crm_config -s SAPHanaSR",
+                "Cmnd_Alias SITE2_SOK = /usr/sbin/crm_attribute -n hana_s4d_site_srHook_SITE2 -v SOK -t crm_config -s SAPHanaSR",
+                "Cmnd_Alias FENCE = /usr/bin/SAPHanaSR-hookHelper --sid=S4D --case=*",
+                "s4dadm ALL=(ALL) NOPASSWD: SITE1_SOK, SITE2_SOK, FENCE",
+                "Defaults!SITE1_SOK, SITE2_SOK, FENCE !requiretty",
+            ]
+        )
+        assert self._sudoers_findings(self.FENCE_GLOBAL_INI, sudoers) == []
+
     def test_root_runas_style_is_valid(self):
         """F4: 'ALL=(root)' is a valid run-as style - the old exact
         'ALL=(ALL)' pattern produced a wrong CRITICAL on it."""

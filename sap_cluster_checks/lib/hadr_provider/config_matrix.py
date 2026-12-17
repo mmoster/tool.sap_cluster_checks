@@ -84,7 +84,9 @@ def _common_sudoers(
             # Match both styles:
             #   Defaults:s4dadm !requiretty          (direct user style)
             #   Defaults!ALIAS1, ALIAS2 !requiretty  (Cmnd_Alias style)
-            line_pattern=rf"(Defaults:\s*{sid_lower}adm\s+.*!requiretty|Defaults!\s*\w+.*!requiretty)",
+            # The alias form names its aliases in group 'aliases'; the
+            # validator requires one of them in a sidadm grant line.
+            line_pattern=rf"(Defaults:\s*{sid_lower}adm\s+.*!requiretty|Defaults!\s*(?P<aliases>\w+(?:\s*,\s*\w+)*)\s+.*!requiretty)",
             also_requires=grant,
             description="Disable requiretty for sidadm",
             example_line=f"Defaults:{sid_lower}adm !requiretty",
@@ -97,7 +99,7 @@ def _common_sudoers(
             #   s4dadm ALL=(root) NOPASSWD: ..., /usr/sbin/crm_attribute -n hana_s4d_*
             #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n hana_s4d_site_srHook_*
             #   Cmnd_Alias S4D_CMDS = /usr/sbin/crm_attribute -n hana_s4d_*
-            line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*crm_attribute\s+-n\s+hana_(?:\*|{sid_lower}_)|Cmnd_Alias\s+\w+.*crm_attribute.*hana_(?:\*|{sid_lower}_))",
+            line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*crm_attribute\s+-n\s+hana_(?:\*|{sid_lower}_)|Cmnd_Alias\s+(?P<aliases>\w+)\s*=.*crm_attribute.*hana_(?:\*|{sid_lower}_))",
             also_requires=grant,
             description=f"Allow crm_attribute for {crm_attrs} attributes",
             example_line=f"{sid_lower}adm ALL=(ALL) NOPASSWD: /usr/sbin/crm_attribute -n {crm_attrs}",
@@ -107,7 +109,10 @@ def _common_sudoers(
             # style, F4; the alias form requires a sidadm grant):
             #   s4dadm ALL=(ALL) NOPASSWD: /usr/sbin/SAPHanaSR-hookHelper
             #   Cmnd_Alias FENCE = /usr/sbin/SAPHanaSR-hookHelper --sid=S4D --case=*
-            line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*SAPHanaSR-hookHelper|Cmnd_Alias\s+\w+\s*=\s*/usr/(?:s?bin)/SAPHanaSR-hookHelper)",
+            # follow-up review 2026-12-17: the alias form must name THIS
+            # SID (--sid=<SID>); an alias for another SID's hookHelper
+            # is no permission for this one
+            line_pattern=rf"({sid_lower}adm\s+ALL=\([^)]*\)\s+NOPASSWD:.*SAPHanaSR-hookHelper|Cmnd_Alias\s+(?P<aliases>\w+)\s*=\s*/usr/(?:s?bin)/SAPHanaSR-hookHelper\b[^\n]*--sid={sid_lower}\b)",
             also_requires=grant,
             description=hook_helper_desc,
             example_line=hook_helper_example,

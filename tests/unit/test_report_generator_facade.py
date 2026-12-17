@@ -209,3 +209,28 @@ class TestStandaloneReportCli:
         )
         assert result.returncode == 0, result.stderr
         assert out.read_bytes()[:5] == b"%PDF-"
+
+
+class TestReportActionWithoutFpdf2:
+    def test_report_action_without_fpdf2_exits_with_a_hint(self, tmp_path, monkeypatch, capsys):
+        """Follow-up review (2026-12-17): '--report' without fpdf2
+        crashed with a traceback - _action_report caught only
+        FileNotFoundError/ValueError and the action table runs outside
+        the run's error boundary. It exits 2 with an install hint."""
+        import pytest
+
+        from types import SimpleNamespace
+
+        import sap_cluster_checks.report_generator as rg
+        from sap_cluster_checks import cli
+
+        def no_fpdf(*a, **kw):
+            raise ImportError("PDF generation requires fpdf2. Install with: pip install fpdf2")
+
+        monkeypatch.setattr(rg, "generate_report_from_yaml", no_fpdf)
+        with pytest.raises(SystemExit) as exc:
+            cli._action_report(SimpleNamespace(report=str(tmp_path / "r.yaml")), None)
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "fpdf2" in err
+        assert "Traceback" not in err

@@ -85,6 +85,13 @@ design with a unique cluster_id.
   HANA clone-max from the Clone meta block; without it the display
   says "unknown". Node headings carry "(Primary/Secondary Site)" only
   from the SR topology, never from discovery order.
+- HADR sudoers (audit F3 leftover, follow-up review): a Cmnd_Alias
+  form counts only when a sidadm NOPASSWD grant actually uses that
+  alias - `Defaults!OTHER_CMDS !requiretty` plus an unrelated sidadm
+  grant no longer validates as "requiretty disabled"; the hookHelper
+  alias must name this SID (`--sid=<SID>`).
+- `--report` without fpdf2 exits 2 with an install hint instead of a
+  traceback.
 - F-10: the report no longer names "hdbnsutil -sr_state" as the SR
   source when that query never answered (it was set unconditionally
   for cluster-managed HANA).
