@@ -880,3 +880,31 @@ def test_check_cluster_services_running_local_stopped_is_a_verdict(tmp_path, mon
         "Cluster is NOT running (pacemaker and corosync are stopped)",
     )
     assert "|| true" not in captured["cmd"]
+
+
+def test_parse_pcs_resource_config_reads_the_hana_clone_max():
+    """F-4 follow-up (re-review 2026-12-17): --show-config needs the
+    clone-max to apply THE landscape rule; the discovery parser dropped
+    it (it lives in the Clone wrapper's meta block). Real recorded pcs
+    output: hana2 = 2 (Scale-Up, ANGI controller), ndc scale-out = 4."""
+    import json
+
+    from ssh_replay import REPO_ROOT
+
+    def pcs_output(corpus):
+        path = REPO_ROOT / "tests" / "fixtures" / "ssh_replay" / f"{corpus}.jsonl"
+        for line in path.read_text().splitlines():
+            r = json.loads(line)
+            if r.get("cmd", "").startswith("pcs resource config") and "Resource:" in r.get(
+                "output", ""
+            ):
+                return r["output"]
+        raise AssertionError(f"no pcs resource config in {corpus}")
+
+    for corpus, expected in (("hana2_cluster", 2), ("ndc_scaleout_cluster", 4)):
+        info = {}
+        ssh_mod.SSHDiscoveryMixin._parse_pcs_resource_config(None, pcs_output(corpus), info)
+        assert info["clone_max"] == expected, corpus
+        assert info["resource_type"] == "SAPHanaController"
+        assert info["sid"], "SID extraction unchanged"
+        assert info["virtual_ip"], "VIP extraction unchanged"

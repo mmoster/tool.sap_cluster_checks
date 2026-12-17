@@ -4,7 +4,8 @@
 
 Wrong-verdict window of the 2026-12-17 re-review (C2, v3.10.1):
 F-1, F-2, F-3, F-13. Security hardening window: R-1, R-2, R-3, R-4,
-R-5. Multi-cluster work instruction (2026-12-17): single-cluster by
+R-5. Display/export window: F-4, F-5, F-6, F-7, F-19. Multi-cluster
+work instruction (2026-12-17): single-cluster by
 design with a unique cluster_id.
 
 ### Changed
@@ -64,6 +65,22 @@ design with a unique cluster_id.
   longer reads the workstation's /etc/sysconfig/sbd - both local-file
   fallbacks run only when a discovered node is local (the tool running
   on a cluster node).
+- F-4: `--show-config` no longer calls every SAPHanaController
+  cluster "Scale-Out" (ANGI scale-up clusters were mislabeled): the
+  landscape follows THE clone-max rule, and discovery now stores the
+  HANA clone-max from the Clone meta block; without it the display
+  says "unknown". Node headings carry "(Primary/Secondary Site)" only
+  from the SR topology, never from discovery order.
+- F-5: menu `[d]` "Delete report files" deletes the analysis YAMLs and
+  PDFs the writer produces - it globbed a legacy name the writer never
+  writes and deleted nothing. Config snapshots and state files stay.
+- F-6: the next-steps warning count uses the shared rule (WARNING and
+  INFO findings), matching the PDF.
+- F-7: the per-step listing counts WARNING/INFO findings as warnings,
+  not as failures ("1 failed, 1 warning").
+- F-19: the Ansible export writes the stored secondary_read value
+  instead of forcing "true" when a secondary VIP exists; the delete
+  count no longer includes failed deletions (failures are reported).
 - R-1: archive validation rejects members whose path traverses a
   previously-seen symlink member (and hardlinks to a symlink member).
   A symlink chain ("a/b/l -> ../..", "a/b/l/s -> ../..",

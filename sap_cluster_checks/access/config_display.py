@@ -109,6 +109,23 @@ def _print_cluster_basic(name: str, info: dict, show_name: bool = True) -> None:
         print(f"    Pacemaker version: {pacemaker_version}")
 
 
+def _landscape(info: dict) -> str:
+    """HANA landscape for display - THE clone-max rule (review B2).
+
+    F-4 (re-review 2026-12-17): the display derived it from the agent
+    type ('SAPHana' = Scale-Up, anything else Scale-Out), so every ANGI
+    SAPHanaController scale-up cluster showed 'Scale-Out'. The agent
+    type does not decide the landscape; clone-max does. Without a
+    stored clone-max the answer is 'unknown', not a guess.
+    """
+    from ..rules.handlers.detection import cluster_type_from_clone_max
+
+    clone_max = info.get("clone_max")
+    if clone_max in (None, ""):
+        return "unknown (clone-max not stored)"
+    return cluster_type_from_clone_max(clone_max)
+
+
 def _print_hana_section(name: str, info: dict) -> None:
     """The SAP HANA / cluster configuration section.
 
@@ -131,18 +148,22 @@ def _print_hana_section(name: str, info: dict) -> None:
         print(f"      cluster_nodes: [{', '.join(cluster_nodes)}]")
         print(f"      hana_sid: {sid}")
         print(f'      hana_instance_number: "{inst}"')
-        cluster_type = "Scale-Up" if resource_type == "SAPHana" else "Scale-Out"
-        print(f"      hana_landscape: {cluster_type}")
-        node1_label, node2_label = "Node 1 (Primary Site)", "Node 2 (Secondary Site)"
+        print(f"      hana_landscape: {_landscape(info)}")
     else:
         print("\n    Cluster Configuration (SID not stored):")
         print("    " + "-" * 44)
         resource_type = info.get("resource_type", "")
         if resource_type:
-            cluster_type = "Scale-Up" if resource_type == "SAPHana" else "Scale-Out"
-            print(f"      hana_landscape: {cluster_type}")
+            print(f"      hana_landscape: {_landscape(info)}")
             print(f"      resource_type: {resource_type}")
-        node1_label, node2_label = "Node 1", "Node 2"
+    # F-4 (re-review 2026-12-17, C32 on another output): the labels
+    # claimed 'Primary/Secondary Site' from DISCOVERY ORDER. The role
+    # comes from sr_topology via the PDF's node_role_label - unknown
+    # roles get no suffix, never a false claim.
+    from ..report.sections import node_role_label
+
+    node1_label = f"Node 1 {node_role_label(info.get('node1_hostname', ''), info)}".strip()
+    node2_label = f"Node 2 {node_role_label(info.get('node2_hostname', ''), info)}".strip()
 
     # Node Information
     for label, keys in (
@@ -471,7 +492,10 @@ def export_ansible_vars(config_path: Path, cluster_name: str, output_file: str =
         secondary_vip = info.get("secondary_vip", "")
         if secondary_vip:
             ansible_vars["sap_hana_ha_pacemaker_secondary_vip"] = secondary_vip
-            ansible_vars["sap_hana_ha_pacemaker_secondary_read"] = "true"
+            # F-19: the stored value, not 'true' forced by VIP presence
+            secondary_read = info.get("secondary_read")
+            if secondary_read is not None:
+                ansible_vars["sap_hana_ha_pacemaker_secondary_read"] = str(secondary_read).lower()
 
     # Cluster password placeholder
     ansible_vars["\n# Pacemaker & HA Service Setup"] = None
@@ -570,9 +594,19 @@ def delete_config(config_path: Path):
             deleted_count += 1
         except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
             logger.debug("deleting last-run status file failed: %s", e)
-    # Check for health check report files
-    report_pattern = str(config_dir / "health_check_report_*.yaml")
-    report_files = glob.glob(report_pattern)
+    # Check for health check report files. F-5 (re-review 2026-12-17,
+    # C34 leftover): this globbed 'health_check_report_*.yaml', a name
+    # the writer never writes - [d] "Delete report files" deleted no
+    # analysis YAML and no PDF. The writer's own naming is used now
+    # (find_analysis_yamls + the PDF pattern), legacy names kept.
+    from ..report_generator import find_analysis_yamls
+
+    report_files = sorted(
+        {str(p) for p in find_analysis_yamls(config_dir)}
+        | set(glob.glob(str(config_dir / "*_health_check_report_*.pdf")))
+        | set(glob.glob(str(config_dir / "health_check_report_*.pdf")))
+        | set(glob.glob(str(config_dir / "health_check_report_*.yaml")))
+    )
 
     if report_files:
         print(f"\nFound {len(report_files)} health check report file(s):")
@@ -585,13 +619,16 @@ def delete_config(config_path: Path):
         response = "n" if response is None else response.lower()
 
         if response == "y":
+            removed = 0
             for f in report_files:
                 try:
                     os.remove(f)
-                    deleted_count += 1
-                except Exception as e:  # noqa: BLE001 - E1-Rest: swallowed, but visible
-                    logger.debug("deleting report/config file failed: %s", e)
-            print(f"Deleted {len(report_files)} report file(s)")
+                    removed += 1
+                except OSError as e:
+                    # F-19: report the failure instead of counting it
+                    print(f"  Could not delete {Path(f).name}: {e}")
+            deleted_count += removed
+            print(f"Deleted {removed} report file(s)")
         else:
             print("Report files kept.")
     else:

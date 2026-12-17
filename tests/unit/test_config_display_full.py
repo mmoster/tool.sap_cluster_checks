@@ -248,6 +248,134 @@ class TestDeleteConfig:
         assert ok is False
         assert "No files deleted" in capsys.readouterr().out
 
+    def test_deletes_the_writers_report_files(self, tmp_path, capsys, monkeypatch):
+        """F-5 (re-review 2026-12-17, C34 leftover): [d] globbed only the
+        legacy 'health_check_report_*.yaml' name - the analysis YAMLs
+        and PDFs the writer actually produces were never deleted. State
+        files and config snapshots must survive."""
+        config = tmp_path / "cluster_access_config.yaml"
+        config.write_text("clusters: {}")
+        analysis = tmp_path / "20261217_151607_hana2_hc_ee3fe9bd.yaml"
+        pdf = tmp_path / "20261217_health_check_report_hana2_1516_hc_ee3fe9bd.pdf"
+        snapshot = tmp_path / "20261217_151609_hana2_config.yaml"
+        for f in (analysis, pdf, snapshot):
+            f.write_text("x")
+
+        monkeypatch.setattr("builtins.input", lambda *a: "y")
+        assert delete_config(config) is True
+
+        assert not analysis.exists(), "the writer's analysis YAML is deleted"
+        assert not pdf.exists(), "the writer's PDF is deleted"
+        assert snapshot.exists(), "config reference snapshots are not reports"
+        assert config.exists()
+        assert "Deleted 2 report file(s)" in capsys.readouterr().out
+
+    def test_failed_deletion_is_not_counted(self, tmp_path, capsys, monkeypatch):
+        """F-19: the count used to include deletions that failed."""
+        import os as os_mod
+
+        config = tmp_path / "cluster_access_config.yaml"
+        config.write_text("clusters: {}")
+        (tmp_path / "20261217_151607_hana2_hc_ee3fe9bd.yaml").write_text("x")
+        monkeypatch.setattr("builtins.input", lambda *a: "y")
+
+        def deny(path):
+            raise PermissionError("read-only")
+
+        monkeypatch.setattr(os_mod, "remove", deny)
+        assert delete_config(config) is False
+        out = capsys.readouterr().out
+        assert "Could not delete" in out
+        assert "Deleted 0 report file(s)" in out
+
+
+class TestLandscapeAndSiteLabels:
+    """F-4 (re-review 2026-12-17): --show-config derived the landscape
+    from the agent type (every SAPHanaController = 'Scale-Out', so ANGI
+    scale-up clusters were mislabeled) and printed 'Primary/Secondary
+    Site' from discovery order (C32 regression in another output)."""
+
+    def _write(self, tmp_path, entry):
+        path = tmp_path / "cluster_access_config.yaml"
+        path.write_text(yaml.dump({"clusters": {"c-1": entry}, "nodes": {}}))
+        return path
+
+    def test_angi_scale_up_is_not_scale_out(self, tmp_path, capsys):
+        path = self._write(
+            tmp_path,
+            {
+                "sid": "RH1",
+                "resource_type": "SAPHanaController",
+                "clone_max": 2,
+                "nodes": ["n1", "n2"],
+            },
+        )
+        show_config(path, None, config_only=True)
+        assert "hana_landscape: Scale-Up" in capsys.readouterr().out
+
+    def test_clone_max_four_is_scale_out(self, tmp_path, capsys):
+        path = self._write(
+            tmp_path, {"sid": "RH1", "resource_type": "SAPHanaController", "clone_max": 4}
+        )
+        show_config(path, None, config_only=True)
+        assert "hana_landscape: Scale-Out" in capsys.readouterr().out
+
+    def test_missing_clone_max_is_unknown_not_guessed(self, tmp_path, capsys):
+        path = self._write(tmp_path, {"sid": "RH1", "resource_type": "SAPHanaController"})
+        show_config(path, None, config_only=True)
+        assert "hana_landscape: unknown" in capsys.readouterr().out
+
+    def test_site_labels_come_from_sr_topology_not_order(self, tmp_path, capsys):
+        entry = {
+            "sid": "RH1",
+            "clone_max": 2,
+            "node1_hostname": "n1",
+            "node2_hostname": "n2",
+            "hana_db_status": {
+                "sr_topology": {
+                    "sites": [
+                        {"role": "secondary", "hosts": ["n1"]},
+                        {"role": "primary", "hosts": ["n2"]},
+                    ]
+                }
+            },
+        }
+        show_config(self._write(tmp_path, entry), None, config_only=True)
+        out = capsys.readouterr().out
+        assert "# Node 1 (Secondary Site)" in out
+        assert "# Node 2 (Primary Site)" in out
+
+    def test_unknown_roles_carry_no_site_claim(self, tmp_path, capsys):
+        entry = {"sid": "RH1", "clone_max": 2, "node1_hostname": "n1", "node2_hostname": "n2"}
+        show_config(self._write(tmp_path, entry), None, config_only=True)
+        out = capsys.readouterr().out
+        assert "Primary Site" not in out and "Secondary Site" not in out
+        assert "# Node 1" in out
+
+
+class TestExportSecondaryRead:
+    def test_secondary_read_uses_the_stored_value(self, tmp_path, capsys):
+        """F-19: the export forced secondary_read=true whenever a
+        secondary VIP existed."""
+        path = tmp_path / "cluster_access_config.yaml"
+        path.write_text(
+            yaml.dump(
+                {
+                    "clusters": {
+                        "c-1": {
+                            "sid": "RH1",
+                            "nodes": ["n1", "n2"],
+                            "virtual_ip": "10.0.0.5",
+                            "secondary_vip": "10.0.0.6",
+                            "secondary_read": False,
+                        }
+                    }
+                }
+            )
+        )
+        assert export_ansible_vars(path, "c-1") is True
+        assert "sap_hana_ha_pacemaker_secondary_read: false" in capsys.readouterr().out
+
 
 class TestUnknownSelectorResolution:
     def test_unassigned_known_node_fails_with_context(self, tmp_path, capsys):
@@ -312,7 +440,9 @@ class TestNoSidRichBranch:
         assert "replication_mode: async" in out
         assert "site2_name: DC2" in out, "named sites win over the sites list"
         assert "ip: 10.0.0.9" in out, "non-host-map stonith params render"
-        assert "hana_landscape: Scale-Up" in out, "SAPHana agent -> Scale-Up"
+        # F-4: the landscape comes from clone-max, not the agent type;
+        # this entry stores none, so the honest answer is 'unknown'
+        assert "hana_landscape: unknown" in out
 
 
 class TestManyAccessibleNodes:

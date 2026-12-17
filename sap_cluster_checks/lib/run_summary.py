@@ -239,10 +239,15 @@ def _print_steps_listing(check, results: dict, failed_steps: list) -> None:
         elif step in step_checks and check.check_results:
             check_ids = step_checks[step]
             step_results = [r for r in check.check_results if r.check_id in check_ids]
-            passed = sum(1 for r in step_results if r.status == CheckStatus.PASSED)
-            failed = sum(1 for r in step_results if r.status == CheckStatus.FAILED)
-            skipped = sum(1 for r in step_results if r.status == CheckStatus.SKIPPED)
-            errors = sum(1 for r in step_results if r.status == CheckStatus.ERROR)
+            # F-7 (re-review 2026-12-17): THE shared count rule (C28) -
+            # FAILED with WARNING/INFO severity is a warning, not a
+            # failure; the per-step line used to count both as 'failed'
+            step_counts = summarize_check_results(step_results)
+            passed = step_counts["passed"]
+            failed = step_counts["failed"]
+            warned = step_counts["warning_count"]
+            skipped = step_counts["skipped"]
+            errors = step_counts["errors"]
             total = len(step_results)
 
             logger.debug(
@@ -258,6 +263,8 @@ def _print_steps_listing(check, results: dict, failed_steps: list) -> None:
                 details = []
                 if failed:
                     details.append(f"{failed} failed")
+                if warned:
+                    details.append(f"{warned} warning{'s' if warned != 1 else ''}")
                 if skipped:
                     details.append(f"{skipped} skipped")
                 if errors:

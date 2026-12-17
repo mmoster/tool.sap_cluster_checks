@@ -126,3 +126,15 @@ class TestCriticalHintMatrix:
         _check_with(results)._print_next_steps({"access": True})
         out = capsys.readouterr().out
         assert "Warnings found (2)" in out
+
+    def test_info_findings_count_as_warnings_like_the_pdf(self, capsys):
+        """F-6 (re-review 2026-12-17): the terminal counted warnings
+        privately (WARNING only) while the PDF uses the shared rule
+        (is_warning_finding_severity: WARNING and INFO) - the terminal
+        showed fewer warnings than the report for the same run."""
+        results = [
+            _R(CheckStatus.FAILED, Severity.WARNING, "degraded", check_id="CHK_A"),
+            _R(CheckStatus.FAILED, Severity.INFO, "note", check_id="CHK_B"),
+        ]
+        _check_with(results)._print_next_steps({"access": True})
+        assert "Warnings found (2)" in capsys.readouterr().out

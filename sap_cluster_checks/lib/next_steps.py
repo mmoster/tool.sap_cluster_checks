@@ -20,6 +20,12 @@ def classify_run_state(check, all_results: list) -> dict:
     logic from print_next_steps (M2, five-pillar review) - the print
     ladder consumes the state instead of interleaving.
     """
+    # F-6 (re-review 2026-12-17): warnings via THE shared rule
+    # (is_warning_finding_severity, C28) - this private copy counted
+    # WARNING only and dropped INFO findings, so the terminal showed
+    # fewer warnings than the PDF for the same run
+    from .cluster_report import is_warning_finding_severity
+
     state = {
         "critical": [
             r
@@ -35,7 +41,7 @@ def classify_run_state(check, all_results: list) -> dict:
             if hasattr(r, "status")
             and r.status == CheckStatus.FAILED
             and hasattr(r, "severity")
-            and r.severity == Severity.WARNING
+            and is_warning_finding_severity(r.severity)
         ],
         "skipped": [
             r for r in all_results if hasattr(r, "status") and r.status == CheckStatus.SKIPPED

@@ -445,15 +445,42 @@ class SSHDiscoveryMixin:
             current_res_name = None
             current_res_type = None
             vip_resources = []  # List of {"name": ..., "ip": ...} dicts
+            # F-4 follow-up: clone-max lives in the Clone wrapper's meta
+            # block (before or after the Resource line, depending on the
+            # pcs generation). Tracked per clone block and attributed to
+            # the HANA resource inside, so --show-config can apply THE
+            # clone-max landscape rule instead of guessing from the agent.
+            block_clone_max = None
+            block_has_hana = False
 
             for line in pcs_config_output.split("\n"):
                 stripped = line.strip()
+
+                if re.match(r"^\s*(?:Clone|Master|Promotable|Group):", line):
+                    block_clone_max = None
+                    block_has_hana = False
+                    current_res_type = None
+                    continue
+                clone_max_match = re.match(r"clone-max=(\d+)$", stripped)
+                if clone_max_match:
+                    block_clone_max = int(clone_max_match.group(1))
+                    if block_has_hana:
+                        hana_info["clone_max"] = block_clone_max
+                    continue
 
                 # Match resource definition lines
                 res_match = resource_re.match(line)
                 if res_match:
                     current_res_name = res_match.group(1)
                     current_res_type = res_match.group(4)
+                    if (
+                        "SAPHanaController" in current_res_type
+                        or current_res_type in ("SAPHana",)
+                        or current_res_type.endswith(":SAPHana")
+                    ):
+                        block_has_hana = True
+                        if block_clone_max is not None:
+                            hana_info["clone_max"] = block_clone_max
 
                     # SAPHana or SAPHanaController resource
                     if "SAPHanaController" in current_res_type or (
