@@ -5,7 +5,7 @@
 > (tests/unit/test_docs_consistency.py) so this file cannot drift
 > silently. Full history: [CHANGELOG.md](CHANGELOG.md).
 
-**Current release:** v3.9.2 (2026-12-16)
+**Current release:** v3.10.0 (2026-12-17)
 
 ## What this is
 
@@ -65,6 +65,7 @@ checks, writes YAML + PDF reports. Never modifies cluster state.
 
 | Release | Date | Content |
 |---|---|---|
+| v3.10.0 | 2026-12-17 | Reviewability series complete: eleven behavior-neutral refactors (discover_all/run_check/show_config/finish_run/discover_hana_info/install_status/cluster-config renderer decomposed; one-truth: pcs parser, missing-commands, guide blocks, hostname filter, probe tables, resource categorizer, hook table) |
 | v3.9.2 | 2026-12-16 | PDF layout fixes for the font migration: measured page header (the title no longer runs into the cluster name), adaptive info_table label column with wrapping values |
 | v3.9.1 | 2026-12-16 | External audit follow-up: one set of sosreport collect helpers (the F7 drift is structurally impossible now), sorted globs, find_all respects group:, site names without the 20-char cap, empty-expectations guard at load, standby counts as online, --update root warning |
 | v3.9.0 | 2026-12-16 | External audit release: ERROR results affect the exit code (a blind cron run is no longer healthy), --cron never blocks on the install prompt, sudoers validation anchored to sidadm/SID, empty captures fail closed, a stopped cluster is a verdict, multi-SID configs keep every resource, the --all merge is per cluster, Unicode PDF fonts embedded |

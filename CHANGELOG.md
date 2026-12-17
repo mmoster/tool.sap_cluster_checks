@@ -1,5 +1,39 @@
 # Changelog
 
+## v3.10.0 (2026-12-17)
+
+Minor release: the reviewability series of the five-pillar review
+(2026-12-16) is complete. Eleven behavior-neutral refactors - verbatim
+moves and one-truth consolidations only; no exit-code, output or rule
+changes. Every commit was CI-green with the full suite (1858 tests)
+and a live run against hana-04 (40/0/1/0) before landing.
+
+### Changed
+
+- Decompositions: discover_all (five per-phase methods), run_check
+  (per-scope strategies), show_config (merged the drifted SID/no-SID
+  branches - the no-SID copy had silently lost three sections),
+  finish_run (presentation helpers), discover_hana_info (four section
+  parsers), install_status (three per-domain probes), the
+  cluster-configuration PDF renderer, cib_parser.get_constraints,
+  config_display/next_steps classification, the cli action table, and
+  the install-guide step ladder (STEP_SECTIONS data table; the static
+  guide text lives in guides/suggestions/*.txt since v3.8.0).
+- One-truth consolidations: one pcs_config parser (VIP classification
+  drift), one missing-essential-command definition (details
+  ["missing_commands"] - the prose sniffers were dead), one shared
+  install-guide block, one hostname plausibility filter, one glob
+  reader and one SR-probe table (hadr/hana_status), one resource
+  categorizer (config_extractor), expected_hooks(arch_type) as THE
+  hook table (validator derives its wrong-arch lists), _capped_list
+  for the PDF lists.
+- Hardening along the way: no executor bypasses (ansible calls are
+  validated and recorded into SAP_HC_RECORD), archive validation is
+  bounded, sosreport extraction is atomic, the rerun loops instead of
+  recursing, and the E1 residue is closed (every swallowed error keeps
+  its reason).
+
+
 ## v3.9.2 (2026-12-16)
 
 Patch release: two PDF layout fixes for the DejaVu font migration

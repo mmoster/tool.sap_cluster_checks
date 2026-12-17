@@ -58,6 +58,8 @@ audit's nice-to-have list (sorted globs, find_all group, site-name
 filter, empty-expectations guard, standby counts as online).
 v3.9.2 fixes two PDF layout collisions of the font migration: the
 measured page header and the adaptive info_table label column.
+v3.10.0 completes the five-pillar review's reviewability series:
+eleven behavior-neutral decompositions and one-truth consolidations.
 """
 
-__version__ = "3.9.2"
+__version__ = "3.10.0"
