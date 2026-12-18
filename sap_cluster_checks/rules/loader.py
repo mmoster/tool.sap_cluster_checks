@@ -66,6 +66,7 @@ def rule_definition_from_yaml(data: dict, default_check_id: str = None) -> RuleD
         version=data.get("version"),
         severity=data.get("severity", "WARNING"),
         description=data.get("description", ""),
+        remediation=data.get("remediation"),
         enabled=data.get("enabled", True),
         optional=data.get("optional", False),
         hana_nodes_only=data.get("hana_nodes_only", False),

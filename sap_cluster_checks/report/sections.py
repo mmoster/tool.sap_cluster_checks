@@ -1302,13 +1302,25 @@ def _render_check_results(pdf, results, cluster_running, verbose):
 
 
 def _render_recommendations(pdf, failed_checks, warning_checks):
-    """Render the recommendations section based on check results."""
+    """Render the recommendations section based on check results.
+
+    The specific boxes below cover known failure patterns of the
+    established checks. The generic fallback (architecture review
+    2026-12-18, follow-up) renders one box per FAILED check that no
+    specific box covered - a check added after this list was written
+    (ERS/ASCS checks are next) must never be swallowed by the
+    'no critical issues found' closing text, which would contradict
+    the Failed Checks section on the previous page.
+    """
     pdf.add_page()
     pdf.chapter_title("Recommendations")
 
     priority = 1
+    # check_ids whose failure got a specific box above
+    handled = set()
 
     if any(c.get("check_id") == "CHK_STONITH_CONFIG" for c in failed_checks):
+        handled.add("CHK_STONITH_CONFIG")
         pdf.recommendation_box(
             str(priority),
             "Configure STONITH/Fencing",
@@ -1326,6 +1338,7 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
         priority += 1
 
     if any(c.get("check_id") == "CHK_HANA_INSTALLED" for c in failed_checks):
+        handled.add("CHK_HANA_INSTALLED")
         pdf.recommendation_box(
             str(priority),
             "Install SAP HANA",
@@ -1335,6 +1348,9 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
         priority += 1
 
     if any(c.get("check_id") in ["CHK_CLONE_CONFIG", "CHK_RESOURCE_STATUS"] for c in failed_checks):
+        handled |= {"CHK_CLONE_CONFIG", "CHK_RESOURCE_STATUS"} & {
+            c.get("check_id") for c in failed_checks
+        }
         pdf.recommendation_box(
             str(priority),
             "Configure SAP HANA Cluster Resources",
@@ -1371,6 +1387,9 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
     )
 
     if has_no_failover:
+        handled |= {"CHK_PROMOTED_ROLES", "CHK_SITE_ROLES"} & {
+            c.get("check_id") for c in failed_checks
+        }
         if has_standby:
             # Standby is the known root cause - provide targeted guidance
             pdf.recommendation_box(
@@ -1408,6 +1427,7 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
         priority += 1
 
     if any(c.get("check_id") == "CHK_NODE_STATUS" for c in all_failed):
+        handled.add("CHK_NODE_STATUS")
         standby_detail = ""
         if has_no_failover:
             standby_detail = (
@@ -1431,6 +1451,7 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
         c.get("check_id") == "CHK_RESOURCE_STATUS" and "still running" in c.get("message", "")
         for c in all_failed
     ):
+        handled.add("CHK_RESOURCE_STATUS")
         pdf.recommendation_box(
             str(priority),
             "HANA Running on Standby Node",
@@ -1446,6 +1467,30 @@ def _render_recommendations(pdf, failed_checks, warning_checks):
                 "# Option 2: Stop HANA on the standby node\nsu - <sid>adm -c 'HDB stop'",
             ],
         )
+        priority += 1
+
+    # Generic fallback (architecture review 2026-12-18, follow-up):
+    # every FAILED check that no specific box above covered gets its
+    # own box, rendered purely from the analysis YAML - the check's
+    # description, message, and remediation hint (written into each
+    # result by the report step). A check added after the specific
+    # boxes were written (ERS/ASCS checks are next) appears here
+    # automatically instead of being contradicted by the closing
+    # 'no critical issues found' text.
+    for check in failed_checks:
+        check_id = check.get("check_id", "N/A")
+        if check_id in handled:
+            continue
+        title = f"Review {check_id}"
+        description = check.get("description") or "No description in the rule."
+        message = check.get("message") or ""
+        body = f"{description}: {message}" if message else description
+        steps = []
+        remediation = (check.get("remediation") or "").strip()
+        if remediation:
+            steps.append(remediation)
+        steps.append(f"# Check details:\n# sap-hc --describe {check_id}")
+        pdf.recommendation_box(str(priority), title, body, steps)
         priority += 1
 
     if priority == 1:

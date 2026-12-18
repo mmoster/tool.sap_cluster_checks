@@ -461,7 +461,17 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                         majority_makers.append(mm_node)
                     self._debug_print(f"Scale-Out majority maker: {mm_node}")
 
-        # Build results list from check_results
+        # Build results list from check_results. Every result carries
+        # its own remediation hint (from the rule YAML) so the analysis
+        # YAML is self-contained: the PDF renders purely from this
+        # file and never looks rules up (architecture review 2026-12-18
+        # follow-up - new checks must appear in the report without the
+        # render path knowing them).
+        remediation_by_check = {}
+        if self.rules_engine:
+            for rule in getattr(self.rules_engine, "rules", None) or []:
+                if getattr(rule, "remediation", None):
+                    remediation_by_check[rule.check_id] = rule.remediation
         results_dict = [
             {
                 "check_id": r.check_id,
@@ -470,6 +480,7 @@ class ClusterHealthCheck(InstallStatusMixin, InstallGuideMixin, HanaStatusMixin)
                 "severity": r.severity.value,
                 "message": r.message,
                 "description": r.description,
+                "remediation": remediation_by_check.get(r.check_id),
                 "details": r.details if r.details else {},
             }
             for r in self.check_results

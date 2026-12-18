@@ -315,3 +315,18 @@ class TestEmptyExpectationsGuard:
         engine = RulesEngine(rules_path=rules_dir)
         engine.load_rules()
         assert [r.check_id for r in engine.rules] == ["CHK_DETECT"]
+
+    def test_remediation_travels_from_the_rule_yaml(self, tmp_path):
+        """The rule's remediation hint maps onto RuleDefinition (follow-up
+        to the 2026-12-18 architecture review): the report step
+        serializes it into every result of the analysis YAML, so the
+        PDF renders it from the file alone."""
+        rules_dir = tmp_path / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "CHK_WITH_HINT.yaml").write_text(
+            VALID_RULE.replace("CHK_TEST_ONE", "CHK_WITH_HINT")
+            + "remediation: Run 'corosync-quorumtool -s' and inspect ring 0.\n"
+        )
+        engine = RulesEngine(rules_path=str(rules_dir))
+        rules = engine.load_rules()
+        assert rules[0].remediation == "Run 'corosync-quorumtool -s' and inspect ring 0."

@@ -78,6 +78,13 @@ gracefully degraded when jsonschema or the schema file is absent),
 and the extending docs tell the truth again - the phantom `requires`
 key is gone, the scope and operator tables are complete, and the
 generic rendering of new checks is documented as the contract.
+v3.13.0 closes the report-contract follow-up of the same review: each
+result of the analysis YAML carries its rule's remediation hint, and
+the PDF renders one generic recommendation box per FAILED check no
+specific box covers - a check the renderer has never heard of (the
+ERS/ASCS checks are next) appears in the Failed Checks section AND
+the Recommendations, purely from the YAML, instead of being
+contradicted by 'no critical issues found'.
 """
 
-__version__ = "3.12.0"
+__version__ = "3.13.0"

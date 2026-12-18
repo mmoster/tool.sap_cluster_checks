@@ -1,5 +1,34 @@
 # Changelog
 
+## v3.13.0 (2026-12-18)
+
+Report-contract follow-up to the 2026-12-18 architecture review: the
+analysis YAML carries the full result logic, and the PDF renders
+purely from it - new checks (ERS/ASCS is the expected next wave)
+appear automatically.
+
+- The rule's `remediation` hint now travels into every result of the
+  analysis YAML (`RuleDefinition.remediation`, mapped by the loader,
+  serialized by the report step). The PDF never looks rules up: an
+  offline re-render (`--report`) shows the same hints as the run.
+- Generic recommendation fallback: the Recommendations section
+  renders one box per FAILED check that no specific box covers -
+  check_id, description, message and remediation all from the YAML.
+  Previously a failed check the renderer had never heard of was
+  contradicted by the closing 'No critical issues found. The cluster
+  appears to be properly configured.' Checks with a specific box
+  (STONITH, HANA install, clone config, no-failover, node status,
+  resource status) are marked handled and do not get a second box.
+- Proven end to end with a demo rule simulating an ASCS/ERS check
+  (CHK_ASCS_ENQREP_DEMO, YAML-only): FAILED in the corpus replay,
+  result YAML carries the remediation hint, the PDF shows the failed
+  check, the 'Review CHK_ASCS_ENQREP_DEMO' box with the hint and the
+  `sap-hc --describe` pointer - no renderer change, no contradiction.
+- Six new behavior tests: unknown FAILED/PASSED checks render from
+  the YAML, missing remediation degrades, specific boxes win over
+  the generic fallback, the writer serializes remediation (and None
+  for rules without one), and the loader maps the field.
+
 ## v3.12.0 (2026-12-18)
 
 Architecture review 2026-12-18 (Wartbarkeit & Erweiterbarkeit of

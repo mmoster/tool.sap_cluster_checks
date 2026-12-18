@@ -60,6 +60,11 @@ class RuleDefinition:
     version: str = None
     severity: str = None
     description: str = None
+    # Short fix hint from the rule YAML (schema: optional). Serialized
+    # into each result of the analysis YAML so the PDF renders it from
+    # the file alone - no rule lookup at render time (architecture
+    # review 2026-12-18, follow-up: the PDF must not interpret).
+    remediation: str = None
     enabled: bool = True
     optional: bool = False  # If True, failures are warnings in non-strict mode
     hana_nodes_only: bool = False  # If True, skip majority maker nodes (no HANA)
