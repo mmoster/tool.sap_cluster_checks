@@ -549,13 +549,48 @@ check_dispatch.yaml  →  _run_step()  →  For each phase:
                                            4. Run checks in parallel
                                            5. Post-phase hooks
                                                   ↓
-CHK_*.yaml  →  engine.run_check()  →  1. Check topology_filter
-                                       2. Check requires dependency
-                                       3. Execute live_cmd OR read sos_path
-                                       4. Parse output with regex
-                                       5. Evaluate expectations
-                                       6. Return CheckResult
+CHK_*.yaml  →  engine.run_check()  →  1. Check topology_filter / workload_filter
+                                       2. Execute live_cmd OR read sos_path
+                                       3. Parse output with regex
+                                       4. Evaluate expectations
+                                       5. Return CheckResult
 ```
+
+---
+
+## Result Contract: From the Rule YAML into the Analysis YAML
+
+Every check run produces one entry per evaluation unit (node, or the
+cluster for `scope: cluster` rules) in the analysis YAML's `results:`
+list. That file is what the PDF renders from (the single
+`generate_report_from_yaml` path) - so this mapping is the complete
+answer to "what do I get in the report for what I write in the rule".
+The mapping is fixed; a new rule needs **no** report wiring.
+
+| Rule YAML | → | Result field (`results:` entry) |
+|-----------|---|------------|
+| `check_id` | → | `check_id` |
+| `description` | → | `description` |
+| `severity` (a per-expectation `severity` overrides) | → | `severity` - of the decisive failed expectation, else the rule's |
+| (engine verdict over `expectations`) | → | `status` - `PASSED` / `FAILED` / `SKIPPED` / `ERROR` |
+| `expectations[].message` (`${key}` placeholders substituted from parsed data) | → | `message` |
+| `remediation` | → | `remediation` (v3.13.0+; `null` when the rule has no hint) |
+| `parser.search_patterns` extractions | → | `details.parsed` - the named values |
+| failed expectations | → | `details.failed` - each with its resolved message (FAILED results) |
+| `optional` | → | `details.optional` (FAILED results) |
+| `expectations[].pass_message` (info operators) | → | `details.info_messages` (PASSED results) |
+| (execution context) | → | `node` - node name, or `<node> (cluster)` for cluster scope |
+| (gate closed / filter / missing data) | → | `status: SKIPPED` + `message` = the skip reason |
+
+The PDF renders every result **purely from this file** - no rule lookup,
+no recomputation: FAILED/ERROR under "Failed Checks", WARNING-severity
+findings under "Warnings", passed checks under "Passed Checks", skipped
+checks with their reasons. Since v3.13.0 the Recommendations section
+additionally renders one generic box per FAILED check that no specific
+recommendation covers - `Review <CHECK_ID>`, with the check's
+description, message and `remediation` hint, all read from the YAML. A
+check the renderer has never heard of (ERS/ASCS checks, say) therefore
+appears in the report without any report-side change.
 
 ---
 
