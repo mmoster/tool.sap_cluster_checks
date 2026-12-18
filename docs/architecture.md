@@ -4,6 +4,10 @@ The layout of the `sap_cluster_checks` package. Every path in the map
 is pinned by `tests/unit/test_docs_consistency.py` (the file must exist),
 so this map cannot silently rot; update it when you move or add modules.
 
+Visual overview (data flow from access discovery to the PDF report):
+[architecture_healthcheck_en.jpg](architecture_healthcheck_en.jpg) ·
+[deutsche Version](architecture_healthcheck_de.jpg)
+
 Dependency direction: `cli` -> orchestrator (`lib/steps.py`) -> the
 split subcomponents -> support modules. Subcomponents never import
 `cli` or the orchestrator.

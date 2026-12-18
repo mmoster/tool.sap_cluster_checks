@@ -27,6 +27,10 @@ cd tool.sap_cluster_checks-main && ./sap_cluster_checks.py --local
 pipx install "sap-cluster-checks[pdf] @ git+https://github.com/mmoster/tool.sap_cluster_checks.git"
 ```
 
+First-run overview (inputs, the one essential call, outputs):
+[getting_started_en.jpg](docs/getting_started_en.jpg) ·
+[deutsche Version](docs/getting_started_de.jpg)
+
 To pin a specific release instead of main, use a release wheel (the version
 must match the current release - CI pins this URL against version.py):
 
@@ -145,11 +149,14 @@ Full topic: `sap-hc --describe cron`.
 | Document | Content |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Agent guidance: conventions, the read-only rule, report filename contract |
+| [docs/getting_started_en.jpg](docs/getting_started_en.jpg) · [de](docs/getting_started_de.jpg) | Getting-started cheat sheet: inputs, the sap-hc call, outputs |
+| [docs/architecture_healthcheck_en.jpg](docs/architecture_healthcheck_en.jpg) · [de](docs/architecture_healthcheck_de.jpg) | Health check architecture diagram (flow, YAML inputs, report contract) |
 | [docs/architecture.md](docs/architecture.md) | Module map (CI-pinned: every listed path exists) |
 | `sap-hc --describe` | All checks and topics, rendered from the installed rules |
 | [docs/command_reference.md](docs/command_reference.md) | Commands collected per category |
 | [docs/advanced_usage.md](docs/advanced_usage.md) | Saved configuration, audit mode, PDF colors, platform matrix |
 | [docs/EXTENDING_HEALTH_CHECKS.md](docs/EXTENDING_HEALTH_CHECKS.md) | Adding checks as YAML rules |
+| [docs/YAML_REFERENCE_en.md](docs/YAML_REFERENCE_en.md) · [de](docs/YAML_REFERENCE_de.md) | Reference: `check_dispatch.yaml` and `CHK_*.yaml` (structure, fields, gates, result contract) |
 | [docs/CONSIDERATIONS_AND_LIMITATIONS.md](docs/CONSIDERATIONS_AND_LIMITATIONS.md) | Design considerations and limits |
 | [docs/test_sequence.md](docs/test_sequence.md) | Execution order, phases, gates |
 | [docs/sap-app-cluster-architecture.md](docs/sap-app-cluster-architecture.md) | ASCS/ERS extension architecture |

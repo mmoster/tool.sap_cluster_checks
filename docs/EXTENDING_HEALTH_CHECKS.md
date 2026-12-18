@@ -1,5 +1,10 @@
 # Extending Health Checks
 
+> Full field-by-field reference of both YAML files (dispatch manifest
+> and rule files, including the result contract):
+> [YAML_REFERENCE_en.md](YAML_REFERENCE_en.md) ·
+> [deutsche Version](YAML_REFERENCE_de.md)
+
 ## Health Check YAML Files
 
 All health checks are defined in:
