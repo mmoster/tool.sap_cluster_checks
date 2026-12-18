@@ -72,6 +72,76 @@ clock is frozen in the rerender-identity test; analysis YAML filenames
 carry second granularity, so two-run tests sleep 1.1 s; `monkeypatch`
 must own environment variables that `main()` writes.
 
+## Adding tests
+
+Which kind of test you write depends on what you changed:
+
+| You changed... | You write... |
+|---|---|
+| A health check rule (`CHK_*.yaml`) | Acceptance cases in the rule YAML - no test file at all |
+| Engine or Python behavior around checks | A unit test replaying captured output (corpus) |
+| Report/PDF rendering | A unit test rendering from a saved analysis YAML |
+
+### Acceptance cases (rule YAML only)
+
+Specification and evidence travel in the rule file: every enabled rule
+carries its cases under `acceptance:`, and CI executes them through the
+real loader, parser, and validation logic
+(`tests/rules/test_acceptance.py` - the gate fails a rule without at
+least one case). `sap-hc --try-rule CHK_X.yaml` runs the same
+comparison offline while you write the rule. Large outputs go into
+`tests/rules/fixtures/<CHECK_ID>/` and are referenced via `input_file:`.
+Full reference: [docs/EXTENDING_HEALTH_CHECKS.md](docs/EXTENDING_HEALTH_CHECKS.md).
+
+### Capturing real output as a test corpus
+
+Unit tests replay captured cluster outputs, so no live cluster is
+needed to run the suite. To capture one:
+
+```bash
+SAP_HC_RECORD=my_corpus.jsonl sap-hc hana-03 hana-04    # live run, recorded
+```
+
+Every executor call (SSH, local, Ansible, and the sosreport tar
+extraction path) appends one JSON line with host, command, and output
+- recording never changes behavior. Redact secrets and hostnames as
+your data handling requires, then commit the corpus under
+`tests/fixtures/ssh_replay/`.
+
+Tests replay it with the helpers in `tests/unit/ssh_replay.py`:
+
+```python
+from ssh_replay import load_corpus, make_replayer
+
+corpus = load_corpus(REPO_ROOT / "tests/fixtures/ssh_replay/my_corpus.jsonl")
+monkeypatch.setattr(executor_mod, "run_ssh", make_replayer(corpus))
+```
+
+Replays **fail loudly** on a `(host, cmd)` pair the corpus does not
+contain - if the engine starts asking a new command, re-record the
+corpus instead of widening the matcher. `any_host_fallback=True` is
+only for cluster-wide commands whose executing node is
+scheduling-order dependent (see `make_replayer`).
+Working examples: `tests/unit/test_offline_replay.py` (discovery +
+full check flow), `tests/unit/test_offline_replay_scaleout.py`.
+
+### Unit test conventions
+
+- **Rules-engine modules**: name the file
+  `tests/unit/test_rules_<module>.py` and declare
+  `MODULE_UNDER_TEST = "sap_cluster_checks.rules.<module>"` at the top
+  - the module map test (`tests/unit/test_rules_module_map.py`)
+  enforces the pairing and fails on a new module without tests.
+- **Report/PDF code**: render from a saved analysis YAML and assert on
+  the `pdftotext` output (pattern:
+  `tests/unit/test_report_from_yaml.py`,
+  `tests/unit/test_report_generic_results.py`).
+- Prefer behavior over source text: assert outcomes (status, message,
+  rendered text), not implementation strings. Source pins are the
+  documented exception, not the rule.
+- Follow the flake guards listed above, and let `monkeypatch` own any
+  environment variable or clock the code under test reads.
+
 ## Adding or changing health checks
 
 Health checks are declarative rule files under
