@@ -191,6 +191,14 @@ Notes:
 
 **That's it.** No Python code needed.
 
+Results, the console summary, the exit code, the analysis YAML and the
+PDF report render every check generically from its `CheckResult` - a new
+check appears in all of them without further wiring. Specialized report
+treatment (a dedicated recommendation in the next-steps section, a
+custom rendering like the package version table) is **optional** and
+exists only for a handful of established checks; do not add it for a new
+rule unless the generic output is demonstrably insufficient.
+
 ### Step 5: Verify
 
 Run the tool and check that your new check appears. The dispatch manifest is validated at startup against loaded YAML rule files - you'll see a warning if:
@@ -383,6 +391,7 @@ When a gate is closed, affected checks are recorded as SKIPPED.
 |-------|----------|
 | `cluster` | Run on **one node only** (cluster-wide info) |
 | `per_node` | Check **each node independently** (default) |
+| `node` | Alias of `per_node` (same behavior; `per_node` is the enforced spelling for new rules) |
 | `any_node` | Pass if **at least one node** passes |
 | `all_nodes_equal` | All nodes must have **identical values** |
 
@@ -393,11 +402,13 @@ When a gate is closed, affected checks are recorded as SKIPPED.
 | `exists` | Value is not None | Check if pattern was found |
 | `not_exists` | Value is None | Ensure error pattern is absent |
 | `eq` / `ne` | Equal / Not equal | `value: "expected"` |
-| `in` / `not_in` | In list | `value: ["a", "b", "c"]` |
+| `in` / `not_in` | In list (or equal, for a non-list value) | `value: ["a", "b", "c"]` |
 | `contains` | Substring match | `value: "substring"` |
 | `regex` | Regex match | `value: "pattern.*"` |
-| `gt` / `lt` | Greater/less than | `value: 10` |
+| `gt` / `lt` | Greater/less than (fails closed on non-numeric input) | `value: 10` |
 | `info_if_exists` | Always passes, shows info | Informational only |
+| `in_if_exists` | Like `in`, but passes silently when the key is absent | Live-only data optional offline |
+| `gt_if_exists` | Like `gt`, but passes when the key could not be parsed | Probes absent in offline replays |
 
 ### Advanced Features
 
@@ -459,12 +470,20 @@ topology_filter: [Scale-Out]
 hana_nodes_only: true
 ```
 
-#### Dependency Gating
+#### Conditional Execution (Dispatch Gates, not `requires`)
 
-```yaml
-# Only run if CHK_CLUSTER_TYPE passed
-requires: CHK_CLUSTER_TYPE
-```
+Rules have no `requires` key (it was documented here historically but
+never implemented; the schema rejects unknown keys). Conditional
+execution belongs in the dispatch manifest:
+
+- **Phase ordering**: a later phase runs only after an earlier one
+  completed, so its checks see the earlier checks' results.
+- **Gates** (`gate:` on a check or a phase): skip on runtime conditions
+  like `hana_installed`, `hana_resource_running`, `not_legacy_scaleup`,
+  `sbd_fencing_in_use`.
+
+See [Dispatch Manifest Reference](#dispatch-manifest-reference).
+
 
 ---
 

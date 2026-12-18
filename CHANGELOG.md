@@ -1,5 +1,44 @@
 # Changelog
 
+## v3.12.0 (2026-12-18)
+
+Architecture review 2026-12-18 (Wartbarkeit & Erweiterbarkeit of
+v3.11.2) - the YAML-only extension contract is proven and hardened:
+
+- F3 (behavior): the rule loader validates every candidate against
+  `schema/rule.schema.json` as its LAST gate - after the incremental
+  guards, so those keep their precise messages. A malformed rule
+  (typo'd key, wrong shape, missing required field) is skipped with
+  the schema's message at load time instead of surfacing as a generic
+  runtime failure. Graceful degradation when jsonschema or the schema
+  file is unavailable (a wheel install): validation skips silently,
+  the incremental guards remain the defense. Proven live against an
+  offline replay: `Skip CHK_TYPO_DEMO.yaml: schema-invalid at parser:
+  'search_paterns' was unexpected` while the schema-valid neighbor
+  rule ran through to the report. Three new behavior tests, including
+  the ordering contract (incremental guards fire first) and the
+  degradation path.
+- F1 (docs): EXTENDING_HEALTH_CHECKS.md documented a `requires:` rule
+  key that never existed and that the schema rejects
+  (additionalProperties: false) - following the doc produced a
+  schema-invalid rule. The section now points to the real
+  conditional-execution mechanisms: dispatch phase ordering and gates.
+- F2 (docs): the scope and operator tables were incomplete against
+  the schema and rules/operators.py - scope `node` (a `per_node`
+  alias, used by five shipped rules) and the operators `in_if_exists`
+  and `gt_if_exists` are now listed, with the fail-closed semantics
+  of gt/lt and the list-or-equal semantics of in/not_in noted.
+- F4 (docs): the extension section now states the report contract
+  explicitly - results, console summary, exit code, analysis YAML and
+  PDF render every check generically; specialized report treatment
+  (custom recommendations, custom rendering) is optional and exists
+  only for a handful of established checks.
+
+Full suite 1979 green (1976 + the three F3 tests); offline replay of
+the s4_doc_clus corpus with a YAML-only demo rule (CHK_QUORUM_PROVIDER:
+1 rule file + 1 dispatch line + 1 docs row) ran end to end into
+summary, analysis YAML and PDF without a line of Python.
+
 ## v3.11.2 (2026-12-17)
 
 - S-2 leftovers: three source-text tests became behavior tests

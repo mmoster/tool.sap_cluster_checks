@@ -71,6 +71,13 @@ work instruction: wrong-verdict, security and display fixes; single
 cluster per run with a unique cluster_id (report filenames
 {ts}_{cluster}_hc_{hash8}); the HANA System Replication status in the
 YAML report and PDF, 'not determinable' where no source answers.
+v3.12.0 is the extensibility release of the 2026-12-18 architecture
+review: the rule loader enforces schema/rule.schema.json as its last
+gate (a malformed rule is skipped with the schema's precise message,
+gracefully degraded when jsonschema or the schema file is absent),
+and the extending docs tell the truth again - the phantom `requires`
+key is gone, the scope and operator tables are complete, and the
+generic rendering of new checks is documented as the contract.
 """
 
-__version__ = "3.11.2"
+__version__ = "3.12.0"

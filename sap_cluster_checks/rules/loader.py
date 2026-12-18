@@ -4,10 +4,20 @@ RulesLoadingMixin carries load_rules (CHK_*.yaml files; disabled and
 corrupt files are skipped with a log line, never fatal) and
 list_rules (the --list-rules summary). The loader is the only writer
 of engine.rules.
+
+Schema guard (architecture review 2026-12-18, F3): every candidate is
+validated against schema/rule.schema.json BEFORE the incremental guards
+below, so a malformed rule (typo'd key, wrong shape) is skipped with
+the precise schema message instead of surfacing as a generic runtime
+failure. The guard degrades gracefully: without jsonschema installed
+or without the schema file (a wheel install), validation is skipped
+and the incremental guards below remain the defense.
 """
 
+import json
 import logging
-from typing import Dict, List
+from pathlib import Path
+from typing import Dict, List, Optional
 
 import yaml
 
@@ -15,6 +25,35 @@ from .handlers import CUSTOM_CHECK_HANDLERS, resolve_handler
 from .models import RuleDefinition
 
 logger = logging.getLogger(__name__)
+
+# Repo-root schema, the same file --try-rule and CI validate against
+# (one schema, one truth). Absent in a wheel install -> guard skips.
+_SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "rule.schema.json"
+
+# Cache: None = not yet resolved, False = unavailable, validator = ready.
+_schema_validator: Optional[object] = None
+
+
+def _rule_schema_validator():
+    """The compiled rule-schema validator, or None when unavailable.
+
+    Lazy and cached: jsonschema is a test/reporting dependency, not a
+    hard runtime requirement, and load_rules runs on every analysis.
+    """
+    global _schema_validator
+    if _schema_validator is not None:
+        return _schema_validator or None
+    try:
+        import jsonschema
+    except ImportError:
+        _schema_validator = False
+        return None
+    if not _SCHEMA_PATH.is_file():
+        _schema_validator = False
+        return None
+    with _SCHEMA_PATH.open(encoding="utf-8") as f:
+        _schema_validator = jsonschema.Draft202012Validator(json.load(f))
+    return _schema_validator
 
 
 def rule_definition_from_yaml(data: dict, default_check_id: str = None) -> RuleDefinition:
@@ -110,6 +149,28 @@ class RulesLoadingMixin:
                         ", ".join(sorted(CUSTOM_CHECK_HANDLERS)),
                     )
                     continue
+
+                # Schema guard (F3, architecture review 2026-12-18): the
+                # full contract as the LAST gate - the guards above keep
+                # their precise messages, and this catches everything
+                # else (typo'd keys, wrong shapes, missing required
+                # fields) with the schema's message instead of a
+                # generic runtime failure later. Skipped (never fatal)
+                # when jsonschema or the schema file is unavailable
+                # (wheel install); the guards above remain the defense.
+                validator = _rule_schema_validator()
+                if validator is not None:
+                    schema_errors = list(validator.iter_errors(data))
+                    if schema_errors:
+                        first = schema_errors[0]
+                        location = "/".join(map(str, first.absolute_path)) or "<root>"
+                        logger.warning(
+                            "Skip %s: schema-invalid at %s: %s",
+                            rule_file.name,
+                            location,
+                            first.message,
+                        )
+                        continue
                 self.rules.append(rule)
                 logger.info("Load %s: %s", rule.check_id, rule.description)
 
